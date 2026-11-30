@@ -914,7 +914,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
               {updating && "今日数据正在更新中..."}
               {scheduledRefreshFailed && <span className="text-danger">{scheduledFailureLabel}</span>}
               {!updating && !scheduledRefreshFailed && hasSyncFailure && <span className="text-danger">{failureSummary}</span>}
-              {!updating && uniqueMissingApiFieldNotices.length > 0 && <span className="text-danger">{(hasSyncFailure || scheduledRefreshFailed) && "；"}{uniqueMissingApiFieldNotices.join("；")}</span>}
+              {!updating && uniqueMissingApiFieldNotices.length > 0 && <span className="text-danger">{(hasSyncFailure || scheduledRefreshFailed) && "，"}{uniqueMissingApiFieldNotices.join("，")}</span>}
               {showSyncFailureRefresh && <>。{refreshPrompt}</>}
             </p>}
         </DashboardSyncNotice>

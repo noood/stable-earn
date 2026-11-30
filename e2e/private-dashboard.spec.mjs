@@ -530,7 +530,10 @@ test("missing API fields across products of the same type are summarized once", 
     secondProductCoverage = coverage;
     await page.goto("/private");
     await expect(warnings.filter({ hasText: "Bitget USDT 活期理财" })).toBeVisible();
-    const matchingWarnings = (await warnings.allTextContents()).join("；").split("；")
+    const warningText = (await warnings.allTextContents()).join("");
+    expect(warningText).toContain("Bybit Global 定期产品 API 暂不可用，");
+    expect(warningText).not.toContain("；");
+    const matchingWarnings = warningText.split("，")
       .filter((warning) => warning.startsWith("Bitget USDT 活期理财"));
     expect(matchingWarnings).toEqual([`Bitget USDT 活期理财 ${expectedFields}`]);
   }
@@ -2154,15 +2157,13 @@ test("table fits the effective APR and keeps uniform spacing at desktop and mobi
   const table = page.getByRole("table");
   await expect(table).toHaveAttribute("aria-busy", "false", { timeout: 10_000 });
   await expect(table.locator("thead")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  await expect(table.locator("th").first()).toHaveCSS("padding-top", "16px");
-  await expect(table.locator("th").first()).toHaveCSS("padding-bottom", "0px");
   await expect(table.locator(".product-cell").first()).toHaveCSS("padding-block", "32px");
   await expect(table.locator(".account-badge").first()).toHaveCSS("width", "40px");
   for (const value of ["99.99%", "12345.67%"]) {
     await expect(table.locator("td:nth-child(4)").filter({ hasText: value })).toHaveText(value);
   }
   await waitForVisualAssets(page);
-  for (const width of [375, 1023, 1024, 1063, 1081, 1082, 1220, 1280, 1418, 1740]) {
+  for (const width of [375, 864, 1023, 1024, 1063, 1081, 1082, 1220, 1280, 1418, 1740]) {
     await page.setViewportSize({ width, height: 842 });
     const layout = await page.locator(".product-table").evaluate((table) => {
       const headers = Array.from(table.querySelectorAll("thead th"));
@@ -2185,6 +2186,7 @@ test("table fits the effective APR and keeps uniform spacing at desktop and mobi
         tableWidth: table.getBoundingClientRect().width,
         availableWidth: table.parentElement.clientWidth,
         widths: headers.map((header) => header.getBoundingClientRect().width),
+        headerPadding: headers.map((header) => getComputedStyle(header).paddingBlock),
         padding: [...headers, ...cells].map((cell) => [getComputedStyle(cell).paddingLeft, getComputedStyle(cell).paddingRight]),
         dividerSize: divider.backgroundSize,
         dividerPosition: divider.backgroundPosition,
@@ -2203,6 +2205,7 @@ test("table fits the effective APR and keeps uniform spacing at desktop and mobi
     }
     expect(layout.widths[3]).toBeGreaterThan(124);
     expect(layout.widths[4]).toBeCloseTo(104, 0);
+    expect(layout.headerPadding).toEqual(Array(5).fill("20px 0px"));
     expect(layout.padding.every(([left, right]) => left === "32px" && right === "32px")).toBe(true);
     expect(layout.dividerSize).toBe("calc(100% - 64px) 0.5px");
     expect(layout.dividerPosition).toBe("50% 100%");
