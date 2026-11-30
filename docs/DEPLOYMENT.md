@@ -36,13 +36,15 @@ POLICY_AUD
 
 首次安装须先按[新数据库初始化](#新数据库初始化)准备目标数据库，再继续部署。
 
-2. 部署应用：
+2. 在 Cloudflare 核对目标账号和 Worker 名称（默认 `stable`）。首次安装且该名称尚未使用时，先创建同名的空白 Worker。打开该 Worker 的 Settings → Variables and Secrets，添加类型为 Secret 的 `CREDENTIAL_ENCRYPTION_KEY`。使用 **32 字节随机密钥的 Base64 编码**，可由部署者在本机用 `openssl rand -base64 32` 生成并直接填入 Cloudflare。升级已有应用时沿用原密钥，更换密钥会使已有交易所凭证无法解密。
+
+3. 确认必需的 Secret 已配置后，从仓库部署应用：
 
 ```bash
 npm run deploy
 ```
 
-3. 在 Cloudflare Worker 的 Settings → Variables and Secrets 中添加 `CREDENTIAL_ENCRYPTION_KEY` Secret。它必须是 **32 字节随机密钥的 Base64 编码**；例如可在本机用 `openssl rand -base64 32` 生成，再直接填入 Cloudflare Secret。不要把密钥写进代码、README、`.env.example` 或 GitHub Issue。之后确认 Access 已保护 `/private*`（包括 `/private` 页面入口及其子路径），再开始使用应用。
+4. 确认 Access 已保护 `/private*`，包括 `/private` 页面入口及其子路径，再填写真实交易所凭证。
 
 ## 数据库说明
 

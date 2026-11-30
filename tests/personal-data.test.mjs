@@ -29,6 +29,7 @@ function harness(fetch) {
     productOverridesRef: { current: { manual: { apr: 8 } } },
     manualProductsRef: { current: [{ id: "manual" }] }, hiddenProductIdsRef: { current: ["hidden"] },
     personalDataReadyRef: { current: false }, personalDataLoadingRef: { current: false },
+    productRequestGenerationRef: { current: 0 },
     dailyRefreshPendingRef: { current: false },
     refreshRates: async (...args) => { reads.push(args); return true; },
     refreshEndpoint: () => "/products?visit=1",
@@ -57,7 +58,7 @@ for (const [name, response] of [
 ]) {
   test(`personal data ${name} preserves saved values and blocks readiness`, async () => {
     const h = harness(response);
-    await h.retryPersonalData();
+    assert.equal(await h.retryPersonalData(), false);
     assert.equal(h.state.setPersonalDataError, true);
     assert.equal(h.state.setPersonalDataLoading, false);
     assert.equal(h.state.setHoldingsReady, false);
@@ -75,7 +76,7 @@ test("personal data retry restores all saved fields and only reads the product c
   const h = harness(async () => ({ ok: !failed, json: async () => payload }));
   await h.retryPersonalData();
   failed = false;
-  await h.retryPersonalData();
+  assert.equal(await h.retryPersonalData(), true);
   assert.equal(h.state.setPersonalDataError, false);
   assert.equal(h.state.setHoldingsReady, true);
   assert.deepEqual(h.state.setHoldings, payload.holdings);
@@ -93,6 +94,23 @@ test("opening applies the saved snapshot before starting the daily exchange refr
   assert.equal(h.reads[0][1].cacheOnly, true);
   assert.equal(h.reads[1][1], undefined);
   assert.equal(h.state.setHoldingsReady, true);
+});
+
+test("an opening read from the old wallet cannot restore its holdings after settings change", async () => {
+  const oldResponse = Promise.withResolvers();
+  let holdingsReads = 0;
+  const h = harness(async (url) => {
+    if (url === "/holdings" && ++holdingsReads === 1) return oldResponse.promise;
+    return { ok: true, json: async () => ({ holdings: { wallet: 20 } }) };
+  });
+  const opening = h.initialize();
+  h.deps.productRequestGenerationRef.current++;
+  h.deps.personalDataLoadingRef.current = false;
+  assert.equal(await h.retryPersonalData(), true);
+  oldResponse.resolve({ ok: true, json: async () => ({ holdings: { wallet: 10 } }) });
+  await opening;
+  assert.deepEqual(h.state.setHoldings, { wallet: 20 });
+  assert.equal(h.reads.length, 1);
 });
 
 test("an unreadable product cache still allows the daily refresh without rereading personal data", async () => {

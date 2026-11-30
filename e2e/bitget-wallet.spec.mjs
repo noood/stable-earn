@@ -293,6 +293,7 @@ test("wallet settings validate the address, save locally and confirm removal bef
   const reads = await installLocalBgwPreview(page);
   let storedAddress = null;
   const mutations = [];
+  let firstSave = true;
   let walletReads = 0;
   await page.route("**/private/api/wallet", async (route) => {
     const request = route.request();
@@ -301,6 +302,10 @@ test("wallet settings validate the address, save locally and confirm removal bef
       return route.fulfill({ json: { address: storedAddress } });
     }
     if (request.method() === "PUT") {
+      if (firstSave) {
+        firstSave = false;
+        return route.fulfill({ json: {} });
+      }
       const body = request.postDataJSON();
       mutations.push({ method: "PUT", body });
       storedAddress = body.address;
@@ -331,6 +336,9 @@ test("wallet settings validate the address, save locally and confirm removal bef
   await input.fill(address);
   await expect(save).toBeEnabled();
   const beforeSaveReads = reads.holdings;
+  await save.click();
+  await expect(input).toHaveValue(address);
+  await expect(dialog.locator("form").getByRole("alert")).toContainText("未能确认钱包地址已保存");
   await save.click();
   await expect(dialog).toContainText("钱包地址已保存");
   await expect.poll(() => reads.holdings).toBeGreaterThan(beforeSaveReads);
@@ -423,6 +431,13 @@ for (const width of [1280, 375]) {
     await expect(walletRow).not.toContainText(address);
 
     await dialog.getByLabel("Bitget 更多操作", { exact: true }).click();
+    const apiMenu = dialog.locator(".api-row-menu-popover").filter({ hasText: "更新 API 配置" });
+    const apiMenuItem = apiMenu.getByRole("button", { name: "更新 API 配置", exact: true });
+    await expect(apiMenu).toHaveCSS("border-radius", "8px");
+    await expect(apiMenu).toHaveCSS("padding", "4px");
+    await expect(apiMenuItem).toHaveCSS("border-radius", "4px");
+    await expect(apiMenuItem).toHaveCSS("padding", "8px 12px");
+    await expect(apiMenuItem).toHaveCSS("height", "32px");
     await dialog.getByRole("button", { name: "移除 API 配置", exact: true }).click();
     const apiRemoval = page.getByRole("dialog", { name: "移除 API 配置及产品", exact: true });
     await expect(apiRemoval).toBeVisible();
@@ -453,7 +468,7 @@ for (const width of [1280, 375]) {
 
     await dialog.getByRole("button", { name: "取消", exact: true }).click();
     await page.route("**/private/api/diagnostics/platform-capabilities", (route) => route.fulfill({
-      status: 429, headers: { "Retry-After": "60" }, json: {},
+      status: 429, headers: { "Retry-After": "60" }, body: "",
     }));
     await dialog.getByRole("button", { name: "检测", exact: true }).click();
     await expect(dialog.getByRole("button", { name: /等待 .* 后可检测/ })).toBeDisabled();
