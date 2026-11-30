@@ -1,38 +1,61 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
+import { useAnchoredPopover } from "@/app/components/use-anchored-popover";
 import { useDismissiblePopover } from "@/app/components/use-dismissible-popover";
+import { usePopoverPresence } from "@/app/components/use-transition-presence";
 import { ActionButton } from "@/app/components/ui";
 import { formatShortDate } from "@/lib/product-overrides";
 
 export function PurchaseDateInput({ value, durationDays, disabled, onChange }: { value: string | null; durationDays: number; disabled: boolean; onChange: (value: string | null) => void }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const focusOnOpen = useRef(false);
+  const calendarId = useId();
   const selectedDate = parseCalendarDate(value);
   const [open, setOpen] = useState(false);
   const [visibleMonth, setVisibleMonth] = useState(() => firstCalendarMonth(selectedDate ?? todayCalendarDate()));
-  const [position, setPosition] = useState({ top: 0, left: 0 });
+  const { present, dismissImmediately } = usePopoverPresence(open, setOpen, menuRef);
+  const position = useAnchoredPopover(open, dismissImmediately, buttonRef, menuRef);
   const maturity = value ? new Date(`${value}T00:00:00Z`) : null;
   maturity?.setUTCDate(maturity.getUTCDate() + durationDays);
   useDismissiblePopover(open, setOpen, buttonRef, menuRef);
 
-  function toggleCalendar() {
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (!open || !focusOnOpen.current || !menu) return;
+    focusOnOpen.current = false;
+    const firstFocus = menu.querySelector<HTMLElement>('[aria-selected="true"]')
+      ?? menu.querySelector<HTMLElement>('[aria-current="date"]')
+      ?? menu.querySelector("button");
+    firstFocus?.focus({ preventScroll: true });
+  }, [open]);
+
+  function toggleCalendar(event: MouseEvent<HTMLButtonElement>) {
     if (disabled) return;
     if (!open) {
+      focusOnOpen.current = event.detail === 0;
       setVisibleMonth(firstCalendarMonth(selectedDate ?? todayCalendarDate()));
-      const rect = buttonRef.current?.getBoundingClientRect();
-      if (rect) {
-        const width = 280;
-        const height = 338;
-        const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
-        const top = window.innerHeight - rect.bottom >= height || rect.top < height
-          ? rect.bottom + 6
-          : rect.top - height - 6;
-        setPosition({ top, left });
-      }
     }
     setOpen((current) => !current);
+  }
+
+  function closeCalendar() {
+    setOpen(false);
+    buttonRef.current?.focus({ preventScroll: true });
+  }
+
+  function chooseDate(date: string | null) {
+    onChange(date);
+    closeCalendar();
+  }
+
+  function handleCalendarKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeCalendar();
+    }
   }
 
   const calendarDays = calendarMonthDays(visibleMonth);
@@ -40,7 +63,73 @@ export function PurchaseDateInput({ value, durationDays, disabled, onChange }: {
   const todayValue = calendarDateValue(todayCalendarDate());
   const visibleMonthIndex = visibleMonth.getUTCMonth();
 
-  return <div className="manual-field"><span className="manual-field-label">买入日</span><button ref={buttonRef} type="button" className={`manual-date-trigger ${value ? "" : "manual-date-trigger-empty"}`} aria-label="买入日" aria-haspopup="dialog" aria-expanded={open} disabled={disabled} onClick={toggleCalendar}><span>{selectedDate ? calendarDateLabel(selectedDate) : "选择日期"}</span><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4.5" width="14" height="12.5" rx="2" /><path d="M6.5 2.8v3.4M13.5 2.8v3.4M3 8h14" /></svg></button><span className="manual-field-note">{maturity && Number.isFinite(maturity.getTime()) ? `按 ${durationDays} 天自动计算：${formatShortDate(maturity.toISOString())} 到期` : `填写后按 ${durationDays} 天自动计算到期日`}</span>{open && createPortal(<div ref={menuRef} className="surface-popover calendar-popover" role="dialog" aria-label="选择买入日" style={{ top: position.top, left: position.left }}><div className="calendar-header"><button type="button" className="icon-button calendar-header-button" aria-label="上个月" disabled={disabled} onClick={() => setVisibleMonth((current) => shiftCalendarMonth(current, -1))}>‹</button><p>{visibleMonth.getUTCFullYear()} 年 {visibleMonthIndex + 1} 月</p><button type="button" className="icon-button calendar-header-button" aria-label="下个月" disabled={disabled} onClick={() => setVisibleMonth((current) => shiftCalendarMonth(current, 1))}>›</button></div><div className="calendar-weekdays" aria-hidden="true">{["一", "二", "三", "四", "五", "六", "日"].map((day) => <span key={day}>{day}</span>)}</div><div className="calendar-days" role="grid">{calendarDays.map((day) => { const dayValue = calendarDateValue(day); const outside = day.getUTCMonth() !== visibleMonthIndex; return <button key={dayValue} type="button" role="gridcell" aria-label={calendarDayAriaLabel(day)} aria-selected={dayValue === selectedValue} aria-current={dayValue === todayValue ? "date" : undefined} data-outside={outside ? "true" : undefined} disabled={disabled} onClick={() => { onChange(dayValue); setOpen(false); }}>{day.getUTCDate()}</button>; })}</div><div className="calendar-footer"><ActionButton type="button" variant="text" size="small" disabled={disabled || !value} onClick={() => { onChange(null); setOpen(false); }}>清除</ActionButton><ActionButton type="button" variant="text" size="small" disabled={disabled} onClick={() => { onChange(todayValue); setOpen(false); }}>今天</ActionButton></div></div>, document.body)}</div>;
+  return (
+    <div className="manual-field">
+      <span className="manual-field-label">买入日</span>
+      <button
+        ref={buttonRef}
+        type="button"
+        className={`manual-date-trigger ${value ? "" : "manual-date-trigger-empty"}`}
+        aria-label="买入日"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? calendarId : undefined}
+        disabled={disabled}
+        onClick={toggleCalendar}
+      >
+        <span>{selectedDate ? calendarDateLabel(selectedDate) : "选择日期"}</span>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4.5" width="14" height="12.5" rx="2" /><path d="M6.5 2.8v3.4M13.5 2.8v3.4M3 8h14" /></svg>
+      </button>
+      <span className="manual-field-note">
+        {maturity && Number.isFinite(maturity.getTime())
+          ? `按 ${durationDays} 天自动计算：${formatShortDate(maturity.toISOString())} 到期`
+          : `填写后按 ${durationDays} 天自动计算到期日`}
+      </span>
+      {present && createPortal(
+        <div
+          ref={menuRef}
+          id={calendarId}
+          className="surface-popover anchored-popover calendar-popover popover-motion popover-slide"
+          data-open={open}
+          data-side={position.side}
+          inert={!open}
+          aria-hidden={open ? undefined : true}
+          role="dialog"
+          aria-label="选择买入日"
+          style={{ top: position.top, left: position.left }}
+          onKeyDown={handleCalendarKeyDown}
+        >
+          <div className="calendar-header">
+            <button type="button" className="icon-button calendar-header-button" aria-label="上个月" disabled={disabled} onClick={() => setVisibleMonth((current) => shiftCalendarMonth(current, -1))}>‹</button>
+            <p>{visibleMonth.getUTCFullYear()} 年 {visibleMonthIndex + 1} 月</p>
+            <button type="button" className="icon-button calendar-header-button" aria-label="下个月" disabled={disabled} onClick={() => setVisibleMonth((current) => shiftCalendarMonth(current, 1))}>›</button>
+          </div>
+          <div className="calendar-weekdays" aria-hidden="true">{["一", "二", "三", "四", "五", "六", "日"].map((day) => <span key={day}>{day}</span>)}</div>
+          <div className="calendar-days" role="grid">
+            {calendarDays.map((day) => {
+              const dayValue = calendarDateValue(day);
+              return <button
+                key={dayValue}
+                type="button"
+                role="gridcell"
+                aria-label={calendarDayAriaLabel(day)}
+                aria-selected={dayValue === selectedValue}
+                aria-current={dayValue === todayValue ? "date" : undefined}
+                data-outside={day.getUTCMonth() !== visibleMonthIndex ? "true" : undefined}
+                disabled={disabled}
+                onClick={() => chooseDate(dayValue)}
+              >{day.getUTCDate()}</button>;
+            })}
+          </div>
+          <div className="calendar-footer">
+            <ActionButton type="button" variant="text" size="small" disabled={disabled || !value} onClick={() => chooseDate(null)}>清除</ActionButton>
+            <ActionButton type="button" variant="text" size="small" disabled={disabled} onClick={() => chooseDate(todayValue)}>今天</ActionButton>
+          </div>
+        </div>,
+        document.body,
+      )}
+    </div>
+  );
 }
 
 export function parseCalendarDate(value: string | null) {

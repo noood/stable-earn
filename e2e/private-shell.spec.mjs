@@ -273,7 +273,7 @@ test("startup diagnostics are visible only when explicitly requested", async ({ 
 
   const diagnostics = page.getByLabel("页面启动诊断");
   await expect(diagnostics).toBeVisible();
-  await expect(diagnostics.getByRole("status")).toHaveCSS("box-shadow", "rgba(16, 46, 37, 0.12) 0px 12px 20px 0px");
+  await expect(diagnostics.getByRole("status")).toHaveCSS("box-shadow", "rgba(16, 46, 37, 0.08) 0px 4px 12px 0px");
   const bounds = await diagnostics.boundingBox();
   expect(bounds?.x).toBeGreaterThanOrEqual(0);
   expect((bounds?.x ?? 0) + (bounds?.width ?? 0)).toBeLessThanOrEqual(375);

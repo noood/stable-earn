@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode, type InputHTMLAttributes } from "react";
 import { AccountBadge, ActionButton, CheckIcon, FeedbackPanel, ModalFrame, SectionIntro } from "@/app/components/ui";
 import { useDismissibleDetails } from "@/app/components/use-dismissible-details";
+import { useTransitionPresence } from "@/app/components/use-transition-presence";
 import { LoadingIcon } from "./loading-icon";
 import type { Account } from "@/lib/domain";
 import { accounts } from "@/lib/seed-data";
@@ -404,20 +405,22 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
                 {!source.configured && <ActionButton variant="secondary" disabled={modalBusy || isSelected} onClick={openEditor}>添加</ActionButton>}
                 {source.configured && <SourceRowMenu label={source.label} updateLabel="更新 API 配置" removeLabel="移除 API 配置" disabled={modalBusy || isSelected} onUpdate={openEditor} onRemove={() => { setMessage(null); setPendingRemoval(source); }} />}
               </>}>
-                {isSelected && <form className="api-credential-form mt-4 space-y-4" onSubmit={(event) => { event.preventDefault(); void save(); }} autoComplete="off">
-                  <div>
-                    <h4 className="type-body font-semibold">配置 {source.label}</h4>
-                    <p className="text-muted type-caption mt-1">只填写只读密钥；交易、转账、申购、赎回和提现权限必须关闭。</p>
-                  </div>
-                  <SettingsField label="API Key" type="password" value={apiKey} onChange={setApiKey} disabled={modalBusy} />
-                  <SettingsField label="API Secret" type="password" value={apiSecret} onChange={setApiSecret} disabled={modalBusy} />
-                  {source.requiresPassphrase && <SettingsField label="Passphrase" type="password" value={passphrase} onChange={setPassphrase} disabled={modalBusy} />}
-                  {message?.location === "form" && <SettingsError>{message.text}</SettingsError>}
-                  <div className="flex justify-end gap-2">
-                    <ActionButton type="button" variant="secondary" disabled={modalBusy} onClick={() => { setSelectedId(null); clearForm(); setMessage(null); }}>取消</ActionButton>
-                    <ActionButton type="submit" disabled={modalBusy || !apiKey.trim() || !apiSecret.trim() || (source.requiresPassphrase && !passphrase.trim())}>{busy ? "加密保存中…" : "加密保存"}</ActionButton>
-                  </div>
-                </form>}
+                <SourceEditor open={isSelected}>
+                  <form className="api-credential-form mt-4 space-y-4" onSubmit={(event) => { event.preventDefault(); if (isSelected && !modalBusy) void save(); }} autoComplete="off">
+                    <div>
+                      <h4 className="type-body font-semibold">配置 {source.label}</h4>
+                      <p className="text-muted type-caption mt-1">只填写只读密钥；交易、转账、申购、赎回和提现权限必须关闭。</p>
+                    </div>
+                    <SettingsField label="API Key" type="password" value={isSelected ? apiKey : ""} onChange={setApiKey} disabled={modalBusy} />
+                    <SettingsField label="API Secret" type="password" value={isSelected ? apiSecret : ""} onChange={setApiSecret} disabled={modalBusy} />
+                    {source.requiresPassphrase && <SettingsField label="Passphrase" type="password" value={isSelected ? passphrase : ""} onChange={setPassphrase} disabled={modalBusy} />}
+                    {isSelected && message?.location === "form" && <SettingsError>{message.text}</SettingsError>}
+                    <div className="flex justify-end gap-2">
+                      <ActionButton type="button" variant="secondary" disabled={modalBusy} onClick={() => { setSelectedId(null); clearForm(); setMessage(null); }}>取消</ActionButton>
+                      <ActionButton type="submit" disabled={modalBusy || !apiKey.trim() || !apiSecret.trim() || (source.requiresPassphrase && !passphrase.trim())}>{busy ? "加密保存中…" : "加密保存"}</ActionButton>
+                    </div>
+                  </form>
+                </SourceEditor>
               </SourceRow>
             );
           }) ?? (statusError ? null : <SourceListSkeleton label="正在读取配置状态" rows={6} />)}
@@ -435,12 +438,14 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
           : <div className="api-connection-list"><SourceRow account={accounts.find((account) => account.id === "bitget-wallet-morph")} label="Bitget Wallet" statusLabel={walletAddress ? "已配置" : "未配置"} statusClass={walletAddress ? "status-chip-highlight" : "status-chip-muted"} description="Morph 链" actions={walletAddress
             ? <SourceRowMenu label="Bitget Wallet" updateLabel="修改钱包" removeLabel="移除钱包" disabled={modalBusy || editingWallet} onUpdate={() => { setWalletDraft(walletAddress); setEditingWallet(true); setWalletMessage(null); }} onRemove={() => { setWalletMessage(null); setPendingWalletRemoval(true); }} />
             : <ActionButton variant="secondary" disabled={modalBusy || editingWallet} onClick={() => { setWalletDraft(""); setEditingWallet(true); setWalletMessage(null); }}>添加</ActionButton>}>
-            {editingWallet && <form className="api-credential-form mt-4 space-y-4" onSubmit={(event) => { event.preventDefault(); void changeWallet(); }} autoComplete="off">
-              <SettingsField label="钱包地址" value={walletDraft} onChange={setWalletDraft} disabled={modalBusy} maxLength={42} placeholder="0x…" />
-              {walletDraft && !normalizeWalletAddress(walletDraft) && <p className="text-danger type-caption">请填写 0x 开头、40 位十六进制字符的钱包地址。</p>}
-              {walletMessage && walletMessageError && <SettingsError>{walletMessage}</SettingsError>}
-              <div className="flex justify-end gap-2"><ActionButton type="button" variant="secondary" disabled={modalBusy} onClick={() => { setEditingWallet(false); setWalletDraft(""); setWalletMessage(null); }}>取消</ActionButton><ActionButton type="submit" disabled={modalBusy || !normalizeWalletAddress(walletDraft)}>{walletBusy ? "正在保存…" : "保存"}</ActionButton></div>
-            </form>}
+            <SourceEditor open={editingWallet}>
+              <form className="api-credential-form mt-4 space-y-4" onSubmit={(event) => { event.preventDefault(); if (editingWallet && !modalBusy) void changeWallet(); }} autoComplete="off">
+                <SettingsField label="钱包地址" value={walletDraft} onChange={setWalletDraft} disabled={modalBusy} maxLength={42} placeholder="0x…" />
+                {walletDraft && !normalizeWalletAddress(walletDraft) && <p className="text-danger type-caption">请填写 0x 开头、40 位十六进制字符的钱包地址。</p>}
+                {editingWallet && walletMessage && walletMessageError && <SettingsError>{walletMessage}</SettingsError>}
+                <div className="flex justify-end gap-2"><ActionButton type="button" variant="secondary" disabled={modalBusy} onClick={() => { setEditingWallet(false); setWalletDraft(""); setWalletMessage(null); }}>取消</ActionButton><ActionButton type="submit" disabled={modalBusy || !normalizeWalletAddress(walletDraft)}>{walletBusy ? "正在保存…" : "保存"}</ActionButton></div>
+              </form>
+            </SourceEditor>
           </SourceRow></div>}
         {walletMessage && !editingWallet && <FeedbackPanel tone={walletMessageError ? "danger" : "neutral"} className="mt-3">{walletMessage}</FeedbackPanel>}
       </section>
@@ -491,6 +496,16 @@ function SourceRow({ actions, children, ...summary }: SourceSummaryProps & { act
   return <div className="api-connection-row"><div className="flex items-center justify-between gap-6"><SourceSummary {...summary} />{actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}</div>{children}</div>;
 }
 
+function SourceEditor({ open, children }: { open: boolean; children: ReactNode }) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [present] = useTransitionPresence(open, panelRef);
+
+  if (!present) return null;
+  return <div ref={panelRef} className="api-source-editor" data-open={open} inert={!open} aria-hidden={open ? undefined : true}>
+    <div className="api-source-editor-content">{children}</div>
+  </div>;
+}
+
 function SourceSummary({ account, label, statusLabel, statusClass, description }: SourceSummaryProps) {
   return <div className="flex min-w-0 items-center gap-3">{account && <AccountBadge account={account} />}<div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="type-label font-semibold">{label}</span><span className={`status-chip status-chip-compact ${statusClass}`}>{statusLabel}</span></div><p className="text-secondary type-caption mt-1">{description}</p></div></div>;
 }
@@ -518,7 +533,7 @@ function SourceRowMenu({ label, updateLabel, removeLabel, disabled, onUpdate, on
       <summary className="icon-button api-row-menu-trigger list-none" aria-label={`${label} 更多操作`} aria-disabled={disabled} tabIndex={disabled ? -1 : 0} onClick={(event) => { if (disabled) event.preventDefault(); }}>
         <span aria-hidden="true">⋯</span>
       </summary>
-      <div className="surface-popover api-row-menu-popover">
+      <div className="surface-popover api-row-menu-popover popover-motion popover-slide">
         <button type="button" disabled={disabled} onClick={() => select(onUpdate)} className="menu-item menu-item-compact">{updateLabel}</button>
         <button type="button" disabled={disabled} onClick={() => select(onRemove)} className="menu-item menu-item-compact menu-item-danger">{removeLabel}</button>
       </div>

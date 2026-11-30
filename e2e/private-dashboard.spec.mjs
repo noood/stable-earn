@@ -210,7 +210,7 @@ test("metric titles show their explanations only on hover and do not pin them on
   }
 });
 
-test("history, dashed explanations and manual refresh share a 220ms hover delay", async ({ page }) => {
+test("history, dashed explanations and manual refresh share a 200ms hover delay", async ({ page }) => {
   await page.clock.install();
   await page.goto("/private?asset=USDT");
   await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");
@@ -226,17 +226,18 @@ test("history, dashed explanations and manual refresh share a 220ms hover delay"
     [page.getByRole("button", { name: "查看变更记录", exact: true }).first(), page.getByRole("dialog", { name: "产品变更记录" })],
   ]) {
     await trigger.hover();
-    await page.clock.runFor(219);
+    await page.clock.runFor(199);
     await expect(bubble).toHaveCount(0);
     await page.mouse.move(4, 4);
-    await page.clock.runFor(220);
+    await page.clock.runFor(200);
     await expect(bubble).toHaveCount(0);
 
     await trigger.hover();
-    await page.clock.runFor(219);
+    await page.clock.runFor(199);
     await expect(bubble).toHaveCount(0);
     await page.clock.runFor(1);
     await expect(bubble).toBeVisible();
+    await expect(bubble).toHaveCSS("transition-duration", "0.12s");
     await page.mouse.move(4, 4);
     await page.clock.runFor(200);
     await expect(bubble).toHaveCount(0);
@@ -244,6 +245,66 @@ test("history, dashed explanations and manual refresh share a 220ms hover delay"
 
   await refresh.focus();
   await expect(tooltip).toBeVisible();
+});
+
+test("popup motion preserves immediate dismissal and respects reduced motion", async ({ page }) => {
+  await page.goto("/private");
+  await expect(page.getByRole("button", { name: "编辑持仓" })).toBeEnabled();
+  await page.evaluate(() => {
+    window.popupTransitions = [];
+    document.addEventListener("transitionrun", (event) => {
+      const panel = event.target;
+      if (!panel.matches(".popover-motion") || event.propertyName !== "opacity") return;
+      const transition = panel.getAnimations().find((animation) => animation.transitionProperty === "opacity");
+      window.popupTransitions.push({
+        classes: [...panel.classList],
+        duration: transition?.effect.getTiming().duration,
+        interactive: getComputedStyle(panel).pointerEvents !== "none",
+      });
+    });
+  });
+  async function sawMotion(className, interactive) {
+    await expect.poll(() => page.evaluate((className) => window.popupTransitions.filter((event) =>
+      event.classes.includes(className)).map(({ duration, interactive }) => ({ duration, interactive })), className))
+      .toContainEqual({ duration: 120, interactive });
+  }
+
+  const more = page.locator(".action-menu-trigger");
+  await more.click();
+  await sawMotion("action-menu-popover", true);
+  await expect(page.locator(".action-menu-popover")).toHaveCSS("opacity", "1");
+  await expect(page.getByRole("button", { name: "数据源设置" })).toBeVisible();
+  await more.press("Escape");
+  await sawMotion("action-menu-popover", false);
+  await expect(more).toBeFocused();
+
+  const refresh = page.getByRole("button", { name: "手动刷新", exact: true }).first();
+  await refresh.focus();
+  await sawMotion("info-tooltip", true);
+  await expect(page.getByRole("tooltip")).toHaveCSS("opacity", "1");
+  await refresh.press("Escape");
+  await sawMotion("info-tooltip", false);
+  await expect(page.locator(".info-tooltip")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "编辑持仓" }).click();
+  const quota = page.getByRole("combobox", { name: "首档额度类型" }).first();
+  await quota.click();
+  await sawMotion("inline-select-menu", true);
+  await expect(page.getByRole("listbox")).toHaveCSS("opacity", "1");
+  await quota.press("Escape");
+  await sawMotion("inline-select-menu", false);
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await expect(page.locator(".inline-select-menu")).toHaveCount(0);
+  const field = quota.locator("..");
+  await expect(field).toHaveCSS("transition-property", "box-shadow");
+  await expect(field).toHaveCSS("transition-duration", "0.12s, 0.12s");
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await quota.click();
+  await expect(page.getByRole("listbox")).toHaveCSS("transition-duration", "0s");
+  await expect(field).toHaveCSS("transition-duration", "0s");
+  await quota.press("Escape");
+  await expect(page.locator(".inline-select-menu")).toHaveCount(0);
 });
 
 test.describe("metric titles on touch screens", () => {
@@ -1280,6 +1341,66 @@ test("leaving one history bubble cancels its pending reopen before hovering anot
   await expect(secondTrigger).toHaveAttribute("aria-expanded", "true");
 });
 
+test("data source forms push down the rows below and become inert while closing", async ({ page }) => {
+  await page.route("**/private/api/credentials", (route) => route.fulfill({ json: {
+    sources: [
+      { id: "binance-global", label: "Binance Global", configured: false, requiresPassphrase: false, syncDescription: "同步持仓" },
+      { id: "bitget-global", label: "Bitget", configured: false, requiresPassphrase: true, syncDescription: "同步持仓" },
+    ],
+    manualSources: [],
+  } }));
+  await page.goto("/private?settings=api");
+  const dialog = page.getByRole("dialog", { name: "数据源设置" });
+  const apiRow = dialog.locator(".api-connection-row").filter({ hasText: "Binance Global" });
+  const nextRow = dialog.locator(".api-connection-row").filter({ has: page.getByText("Bitget", { exact: true }) });
+  const walletRow = dialog.locator(".api-connection-row").filter({ hasText: "Bitget Wallet" });
+  const addApi = apiRow.getByRole("button", { name: "添加", exact: true });
+  await expect(addApi).toBeVisible();
+  await expect(dialog).toHaveCSS("transform", "none");
+  await page.evaluate(() => {
+    window.sourceEditorTransitions = [];
+    document.addEventListener("transitionrun", (event) => {
+      const editor = event.target;
+      if (!editor.matches(".api-source-editor")) return;
+      const transition = editor.getAnimations().find((animation) => animation.transitionProperty === event.propertyName);
+      window.sourceEditorTransitions.push({
+        property: event.propertyName,
+        duration: transition?.effect.getTiming().duration,
+        inert: editor.inert,
+        cleared: Array.from(editor.querySelectorAll("input[type=password]")).every((input) => input.value === ""),
+      });
+    });
+  });
+  const expectTransition = (transition) => expect.poll(() => page.evaluate(() => window.sourceEditorTransitions))
+    .toContainEqual(transition);
+  const topInDialog = (locator) => locator.evaluate((element) =>
+    element.getBoundingClientRect().top + element.closest(".modal-body").scrollTop);
+
+  const addTop = await topInDialog(addApi);
+  const nextTop = await topInDialog(nextRow);
+  await addApi.click();
+  const editor = apiRow.locator(".api-source-editor");
+  await expectTransition({ property: "grid-template-rows", duration: 200, inert: false, cleared: true });
+  await expectTransition({ property: "opacity", duration: 120, inert: false, cleared: true });
+  await expect.poll(() => editor.evaluate((element) => element.getAnimations().length)).toBe(0);
+  const expandedHeight = await editor.evaluate((element) => element.getBoundingClientRect().height);
+  expect(expandedHeight).toBeGreaterThan(0);
+  expect(await topInDialog(addApi)).toBeCloseTo(addTop, 0);
+  expect(await topInDialog(nextRow)).toBeCloseTo(nextTop + expandedHeight, 0);
+  await editor.getByLabel("API Key", { exact: true }).fill("preview-key");
+  await editor.getByRole("button", { name: "取消", exact: true }).click();
+  await expectTransition({ property: "grid-template-rows", duration: 160, inert: true, cleared: true });
+  await expect(editor).toHaveCount(0);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await walletRow.getByRole("button", { name: "添加", exact: true }).click();
+  const walletEditor = walletRow.locator(".api-source-editor");
+  await expect(walletEditor).toHaveCSS("transition-duration", "0s");
+  await expect(walletEditor.getByRole("textbox", { name: "钱包地址" })).toBeVisible();
+  await walletEditor.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(walletEditor).toHaveCount(0);
+});
+
 test("API credential save shows unreadable responses beside the form and keeps the draft for retry", async ({ page }) => {
   const saveResponses = [
     { status: 502, body: "" },
@@ -1554,8 +1675,13 @@ test("editing guards asset switching with an accessible, keyboard-dismissible di
 
   const editButton = page.getByRole("button", { name: "编辑持仓" });
   await expect(editButton).toBeEnabled();
-  await editButton.click();
-  await expect(page.getByRole("button", { name: "保存持仓" })).toBeVisible();
+  await editButton.focus();
+  await page.keyboard.down("Enter");
+  const saveButton = page.getByRole("button", { name: "保存持仓" });
+  await expect(saveButton).toBeFocused();
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await expect(saveButton).toBeFocused();
 
   const assetButton = page.getByRole("button", { name: "USDC", exact: true });
   await assetButton.click();
@@ -1701,7 +1827,7 @@ test("history request starts during the hover-intent delay", async ({ page }) =>
   await expect(dialog.locator(".product-history-loading")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "加载失败，点击重试" })).toBeVisible();
   // The preview loader takes 450ms. If it were started only when the dialog
-  // opened (after the 220ms hover delay), the error would arrive around 670ms.
+  // opened (after the 200ms hover delay), the error would arrive around 650ms.
   const timing = await page.evaluate(() => window.__historyHoverTiming);
   expect(timing.startedAt).not.toBeNull();
   expect(timing.finishedAt).not.toBeNull();
@@ -1947,19 +2073,15 @@ for (const viewport of [
   });
 
   test(`settled private page and editing match the ${viewport.name} full-page baselines`, async ({ page }) => {
-    // Capture each asset from the start of the strip, revealing just enough to show the selection.
     for (const asset of ["USDT", "USDC", "USDGO", "BTC"]) {
       await openFixedPrivatePreview(page, viewport, asset);
       await expect(page.getByRole("heading", { name: `${asset} 持仓` })).toBeVisible();
       if (viewport.name === "mobile") {
-        await page.locator(".asset-switch").evaluate(async (strip) => {
-          // Let font sizing and the strip's ResizeObserver settle before resetting the scroll position.
-          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        // Keep the selected half of the strip in view independently of browser scroll restoration.
+        await page.locator(".asset-switch").evaluate((strip, showEnd) => {
           strip.style.overflowAnchor = "none";
-          const selected = strip.querySelector('[aria-current="page"]');
-          const overflow = selected.getBoundingClientRect().right + strip.scrollLeft - strip.getBoundingClientRect().right;
-          strip.scrollTo({ left: Math.max(0, Math.ceil(overflow)), behavior: "instant" });
-        });
+          strip.scrollLeft = showEnd ? strip.scrollWidth - strip.clientWidth : 0;
+        }, asset === "USDGO" || asset === "BTC");
       }
       await expect(page).toHaveScreenshot(`private-settled-${asset.toLowerCase()}-${viewport.name}.png`, {
         fullPage: true, animations: "disabled", caret: "hide",
@@ -1974,10 +2096,21 @@ for (const viewport of [
     await expect(holdingsCard).toHaveCSS("box-shadow", "none");
     const editButton = page.getByRole("button", { name: "编辑持仓" });
     await expect(editButton).toHaveClass(/button-secondary/);
+    const buttonRight = await editButton.evaluate((button) => {
+      button.addEventListener("transitionrun", (event) => {
+        if (event.propertyName !== "background-color" || !button.classList.contains("button-primary")) return;
+        const transition = button.getAnimations().find((animation) => animation.transitionProperty === "background-color");
+        button.dataset.backgroundTransition = String(transition?.effect.getTiming().duration);
+      });
+      return button.getBoundingClientRect().right;
+    });
     await editButton.click();
+    const saveButton = page.getByRole("button", { name: "保存持仓" });
+    await expect(saveButton).toHaveAttribute("data-background-transition", "120");
+    expect(await saveButton.evaluate((button) => button.getBoundingClientRect().right)).toBeCloseTo(buttonRight, 1);
     await expect(page.getByRole("button", { name: "取消" }).first()).toBeVisible();
     await expect(holdingsCard).toHaveCSS("box-shadow", "rgba(16, 46, 37, 0.12) 0px 2px 16px 0px");
-    await expect(holdingsCard).toHaveCSS("transition-duration", "0.2s");
+    await expect(holdingsCard).toHaveCSS("transition-duration", "0.16s");
     await expect(holdingsCard.locator(".table-toolbar-actions")).toHaveCSS("animation-name", "none");
     await expect(page.locator(".metrics-panel")).toHaveCSS("box-shadow", "none");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -1987,6 +2120,7 @@ for (const viewport of [
     });
     await page.getByRole("button", { name: "取消", exact: true }).click();
     await expect(holdingsCard).toHaveCSS("box-shadow", "none");
+    await expect(holdingsCard).toHaveCSS("transition-duration", "0.16s");
     await page.getByRole("button", { name: "BTC", exact: true }).first().click();
     await expect(page.getByRole("heading", { name: "BTC 持仓" })).toBeVisible();
     await page.getByRole("button", { name: "编辑持仓" }).click();
@@ -2018,10 +2152,11 @@ for (const viewport of [
   test(`private settings and history match the ${viewport.name} visual baselines`, async ({ page }) => {
     await openFixedPrivatePreview(page, viewport);
     await page.locator(".action-menu-trigger").click();
+    await expect(page.locator(".action-menu-popover")).toHaveCSS("opacity", "1");
     await page.getByRole("button", { name: "数据源设置" }).click();
     const dialog = page.getByRole("dialog", { name: "数据源设置" });
     await expect(dialog).toHaveCSS("animation-duration", "0.16s");
-    await expect(dialog).toHaveCSS("box-shadow", "rgba(16, 46, 37, 0.12) 0px 12px 20px 0px");
+    await expect(dialog).toHaveCSS("box-shadow", "rgba(16, 46, 37, 0.08) 0px 4px 12px 0px");
     await expect(dialog).toHaveCSS("border-top-left-radius", "16px");
     await expect(dialog).toHaveCSS("border-top-right-radius", "16px");
     await expect(dialog).toHaveCSS("border-bottom-left-radius", viewport.name === "mobile" ? "0px" : "16px");
@@ -2035,6 +2170,7 @@ for (const viewport of [
     await expect(platformLogos).toHaveCount(9);
     await expect(platformLogos.first()).toHaveCSS("border-radius", "12px");
     await expect(dialog).toHaveCSS("transform", "none");
+    await page.evaluate(() => window.scrollTo(0, 0));
     await expect(page.locator(".modal-backdrop")).toHaveCSS("background-color", "rgba(0, 0, 0, 0.44)");
     expect(await platformLogos.evaluateAll((images) => images.every((image) => image.complete
       && image.naturalWidth === 132 && image.naturalHeight === 132

@@ -167,7 +167,7 @@ function AssetSwitch({ asset, onChange }: { asset: Asset | null; onChange?: (ass
   }, [asset]);
 
   return <div className="asset-switch inline-flex h-full w-fit max-w-full flex-nowrap items-stretch gap-1">
-    {assets.map((item) => <button key={item} ref={asset === item ? selectedTab : undefined} type="button" disabled={!onChange} onClick={() => onChange?.(item)} aria-current={asset === item ? "page" : undefined} className="asset-tab type-label flex shrink-0 items-center gap-2 font-semibold transition-colors"><AssetIcon asset={item} /><span>{item}</span></button>)}
+    {assets.map((item) => <button key={item} ref={asset === item ? selectedTab : undefined} type="button" disabled={!onChange} onClick={() => onChange?.(item)} aria-current={asset === item ? "page" : undefined} className="asset-tab type-label flex shrink-0 items-center gap-2 font-semibold"><AssetIcon asset={item} /><span>{item}</span></button>)}
   </div>;
 }
 

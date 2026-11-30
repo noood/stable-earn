@@ -6,6 +6,7 @@ import type { ProductChangeEvent, ProductHistorySummary } from "@/lib/domain";
 import { POPOVER_HOVER_OPEN_DELAY_MS } from "@/app/components/popover-timing";
 import { useAnchoredPopover } from "@/app/components/use-anchored-popover";
 import { useDismissiblePopover } from "@/app/components/use-dismissible-popover";
+import { usePopoverPresence } from "@/app/components/use-transition-presence";
 import { ActionButton } from "@/app/components/ui";
 import { mergeNewProductHistoryEvents, mergeProductHistoryEvents, mergeProductHistorySummaries, productHistoryRevision } from "@/lib/product-history-state";
 
@@ -34,7 +35,8 @@ export function ProductHistory({ productId, events, summary, loadPage, onEventsR
   const suppressFocusOpenRef = useRef(false);
   const [open, setOpen] = useState(false);
   const [acknowledgedEventIds, setAcknowledgedEventIds] = useState<string[]>([]);
-  const position = useAnchoredPopover(open, setOpen, buttonRef, popoverRef, "end");
+  const { present, dismissImmediately } = usePopoverPresence(open, setOpen, popoverRef);
+  const position = useAnchoredPopover(open, dismissImmediately, buttonRef, popoverRef, "end");
   const [loadedHistoryEvents, setLoadedHistoryEvents] = useState<ProductChangeEvent[] | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -76,7 +78,7 @@ export function ProductHistory({ productId, events, summary, loadPage, onEventsR
       if ((event as CustomEvent<string>).detail === instanceId) return;
       cancelScheduledClose();
       cancelScheduledHoverOpen();
-      setOpen(false);
+      dismissImmediately();
     }
     function closeWhenFocusLeaves(event: FocusEvent) {
       const next = event.target;
@@ -92,7 +94,7 @@ export function ProductHistory({ productId, events, summary, loadPage, onEventsR
       window.removeEventListener(PRODUCT_HISTORY_OPEN_EVENT, closeWhenAnotherOpens);
       document.removeEventListener("focusin", closeWhenFocusLeaves);
     };
-  }, [open, instanceId]);
+  }, [open, instanceId, dismissImmediately]);
 
   useEffect(() => () => {
     historyRequestIdRef.current += 1;
@@ -350,11 +352,14 @@ export function ProductHistory({ productId, events, summary, loadPage, onEventsR
       <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.8" /><path d="M10 6.4v3.9l2.6 1.6" /><path d="M10 2.1v1.4M10 16.5v1.4M2.1 10h1.4M16.5 10h1.4" /></svg>
       {attention && <span className="product-history-dot" aria-hidden="true" />}
     </button>
-    {open && createPortal(
+    {present && createPortal(
       <div
         ref={popoverRef}
         id={`${instanceId}-history`}
-        className="product-history-popover surface-popover anchored-popover"
+        className="product-history-popover surface-popover anchored-popover popover-motion"
+        data-open={open}
+        inert={!open}
+        aria-hidden={open ? undefined : true}
         role="dialog"
         aria-label="产品变更记录"
         tabIndex={-1}
