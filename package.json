@@ -21,21 +21,21 @@
     "check": "npm run verify && npm run build"
   },
   "dependencies": {
-    "jose": "^6.2.13",
+    "jose": "^6.2.18",
     "next": "16.4.6",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "1.70.1",
-    "@cloudflare/workers-types": "5.20261121.1",
-    "@playwright/test": "^1.64.1",
+    "@cloudflare/workers-types": "5.20261124.1",
+    "@playwright/test": "^1.65.1",
     "@tailwindcss/postcss": "4.3.5",
-    "@types/node": "26.6.5",
+    "@types/node": "26.6.6",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@vinext/cloudflare": "1.4.0",
-    "@vitejs/plugin-react": "6.1.2",
+    "@vitejs/plugin-react": "6.3.0",
     "@vitejs/plugin-rsc": "0.5.38",
     "eslint": "9.39.4",
     "eslint-config-next": "16.4.6",
@@ -44,7 +44,7 @@
     "typescript": "5.9.3",
     "vinext": "1.4.6",
     "vite": "8.3.5",
-    "wrangler": "4.166.0"
+    "wrangler": "4.168.0"
   },
   "overrides": {
     "fflate": "0.7.5",
