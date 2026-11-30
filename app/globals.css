@@ -368,7 +368,7 @@ input:focus-visible,
 .product-table thead { color: var(--text-secondary); text-transform: uppercase; letter-spacing: .07em; }
 .product-table th,
 .product-table td { min-width: 0; align-content: center; }
-.product-table th { padding: var(--space-4) var(--table-cell-x) 0; font-size: var(--type-caption); font-weight: 400; line-height: var(--leading-caption); white-space: nowrap; }
+.product-table th { padding: var(--space-5) var(--table-cell-x) 0; font-size: var(--type-caption); font-weight: 400; line-height: var(--leading-caption); white-space: nowrap; }
 .product-table th:nth-child(4),
 .product-table td:nth-child(4) { text-align: right; white-space: nowrap; }
 .product-table th:last-child,
