@@ -72,8 +72,7 @@ async function fixture(page, { failFirst = false, failRead = false, delayHistory
     async refresh() {
       const before = productReads;
       await page.getByRole("heading", { name: "USDT 持仓" }).click();
-      await page.locator(".action-menu-trigger").click();
-      await page.locator(".action-menu-popover").getByRole("button", { name: "手动刷新", exact: true }).click();
+      await page.getByRole("navigation").getByRole("button", { name: "手动刷新", exact: true }).click();
       await expect.poll(() => productReads).toBeGreaterThan(before);
       await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");
     },
@@ -125,7 +124,7 @@ test("a production modulepreload/import failure retains the shell and never star
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const f = await fixture(page, { failModule: true });
-  await expect(page.getByRole("alert")).toHaveText("页面加载失败，数据无法显示，请刷新页面。");
+  await expect(page.getByRole("alert")).toHaveText("页面加载失败，数据无法显示。请刷新页面。");
   await expect(page.getByRole("navigation", { name: "主导航" })).toBeVisible();
   expect(f.reads()).toBe(0);
   expect(f.pages()).toBe(0);

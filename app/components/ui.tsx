@@ -20,7 +20,7 @@ export function CheckIcon({ className }: { className?: string }) {
 export function AccountBadge({ account }: { account: Account }) {
   // Small local brand assets need no image optimizer; the adjacent text names the account.
   // eslint-disable-next-line @next/next/no-img-element
-  return <img className="account-badge" src={account.logo} alt="" aria-hidden="true" title={account.name} width={44} height={44} decoding="async" />;
+  return <img className="account-badge" src={account.logo} alt="" aria-hidden="true" title={account.name} width={40} height={40} decoding="async" />;
 }
 
 export function MetricsPanel(props: Pick<ComponentPropsWithoutRef<"section">, "children" | "aria-busy" | "aria-label">) {
@@ -31,11 +31,10 @@ function MetricLabel({ label, description }: { label: string; description?: stri
   return <p className="text-muted type-caption">{description ? <InfoTooltip trigger="text" label={label}>{description}</InfoTooltip> : label}</p>;
 }
 
-export function Metric({ label, description, value, note, highlight = false, valueTone = "default" }: { label: string; description?: string; value: string; note?: string; highlight?: boolean; valueTone?: "default" | "danger" }) {
+export function Metric({ label, description, value, highlight = false, valueTone = "default" }: { label: string; description?: string; value: string; highlight?: boolean; valueTone?: "default" | "danger" }) {
   return <div className={`metric-item ${highlight ? "metric-item-highlight" : ""}`}>
     <MetricLabel label={label} description={description} />
     <p className={`metric-value type-metric ${valueTone === "danger" ? "text-danger" : ""}`}>{value}</p>
-    {note && <p className="metric-note text-muted type-micro">{note}</p>}
   </div>;
 }
 
@@ -92,7 +91,7 @@ function modalFocusableElements(panel: HTMLElement) {
   });
 }
 
-export function ModalFrame({ ariaLabel, title, description, onClose, busy = false, bodyClassName = "", animateEntrance = false, children }: {
+export function ModalFrame({ ariaLabel, title, description, onClose, busy = false, bodyClassName = "", animateEntrance = false, compact = false, children }: {
   ariaLabel: string;
   title: string;
   description?: string;
@@ -100,6 +99,7 @@ export function ModalFrame({ ariaLabel, title, description, onClose, busy = fals
   busy?: boolean;
   bodyClassName?: string;
   animateEntrance?: boolean;
+  compact?: boolean;
   children: ReactNode;
 }) {
   const panelRef = useRef<HTMLElement>(null);
@@ -157,7 +157,7 @@ export function ModalFrame({ ariaLabel, title, description, onClose, busy = fals
       role="presentation"
       onMouseDown={(event) => { if (!busy && event.currentTarget === event.target) onClose(); }}
     >
-      <section ref={panelRef} role="dialog" aria-modal="true" aria-label={ariaLabel} className="modal-panel" tabIndex={-1}>
+      <section ref={panelRef} role="dialog" aria-modal="true" aria-label={ariaLabel} className={`modal-panel${compact ? " modal-panel-compact" : ""}`} tabIndex={-1}>
         <div className="modal-header">
           <div>
             <h2 className="type-label font-semibold tracking-[-.015em]">{title}</h2>

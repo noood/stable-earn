@@ -8,7 +8,11 @@ import { moduleLoader } from "./helpers/load-ts.mjs";
 
 const source = ts.createSourceFile("dashboard.tsx", readFileSync(new URL("../app/components/dashboard/dashboard.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const parts = {};
+let refreshPromptSource;
 function visit(node) {
+  if (ts.isVariableDeclaration(node) && node.name.getText(source) === "refreshPrompt") {
+    refreshPromptSource = node.initializer.getText(source);
+  }
   if (ts.isJsxElement(node)) {
     if (node.openingElement.tagName.getText(source) === "MetricsPanel") parts.metrics = node.getText(source);
     if (node.openingElement.tagName.getText(source) === "DashboardSyncNotice") parts.notice = node.getText(source);
@@ -32,20 +36,18 @@ function render(part, overrides = {}) {
     totalHolding: 100, portfolioApr: 8, annualEarn: 8, hasApy: false,
     bestProduct: { accountId: "test", rateCoverage: "complete", tiers: [{ min: 0, max: 100, apr: 10 }] }, highYieldLeft: 50, tierOneOverflow: 20,
     formatAmount: (value) => value.toFixed(2), highestProductApr: () => 10, accountName: () => "Test Exchange",
-    tableProducts: [],
+    assetProducts: [],
     DashboardMetricsSkeleton, metricDescriptions, DashboardSyncNotice, ProductTableEmptyState,
     ProductTableSkeletonRows: () => null,
+    refreshDisabled: false, handleManualRefresh() {},
     ...overrides,
   };
   props.scheduledRefreshFailed ??= false;
   props.hasSyncFailure ??= false;
   props.uniqueMissingApiFieldNotices ??= [];
   props.hasTopNotice ??= props.hasSyncFailure || props.uniqueMissingApiFieldNotices.length > 0;
-  props.manualRefreshInProgress ??= false;
-  props.preserveManualRefreshButton ??= false;
-  props.showSyncFailureRefresh ??= (props.manualRefreshInProgress && props.preserveManualRefreshButton)
-    || (!props.dataBlocked && !props.isDemo && !props.updating && !props.scheduledRefreshFailed && props.hasTopNotice);
-  const code = ts.transpileModule(`return (${parts[part]});`, {
+  props.showSyncFailureRefresh ??= !props.updating && (props.hasTopNotice || props.scheduledRefreshFailed);
+  const code = ts.transpileModule(`const refreshPrompt = ${refreshPromptSource}; return (${parts[part]});`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React },
   }).outputText;
   return renderToStaticMarkup(new Function("React", ...Object.keys(props), code)(React, ...Object.values(props)));
@@ -69,15 +71,15 @@ test("a complete API response can still name a product with missing APR in the t
   });
   assert.match(html, /Bitget · USDT 活期 · APR 未获取/);
   assert.match(html, /data-icon="bell"/);
-  assert.match(html, /sync-notice-refresh/);
+  assert.match(html, /button-text-inline-action/);
   assert.doesNotMatch(html, /部分数据未返回|API 暂不可用/);
 });
 
-test("personal read error notice has the requested copy and no retry button", () => {
+test("personal read error notice provides an inline data retry", () => {
   const html = render("notice");
-  assert.match(html, /服务器读取失败，数据无法显示，请刷新页面。/);
+  assert.match(html, /服务器读取失败，数据无法显示。/);
   assert.match(html, /data-icon="bell"/);
-  assert.doesNotMatch(html, /<button|重试/);
+  assert.match(html, /button-text-inline-action[^>]*>手动刷新<\/button>/);
   assert.match(html, /text-danger/);
 });
 
@@ -85,7 +87,7 @@ test("personal read failure reuses the table empty state while ordinary empty po
   const failed = render("body");
   assert.match(failed, /colSpan="5"|colspan="5"/);
   assert.match(failed, /class="empty-product-state"/);
-  assert.match(failed, /服务器读取失败，数据无法显示，请刷新页面。/);
+  assert.match(failed, /服务器读取失败，数据无法显示。/);
   const empty = render("body", { dataBlocked: false });
   assert.match(empty, /吸引人的稳定理财尚未出现！/);
   assert.doesNotMatch(empty, /服务器读取失败/);
@@ -105,7 +107,7 @@ test("loading retains skeletons and loaded metrics retain actual values", () => 
   assert.doesNotMatch(noBest, /metric-note|最佳首档 APR ·/);
 });
 
-test("updating shows the clock and hides previous failures and timestamps", () => {
+test("updating shows the spinner and hides previous failures and timestamps", () => {
   for (const lastUpdated of [null, "2026-09-08T02:36:00Z"]) {
     const html = render("notice", {
       dataBlocked: false, updating: true, historyAvailable: Boolean(lastUpdated), lastUpdated, loading: true,
@@ -113,9 +115,9 @@ test("updating shows the clock and hides previous failures and timestamps", () =
       uniqueMissingApiFieldNotices: ["首档额度未获取"],
     });
     assert.match(html, /text-secondary|text-muted/);
-    assert.match(html, /data-icon="clock"/);
+    assert.match(html, /data-icon="loading"/);
     assert.doesNotMatch(html, /暂无成功数据|text-danger|服务器读取失败/);
-    assert.ok(html.includes("数据正在更新中，请稍候。"));
+    assert.ok(html.includes("今日数据正在更新中..."));
     assert.doesNotMatch(html, /当前数据截至 09\/08 10:36/);
   }
 });
@@ -130,15 +132,16 @@ test("the public demo notice shows a bell and only the login word is actionable"
   assert.doesNotMatch(html, /text-danger|role="alert"/);
 });
 
-test("an overdue scheduled refresh shows the bell without changing live announcements or offering a retry", () => {
+test("an overdue scheduled refresh shows the bell and offers an inline retry", () => {
   const html = render("notice", {
     dataBlocked: false, updating: false, currentDataSummary: "", scheduledRefreshFailed: true,
-    scheduledFailureLabel: "定时更新失败，下次更新将重试。",
+    scheduledFailureLabel: "定时更新失败，下次更新将重试",
   });
-  assert.match(html, /定时更新失败，下次更新将重试。/);
+  assert.match(html, /定时更新失败，下次更新将重试/);
   assert.match(html, /data-icon="bell"/);
   assert.match(html, /aria-live="polite"/);
-  assert.doesNotMatch(html, /role="alert"|<button/);
+  assert.doesNotMatch(html, /role="alert"/);
+  assert.match(html, /button-text-inline-action[^>]*>手动刷新<\/button>/);
 });
 
 test("page read errors override exchange warnings and dates", () => {
@@ -155,39 +158,24 @@ test("page read errors override exchange warnings and dates", () => {
       assert.match(html, /Bitget API 暂不可用/);
       assert.match(html, /当前数据截至 09\/08 11:09，/);
       assert.match(html, /<span class="[^"]*text-danger[^"]*">Bitget API 暂不可用<\/span>/);
-      assert.match(html, /<button[^>]*class="[^"]*button button-primary button-small[^"]*sync-notice-refresh[^"]*"[^>]*>手动刷新<\/button>/);
-      assert.doesNotMatch(html, /，请|button-text/);
+      assert.match(html, /。请<button[^>]*button-text-inline-action[^>]*>手动刷新<\/button>/);
       assert.doesNotMatch(html, /下次更新将重试/);
     }
   }
 });
 
-test("manual refresh keeps the visible recovery button busy until the request settles", () => {
-  const inFlight = render("notice", {
-    dataBlocked: false, updating: true, hasSyncFailure: false,
-    manualRefreshInProgress: true, preserveManualRefreshButton: true,
-    currentDataSummary: "", openingLoading: false, loading: true, refreshingExchange: true,
-    failureSummary: "", manualRefreshCooling: false, handleManualRefresh() {},
-  });
-  assert.match(inFlight, /<button[^>]*aria-label="正在刷新"[^>]*aria-busy="true"[^>]*>\s*<span class="loading-spinner" aria-hidden="true"><\/span>\s*<\/button>/);
-  assert.match(inFlight, /data-icon="clock"/);
+test("an active refresh shows the loading icon and hides the inline retry", () => {
+  const inFlight = render("notice", { dataBlocked: false, updating: true, hasSyncFailure: true, currentDataSummary: "" });
+  assert.doesNotMatch(inFlight, /<button/);
+  assert.match(inFlight, /data-icon="loading"/);
+  assert.match(inFlight, /今日数据正在更新中\.\.\./);
 
-  const succeeded = render("notice", {
-    dataBlocked: false, updating: false, hasSyncFailure: false,
-    manualRefreshInProgress: false, preserveManualRefreshButton: false,
-    currentDataSummary: "", openingLoading: false, loading: false, refreshingExchange: false,
-    failureSummary: "", manualRefreshCooling: false, handleManualRefresh() {},
-  });
-  assert.doesNotMatch(succeeded, /sync-notice-refresh/);
+  const succeeded = render("notice", { dataBlocked: false, updating: false, currentDataSummary: "" });
+  assert.doesNotMatch(succeeded, /<button/);
   assert.match(succeeded, /data-icon="clock"/);
 
-  const failed = render("notice", {
-    dataBlocked: false, updating: false, hasSyncFailure: true,
-    manualRefreshInProgress: false, preserveManualRefreshButton: false,
-    currentDataSummary: "", openingLoading: false, loading: false, refreshingExchange: false,
-    failureSummary: "同步失败", manualRefreshCooling: false, handleManualRefresh() {},
-  });
-  assert.match(failed, /class="[^"]*sync-notice-refresh[^"]*"[^>]*>\s*手动刷新\s*<\/button>/);
+  const failed = render("notice", { dataBlocked: false, updating: false, hasSyncFailure: true, currentDataSummary: "", failureSummary: "同步失败" });
+  assert.match(failed, /button-text-inline-action[^>]*>手动刷新<\/button>/);
 });
 
 const complete = { isDemo: false, opening: false, requesting: false, backgroundUpdating: false,
@@ -203,7 +191,7 @@ test("all combinations of read failures use untimed loading then the same blocke
     assert.equal(pending.initialLoading, true);
     assert.equal(pending.dataBlocked, false);
     const html = render("notice", { ...pending, currentDataSummary: "" });
-    assert.match(html, /数据正在更新中，请稍候。/);
+    assert.match(html, /今日数据正在更新中\.\.\./);
     assert.doesNotMatch(html, /服务器读取失败|当前数据截至/);
     const ended = dashboardReadState(input);
     assert.equal(ended.dataBlocked, true);

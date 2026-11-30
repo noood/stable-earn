@@ -60,31 +60,38 @@ export function NavigationMoreIcon() {
 }
 
 export function NavigationMenuPlaceholder() {
-  return <div className="ml-auto flex items-center justify-end py-2"><button type="button" className="icon-button action-menu-trigger" aria-label="更多操作，页面功能加载中" disabled><NavigationMoreIcon /></button></div>;
+  return <div className="ml-auto flex items-center justify-end gap-1 py-2">
+    <button type="button" className="icon-button nav-icon-button" aria-label="手动刷新" disabled><NavigationRefreshIcon /></button>
+    <button type="button" className="icon-button nav-icon-button action-menu-trigger" aria-label="更多操作，页面功能加载中" disabled><NavigationMoreIcon /></button>
+  </div>;
+}
+
+export function NavigationRefreshIcon() {
+  return <svg className="nav-refresh-icon" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M20 4v5h-5M4 20v-5h5M20 9A8.5 8.5 0 0 0 5 7M4 15a8.5 8.5 0 0 0 15 2" transform="rotate(90 12 12)" />
+  </svg>;
 }
 
 export function DashboardFooter() {
   return <footer className="site-footer text-muted type-caption"><p>数据仅用于监控与比较，不构成投资建议。实际到账以平台账户为准。</p><a className="github-footer-link" href="https://github.com/noood/stable-earn" target="_blank" rel="noreferrer" aria-label="GitHub 源码仓库" title="GitHub 源码仓库"><Image src="/GitHub_Lockup_Black_Clearspace.svg" width={448} height={127} alt="" aria-hidden="true" /></a></footer>;
 }
 
-export function DashboardSyncNotice({ children, actions, busy, alert = false, icon }: {
+export function DashboardSyncNotice({ children, busy, alert = false, icon }: {
   children: ReactNode;
-  actions?: ReactNode;
   busy?: boolean;
   alert?: boolean;
-  icon: "clock" | "bell";
+  icon: "clock" | "bell" | "loading";
 }) {
   return (
     <div className="sync-notice type-caption" role={alert ? "alert" : undefined} aria-live={alert ? "assertive" : "polite"} aria-busy={busy}>
       <div className="sync-notice-copy">
-        <svg className="sync-notice-icon" data-icon={icon} viewBox="0 0 24 24" aria-hidden="true">
-          {icon === "bell"
-            ? <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9ZM10.3 20a2 2 0 0 0 3.4 0" />
-            : <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>}
+        <svg className={`sync-notice-icon${icon === "loading" ? " sync-notice-spinner" : ""}`} data-icon={icon} viewBox="0 0 24 24" aria-hidden="true">
+          {icon === "bell" && <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9ZM10.3 20a2 2 0 0 0 3.4 0" />}
+          {icon === "loading" && <path d="M20.5 12a8.5 8.5 0 1 1-8.5-8.5" />}
+          {icon === "clock" && <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>}
         </svg>
         {children}
       </div>
-      {actions}
     </div>
   );
 }
@@ -104,7 +111,7 @@ export function DashboardProductTableSection({
   tableBusy,
 }: {
   title: ReactNode;
-  subtitle: ReactNode;
+  subtitle?: ReactNode;
   actions: ReactNode;
   children: ReactNode;
   notice?: ReactNode;
@@ -118,14 +125,14 @@ export function DashboardProductTableSection({
       <div className="table-toolbar-actions flex shrink-0 items-center gap-2">{actions}</div>
     </div>
     {notice}
-    <div className="overflow-x-auto"><table role="table" className="product-table type-body" aria-busy={tableBusy}>
+    <div className="product-table-scroll overflow-x-auto"><table role="table" className="product-table type-body" aria-busy={tableBusy}>
       <ProductTableHeader />
       <tbody>{children}</tbody>
     </table></div>
   </section>;
 }
 
-export function ProductTableEmptyState({ message = "吸引人的稳定理财尚未出现！" }: { message?: string }) {
+export function ProductTableEmptyState({ message = "吸引人的稳定理财尚未出现！" }: { message?: ReactNode }) {
   return <div className="empty-product-state"><p className="text-muted type-label font-semibold">{message}</p></div>;
 }
 

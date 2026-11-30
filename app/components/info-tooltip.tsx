@@ -1,22 +1,34 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { POPOVER_HOVER_OPEN_DELAY_MS } from "@/app/components/popover-timing";
 import { useAnchoredPopover } from "@/app/components/use-anchored-popover";
 import { useDismissiblePopover } from "@/app/components/use-dismissible-popover";
 
-type InfoTooltipProps = { label: string } & (
-  | { trigger: "text"; children: string }
-  | { trigger?: "icon"; children: ReactNode }
-);
+type InfoTooltipProps =
+  | { trigger: "text"; label: string; children: string }
+  | { trigger?: "icon"; label: string; children: ReactNode }
+  | {
+      trigger: "action";
+      label: string;
+      icon: ReactNode;
+      className: string;
+      disabled?: boolean;
+      busy?: boolean;
+      onActivate?: () => void;
+      children: string;
+    };
 
-export function InfoTooltip({ label, trigger, children }: InfoTooltipProps) {
+export function InfoTooltip(props: InfoTooltipProps) {
+  const { trigger, children } = props;
   const id = useId();
   const triggerRef = useRef<HTMLElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [open, setOpen] = useState(false);
-  const position = useAnchoredPopover(open, setOpen, triggerRef, tooltipRef);
+  const position = useAnchoredPopover(open, setOpen, triggerRef, tooltipRef, trigger === "action" ? "end" : "start");
   useDismissiblePopover(open, setOpen, triggerRef, tooltipRef, { closeOnScroll: false });
 
   function cancelClose() {
@@ -24,21 +36,42 @@ export function InfoTooltip({ label, trigger, children }: InfoTooltipProps) {
     closeTimer.current = null;
   }
 
+  function cancelHoverOpen() {
+    if (hoverTimer.current !== null) clearTimeout(hoverTimer.current);
+    hoverTimer.current = null;
+  }
+
   function show() {
     cancelClose();
+    cancelHoverOpen();
     setOpen(true);
   }
 
+  function scheduleHoverOpen(event: PointerEvent<HTMLElement>) {
+    if (event.pointerType === "touch" || event.buttons !== 0) return;
+    cancelClose();
+    if (!open && hoverTimer.current === null) hoverTimer.current = setTimeout(show, POPOVER_HOVER_OPEN_DELAY_MS);
+  }
+
+  function close() {
+    cancelClose();
+    cancelHoverOpen();
+    setOpen(false);
+  }
+
   function scheduleClose() {
+    cancelHoverOpen();
     cancelClose();
     // Leave time to move from the trigger into its explanation.
     closeTimer.current = setTimeout(() => {
+      closeTimer.current = null;
       if (trigger === "text" || document.activeElement !== triggerRef.current) setOpen(false);
     }, 150);
   }
 
   useEffect(() => () => {
     if (closeTimer.current !== null) clearTimeout(closeTimer.current);
+    if (hoverTimer.current !== null) clearTimeout(hoverTimer.current);
   }, []);
 
   const anchor = {
@@ -49,11 +82,17 @@ export function InfoTooltip({ label, trigger, children }: InfoTooltipProps) {
   return <>
     {trigger === "text"
       ? <span {...anchor} className="text-tooltip-trigger" aria-description={children}
-          onPointerEnter={(event) => { if (event.pointerType !== "touch" && event.buttons === 0) show(); }}
-          onPointerLeave={scheduleClose}>{label}</span>
-      : <button {...anchor} type="button" className="icon-button info-tooltip-trigger" aria-label={label} onMouseEnter={show} onMouseLeave={scheduleClose} onFocus={show} onBlur={() => { cancelClose(); setOpen(false); }} onClick={show}>
+          onPointerEnter={scheduleHoverOpen}
+          onPointerLeave={scheduleClose}>{props.label}</span>
+      : trigger === "action"
+        ? <button {...anchor} type="button" className={props.className}
+            aria-label={props.label} aria-disabled={props.disabled} aria-busy={props.busy}
+            onPointerEnter={scheduleHoverOpen}
+            onPointerLeave={scheduleClose} onFocus={show} onBlur={close}
+            onClick={() => { close(); if (!props.disabled) props.onActivate?.(); }}>{props.icon}</button>
+      : <button {...anchor} type="button" className="icon-button info-tooltip-trigger" aria-label={props.label} onMouseEnter={show} onMouseLeave={scheduleClose} onFocus={show} onBlur={close} onClick={show}>
           <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7" /><path d="M10 9v5M10 6v.1" /></svg>
         </button>}
-    {open && createPortal(<div ref={tooltipRef} id={id} role="tooltip" className={`surface-popover anchored-popover info-tooltip${trigger === "text" ? " info-tooltip-compact" : ""}`} style={{ top: position.top, left: position.left }} onMouseEnter={cancelClose} onMouseLeave={scheduleClose}>{children}</div>, document.body)}
+    {open && createPortal(<div ref={tooltipRef} id={id} role="tooltip" className={`surface-popover anchored-popover info-tooltip${trigger === "text" || trigger === "action" ? " info-tooltip-compact" : ""}`} style={{ top: position.top, left: position.left }} onMouseEnter={cancelClose} onMouseLeave={scheduleClose}>{children}</div>, document.body)}
   </>;
 }

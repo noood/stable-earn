@@ -39,13 +39,13 @@ test("module-loading skeleton has no visible copy and gives way to the dashboard
     await expect(notice).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(notice).toHaveCSS("box-shadow", "none");
     await expect(notice).toHaveCSS("border-width", "0px");
-    const clock = notice.locator('[data-icon="clock"]');
-    await expect(clock).toBeVisible();
-    await expect(clock).toHaveCSS("width", "16px");
-    await expect(clock).toHaveCSS("height", "16px");
-    await expect(clock).toHaveCSS("animation-name", "none");
-    await expect(clock).toHaveAttribute("aria-hidden", "true");
-    await expect(notice.locator(".sync-notice-copy")).toHaveCSS("column-gap", "8px");
+    const spinner = notice.locator('[data-icon="loading"]');
+    await expect(spinner).toBeVisible();
+    await expect(spinner).toHaveCSS("width", "16px");
+    await expect(spinner).toHaveCSS("height", "16px");
+    await expect(spinner).toHaveCSS("animation-name", "loading-spin");
+    await expect(spinner).toHaveAttribute("aria-hidden", "true");
+    await expect(notice.locator(".sync-notice-copy")).toHaveCSS("column-gap", "4px");
     const aprTitle = page.locator('.metrics-panel[aria-busy="true"]').getByText("组合有效 APR", { exact: true });
     await expect(aprTitle).toHaveJSProperty("tabIndex", -1);
     await expect(aprTitle).toHaveAccessibleDescription("按各阶梯实际占用加权");
@@ -78,7 +78,7 @@ test("module-loading skeleton has no visible copy and gives way to the dashboard
   }
 });
 
-test("module-download failure keeps the fixed shell without a retry button", async ({ page }) => {
+test("module-download failure keeps the fixed shell and offers a page reload", async ({ page }) => {
   const pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
   let dashboardRequestBlocked = false;
@@ -93,22 +93,24 @@ test("module-download failure keeps the fixed shell without a retry button", asy
 
   await page.goto("/private", { waitUntil: "domcontentloaded" });
   await expect.poll(() => dashboardRequestBlocked).toBe(true);
-  await expect(page.getByRole("alert")).toHaveText("页面加载失败，数据无法显示，请刷新页面。");
+  await expect(page.getByRole("alert")).toHaveText("页面加载失败，数据无法显示。请刷新页面。");
   const notice = page.getByRole("alert");
   await expect(notice).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(notice).toHaveCSS("box-shadow", "none");
-  await expect(notice.getByText("页面加载失败，数据无法显示，请刷新页面。")).toHaveCSS("font-weight", "600");
+  await expect(notice.locator(".text-danger")).toHaveCSS("font-weight", "600");
   await expect(notice).toHaveCSS("border-width", "0px");
   await expect(notice.locator('[data-icon="bell"]')).toBeVisible();
-  await expect(notice.locator(".sync-notice-copy")).toHaveCSS("column-gap", "8px");
-  await expect(page.getByRole("button", { name: "重试" })).toHaveCount(0);
-  await expect(page.getByText("加载失败", { exact: true })).toHaveCount(6);
+  await expect(notice.locator(".sync-notice-copy")).toHaveCSS("column-gap", "4px");
+  await expect(notice.getByRole("button", { name: "刷新页面" })).toBeVisible();
+  await expect(page.locator(".metrics-panel .metric-value")).toHaveText(Array(6).fill("—"));
+  await expect(page.locator(".metrics-panel")).not.toContainText("加载失败");
   await expect(page.locator(".metrics-panel")).toContainText("总持仓 · USDT");
   await expect(page.locator(".metrics-panel")).toContainText("预计每日收益 · USDT");
   await expect(page.getByRole("heading", { name: "USDT 持仓" })).toBeVisible();
   await expect(page.getByText("持仓信息加载失败", { exact: true })).toBeVisible();
   await expect(page.locator(".empty-product-state > p")).toHaveText("页面加载失败，数据无法显示，请刷新页面。");
-  await expect(page.getByRole("button", { name: "编辑持仓" })).toHaveClass(/button-primary/);
+  await expect(page.locator(".empty-product-state").getByRole("button", { name: "刷新页面" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "编辑持仓" })).toHaveClass(/button-secondary/);
   await expect(page.locator(".empty-product-state > p")).toHaveClass(/text-muted type-label font-semibold/);
   await expect(page.getByRole("navigation", { name: "主导航" })).toContainText("Stable Earn");
   await expect(page.getByRole("columnheader", { name: "平台与产品类型" })).toBeVisible();
@@ -186,7 +188,7 @@ test("a completed server daily marker removes the extra request without hiding t
   await expect(page.locator(".sync-notice-message")).toContainText("产品和持仓数据更新失败");
 });
 
-test("local-only module failure preview shows the failure style without a retry button", async ({ page }) => {
+test("local-only module failure preview shows the failure style and reload action", async ({ page }) => {
   await page.setViewportSize({ width: 359, height: 812 });
   await page.goto("/private");
   const edit = page.getByRole("button", { name: "编辑持仓", exact: true });
@@ -206,19 +208,33 @@ test("local-only module failure preview shows the failure style without a retry 
   await page.goto("/private?moduleScenario=error", { waitUntil: "domcontentloaded" });
   await expect(page.locator('.metrics-panel[aria-busy="true"] .skeleton-block').first()).toBeVisible();
   await expectDisabledEdit();
-  await expect(page.getByRole("alert")).toHaveText("页面加载失败，数据无法显示，请刷新页面。");
+  const notice = page.getByRole("alert");
+  await expect(notice).toHaveText("页面加载失败，数据无法显示。请刷新页面。");
   await expectDisabledEdit();
-  await expect(page.getByText("加载失败", { exact: true })).toHaveCount(6);
+  await expect(page.locator(".metrics-panel .metric-value")).toHaveText(Array(6).fill("—"));
+  await expect(page.locator(".metrics-panel")).not.toContainText("加载失败");
   await expect(page.locator(".metrics-panel")).toContainText("总持仓 · USDT");
   await expect(page.locator(".metrics-panel")).toContainText("预计每日收益 · USDT");
   await expect(page.getByRole("heading", { name: "USDT 持仓" })).toBeVisible();
   await expect(page.getByText("持仓信息加载失败", { exact: true })).toBeVisible();
-  await expect(page.locator(".empty-product-state > p")).toHaveText("页面加载失败，数据无法显示，请刷新页面。");
-  await expect(page.getByRole("button", { name: "重试" })).toHaveCount(0);
+  const emptyState = page.locator(".empty-product-state");
+  await expect(emptyState.locator("p")).toHaveText("页面加载失败，数据无法显示，请刷新页面。");
+  const reload = emptyState.getByRole("button", { name: "刷新页面" });
+  await expect(reload).toHaveClass(/button-text/);
+  await expect(reload).toHaveCSS("font-size", "15px");
+  const scrollArea = page.locator(".product-table-scroll");
+  const scrollBounds = await scrollArea.boundingBox();
+  const reloadBounds = await reload.boundingBox();
+  expect(reloadBounds.x).toBeGreaterThanOrEqual(scrollBounds.x);
+  expect(reloadBounds.x + reloadBounds.width).toBeLessThanOrEqual(scrollBounds.x + scrollBounds.width);
+  await expect(notice.getByRole("button", { name: "刷新页面" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "主导航" })).toContainText("Stable Earn");
   await expect(page.getByRole("columnheader", { name: "平台与产品类型" })).toBeVisible();
   expect(accountApiRequested).toBe(false);
-
+  const reloadRequest = page.waitForRequest((request) => request.isNavigationRequest()
+    && new URL(request.url()).searchParams.get("moduleScenario") === "error");
+  await reload.click();
+  await reloadRequest;
 });
 
 test("local second-stage failure shows the same fixed shell from skeleton to account-read error", async ({ page }) => {
@@ -240,8 +256,8 @@ test("local second-stage failure shows the same fixed shell from skeleton to acc
     await expect(page.getByText("实际到账以平台账户为准。", { exact: false })).toBeVisible();
 
     releaseHoldingsRead();
-    await expect(page.locator('.sync-notice[aria-live="polite"]').getByText("服务器读取失败，数据无法显示，请刷新页面。", { exact: true })).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByRole("button", { name: "编辑持仓" })).toHaveClass(/button-primary/);
+    await expect(page.locator('.sync-notice[aria-live="polite"]').getByText("服务器读取失败，数据无法显示。", { exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("button", { name: "编辑持仓" })).toHaveClass(/button-secondary/);
     await expect(page.locator(".empty-product-state > p")).toHaveClass(/text-muted type-label font-semibold/);
     await expect(page.getByRole("navigation", { name: "主导航" })).toContainText("Stable Earn");
     await expect(page.getByRole("columnheader", { name: "平台与产品类型" })).toBeVisible();
@@ -336,7 +352,7 @@ test("the content checkpoint follows skeleton removal while the update notice ca
     await expect(diagnostics).toContainText("骨架屏移除（DOM提交）");
     await expect(page.locator(".metrics-panel .skeleton-block")).toHaveCount(0);
     await expect(page.locator(".product-table tbody .skeleton-block")).toHaveCount(0);
-    await expect(page.locator(".sync-notice-message")).toContainText("数据正在更新中，请稍候。");
+    await expect(page.locator(".sync-notice-message")).toContainText("今日数据正在更新中...");
     await expect(diagnostics).not.toContainText("顶部更新提示结束（DOM提交）");
   } finally {
     releaseCache();

@@ -277,7 +277,7 @@ test("banner distinguishes whole failure, interface scope and page network failu
   );
   assert.equal(syncFailureSummary(["Bitget（USDGO 产品未返回）"]), "Bitget USDGO 产品未返回");
   assert.match(syncFailureSummary(["产品和持仓数据更新失败"]), /^本次产品和持仓数据更新失败/);
-  assert.equal(syncFailureSummary(["页面数据读取失败"]), "服务器读取失败，数据无法显示，请刷新页面。");
+  assert.equal(syncFailureSummary(["页面数据读取失败"]), "服务器读取失败，数据无法显示。");
 });
 
 test("settled timestamp copy changes when the scheduled job is paused", () => {

@@ -51,7 +51,7 @@ for (const viewport of [{ name: "desktop", width: 1280, height: 900 }, { name: "
     await expect(notice).toContainText("OKX USDC 持仓部分数据未返回");
     await expect(notice.locator(".text-danger")).toContainText("OKX USDC");
     await expect(notice).not.toContainText("每日首次打开自动更新");
-    await expect(page.getByRole("button", { name: "手动刷新", exact: true })).toBeVisible();
+    await expect(notice.getByRole("button", { name: "手动刷新", exact: true })).toBeVisible();
     const row = page.locator("tr.product-row").filter({ hasText: "OKX" });
     await expect(row).toContainText("500.00");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
