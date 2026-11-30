@@ -1046,6 +1046,7 @@ test("API settings modal keeps its three sections, truthful account copy, and re
         generatedAt: "2026-10-04T00:00:00.000Z",
         dataChangesCommitted: false,
         includesHoldingAmounts: false,
+        checkedScopeCount: 56,
         checkedItemCount: 112,
         requestSafety: { requestsStarted: 38, requestLimit: 40, concurrencyLimit: 3, stopReason: null },
         checks: [],
@@ -1105,18 +1106,25 @@ test("API settings modal keeps its three sections, truthful account copy, and re
 
     await expect(dialog.getByRole("heading", { name: "API 检测" })).toBeVisible();
     const checkButton = dialog.getByRole("button", { name: "检测", exact: true });
-    const checkButtonWidth = await checkButton.evaluate((button) => getComputedStyle(button).width);
-    const checkButtonHeight = await checkButton.evaluate((button) => getComputedStyle(button).height);
     const addButton = connectionList.getByRole("button", { name: "添加" }).first();
     const addWalletButton = dialog.locator(".api-connection-row").filter({ hasText: "Bitget Wallet" }).getByRole("button", { name: "添加" });
     const editHoldingsButton = page.getByRole("button", { name: "编辑持仓" });
+    const addButtonWidth = await addButton.evaluate((button) => getComputedStyle(button).width);
+    const rightEdge = (button) => button.evaluate((element) => element.getBoundingClientRect().right);
+    const expectRightEdgesAligned = async (button) => {
+      const edge = await rightEdge(addButton);
+      expect(await rightEdge(addWalletButton)).toBeCloseTo(edge, 1);
+      expect(await rightEdge(button)).toBeCloseTo(edge, 1);
+    };
     for (const button of [addButton, addWalletButton, checkButton]) {
       await expect(button).toHaveCSS("height", "40px");
-      await expect(button).toHaveCSS("padding-left", "16px");
+      await expect(button).toHaveCSS("width", addButtonWidth);
       await expect(button).toHaveCSS("border-radius", "10px");
       await expect(button).toHaveClass(/button-secondary/);
     }
-    await expect(checkButton).toHaveCSS("width", "96px");
+    await expect(addButton).toHaveCSS("padding-inline", "16px");
+    await expect(addWalletButton).toHaveCSS("padding-inline", "16px");
+    await expectRightEdgesAligned(checkButton);
     await expect(editHoldingsButton).toHaveCSS("height", "40px");
     await expect(checkButton).toHaveText("检测");
     await expect(dialog.getByText("检查交易所接口是否可用、能获取哪些数据，并生成检测报告。")).toBeVisible();
@@ -1125,18 +1133,21 @@ test("API settings modal keeps its three sections, truthful account copy, and re
     const loadingButton = dialog.getByRole("button", { name: "正在检测 API" });
     await expect(loadingButton).toBeDisabled();
     await expect(loadingButton).toHaveText("");
-    await expect(loadingButton).toHaveCSS("width", checkButtonWidth);
-    await expect(loadingButton).toHaveCSS("height", checkButtonHeight);
-    const spinner = dialog.locator(".loading-spinner");
+    await expect(loadingButton).toHaveCSS("width", addButtonWidth);
+    await expect(loadingButton).toHaveCSS("height", "40px");
+    await expectRightEdgesAligned(loadingButton);
+    const spinner = loadingButton.locator("svg");
     await expect(spinner).toBeVisible();
+    await expect(spinner).toHaveCSS("animation-name", "loading-spin");
 
     releaseReport();
     const completeCheckButton = dialog.getByRole("button", { name: "检测完成" });
     await expect(completeCheckButton).toBeVisible();
-    await expect(completeCheckButton).toHaveCSS("width", checkButtonWidth);
-    await expect(completeCheckButton).toHaveCSS("height", checkButtonHeight);
+    await expect(completeCheckButton).toHaveCSS("width", addButtonWidth);
+    await expect(completeCheckButton).toHaveCSS("height", "40px");
     const downloadButton = dialog.getByRole("button", { name: /下载 JSON · \d{4}\/\d{1,2}\/\d{1,2}/ });
     await expect(downloadButton).toBeVisible();
+    await expectRightEdgesAligned(completeCheckButton);
     await expect(dialog.getByRole("status").filter({ hasText: "本次共发起 38 个请求" })).toBeVisible();
     await downloadButton.hover();
     await expect(downloadButton).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
@@ -1145,8 +1156,9 @@ test("API settings modal keeps its three sections, truthful account copy, and re
     await expect(checkButton).toBeVisible({ timeout: 5_000 });
     await expect(downloadButton).toBeVisible();
 
-    for (const width of [719, 536, 375]) {
+    for (const width of [698, 536, 375]) {
       await page.setViewportSize({ width, height: 832 });
+      await expectRightEdgesAligned(checkButton);
       const pageWidths = await page.evaluate(() => ({ viewport: window.innerWidth, document: document.documentElement.scrollWidth, body: document.body.scrollWidth }));
       expect(pageWidths.document).toBeLessThanOrEqual(pageWidths.viewport);
       expect(pageWidths.body).toBeLessThanOrEqual(pageWidths.viewport);
@@ -1265,6 +1277,88 @@ test("leaving one history bubble cancels its pending reopen before hovering anot
   await expect(secondTrigger).toHaveAttribute("aria-expanded", "true");
 });
 
+test("API credential save shows unreadable responses beside the form and keeps the draft for retry", async ({ page }) => {
+  const saveResponses = [
+    { status: 502, body: "" },
+    { status: 200, body: "" },
+    { json: { saved: true, accountId: "bitget-global" } },
+    { json: { saved: true, accountId: "binance-global" } },
+  ];
+  let saveAttempts = 0;
+  await page.route("**/private/api/credentials", (route) => {
+    if (route.request().method() === "PUT") return route.fulfill(saveResponses[saveAttempts++]);
+    return route.fulfill({ json: {
+      sources: [{ id: "binance-global", label: "Binance Global", configured: saveAttempts === saveResponses.length, requiresPassphrase: false, syncDescription: "同步活期与定期持仓" }],
+      manualSources: [],
+    } });
+  });
+
+  await page.goto("/private?settings=api");
+  const dialog = page.getByRole("dialog", { name: "数据源设置" });
+  const credentials = dialog.locator("section").filter({ has: page.getByRole("heading", { name: "配置 API", exact: true }) });
+  await credentials.getByRole("button", { name: "添加", exact: true }).click();
+  const form = credentials.locator("form");
+  const key = form.getByLabel("API Key", { exact: true });
+  await key.fill("preview-key");
+  await form.getByLabel("API Secret", { exact: true }).fill("preview-secret");
+  const save = form.getByRole("button", { name: "加密保存", exact: true });
+  const error = form.getByRole("alert");
+  for (const copy of ["保存 API 配置失败，请稍后重试。", "未能确认 API 配置已保存，请稍后重试。", "未能确认 API 配置已保存，请稍后重试。"]) {
+    await save.click();
+    await expect(error).toHaveText(copy);
+    await expect(error).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(error).toHaveCSS("color", "rgb(147, 64, 64)");
+    await expect(error).toHaveCSS("font-weight", "600");
+    await expect(key).toHaveValue("preview-key");
+    await expect(dialog).not.toContainText("Unexpected end of JSON input");
+  }
+  await save.click();
+  await expect(form).toHaveCount(0);
+  await expect(credentials.getByRole("status")).toHaveText("Binance Global 已加密保存到当前邮箱。");
+  await expect(credentials.getByText("已配置", { exact: true })).toBeVisible();
+});
+
+test("credential removal requires server confirmation and distinguishes a later dashboard read failure", async ({ page }) => {
+  let deletes = 0;
+  await page.route("**/private/api/credentials**", (route) => {
+    if (route.request().method() === "DELETE") {
+      deletes++;
+      return route.fulfill(deletes === 1
+        ? { status: 200, contentType: "text/html", body: "<html></html>" }
+        : { json: { deleted: true, accountId: "binance-global" } });
+    }
+    return route.fulfill({ json: {
+      sources: [{ id: "binance-global", label: "Binance Global", configured: deletes < 2, requiresPassphrase: false, syncDescription: "同步活期与定期持仓" }],
+      manualSources: [],
+    } });
+  });
+  await page.goto("/private?settings=api");
+  const dialog = page.getByRole("dialog", { name: "数据源设置" });
+  await dialog.getByLabel("Binance Global 更多操作").click();
+  await dialog.getByRole("button", { name: "移除 API 配置", exact: true }).click();
+  const confirm = page.getByRole("dialog", { name: "移除 API 配置及产品" });
+  const remove = confirm.getByRole("button", { name: "移除配置及产品", exact: true });
+  await remove.click();
+  await expect(confirm.getByRole("alert")).toHaveText("未能确认 API 配置已移除，请稍后重试。");
+  await page.route("**/private/api/holdings**", (route) => route.fulfill({ status: 503, body: "" }));
+  await remove.click();
+  await expect(confirm).toHaveCount(0);
+  await expect(dialog.getByRole("alert")).toContainText(/已移除.*页面数据读取失败/);
+  await expect(dialog.getByText("未配置", { exact: true }).first()).toBeVisible();
+  expect(deletes).toBe(2);
+});
+
+test("an unreadable detection report stays unavailable and can be retried", async ({ page }) => {
+  await page.route("**/private/api/diagnostics/platform-capabilities", (route) => route.fulfill({ json: {} }));
+  await page.goto("/private?settings=api");
+  const dialog = page.getByRole("dialog", { name: "数据源设置" });
+  const check = dialog.getByRole("button", { name: "检测", exact: true });
+  await check.click();
+  await expect(dialog.getByRole("alert").filter({ hasText: "未能读取检测报告" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: /下载 JSON/ })).toHaveCount(0);
+  await expect(check).toBeEnabled();
+});
+
 test("rate-limited API report explains partial results and shows a retry countdown", async ({ page }) => {
   await page.route("**/private/api/credentials", async (route) => {
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ sources: [], manualSources: [] }) });
@@ -1297,7 +1391,7 @@ test("rate-limited API report explains partial results and shows a retry countdo
   const waitingButton = dialog.getByRole("button", { name: "等待 04:52 后可检测" });
   await expect(waitingButton).toBeDisabled();
   await expect(waitingButton).toHaveCSS("height", "40px");
-  await expect(waitingButton).toHaveCSS("width", "96px");
+  await expect(waitingButton).toHaveCSS("width", "62px");
   await expect(waitingButton).toHaveText("04:52");
 
   if (process.env.API_RATE_LIMIT_PREVIEW_PATH) {

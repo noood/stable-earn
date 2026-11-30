@@ -2,10 +2,10 @@
 
 import Image from "next/image";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { LoadingIcon } from "../loading-icon";
 import type { Asset } from "@/lib/domain";
 
 const assets: Asset[] = ["USDT", "USDC", "USDGO", "BTC"];
-const loadingArcPath = "M20.5 12a8.5 8.5 0 1 1-8.5-8.5";
 
 export function DashboardPageFrame({
   asset,
@@ -68,10 +68,9 @@ export function NavigationMenuPlaceholder() {
 }
 
 export function NavigationRefreshIcon({ loading = false }: { loading?: boolean }) {
-  return <svg className={`nav-refresh-icon${loading ? " svg-spinner" : ""}`} viewBox="0 0 24 24" aria-hidden="true">
-    {loading
-      ? <path d={loadingArcPath} />
-      : <path d="M20 4v5h-5M4 20v-5h5M20 9A8.5 8.5 0 0 0 5 7M4 15a8.5 8.5 0 0 0 15 2" transform="rotate(90 12 12)" />}
+  if (loading) return <LoadingIcon className="nav-refresh-icon" />;
+  return <svg className="nav-refresh-icon" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M20 4v5h-5M4 20v-5h5M20 9A8.5 8.5 0 0 0 5 7M4 15a8.5 8.5 0 0 0 15 2" transform="rotate(90 12 12)" />
   </svg>;
 }
 
@@ -88,11 +87,13 @@ export function DashboardSyncNotice({ children, busy, alert = false, icon }: {
   return (
     <div className="sync-notice type-caption" role={alert ? "alert" : undefined} aria-live={alert ? "assertive" : "polite"} aria-busy={busy}>
       <div className="sync-notice-copy">
-        <svg className={`sync-notice-icon${icon === "loading" ? " svg-spinner" : ""}`} data-icon={icon} viewBox="0 0 24 24" aria-hidden="true">
-          {icon === "bell" && <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9ZM10.3 20a2 2 0 0 0 3.4 0" />}
-          {icon === "loading" && <path d={loadingArcPath} />}
-          {icon === "clock" && <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>}
-        </svg>
+        {icon === "loading" ? <LoadingIcon className="sync-notice-icon" data-icon="loading" /> : (
+          <svg className="sync-notice-icon" data-icon={icon} viewBox="0 0 24 24" aria-hidden="true">
+            {icon === "bell"
+              ? <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9ZM10.3 20a2 2 0 0 0 3.4 0" />
+              : <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>}
+          </svg>
+        )}
         {children}
       </div>
     </div>

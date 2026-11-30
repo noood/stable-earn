@@ -233,6 +233,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   }, []);
 
   async function loadPersonalData(): Promise<HoldingMap | null> {
+    const generation = productRequestGenerationRef.current;
     const startedAt = performance.now();
     setPersonalDataLoading(true);
     reportStartupDiagnostic("holdings", "持仓数据接口", "请求中");
@@ -246,6 +247,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
       responseStatus = response.status;
       if (!response.ok) throw new Error("account holdings unavailable");
       const data = await response.json() as HoldingsApiResult;
+      if (generation !== productRequestGenerationRef.current) return null;
       reportStartupDiagnostic("holdings", "持仓数据接口", timing(`HTTP ${response.status}`));
       if (data.products) setProducts(data.products);
       const loadedOverrides = data.overrides ?? {};
@@ -266,29 +268,35 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
       setPersonalDataError(false);
       return next;
     } catch {
+      if (generation !== productRequestGenerationRef.current) return null;
       reportStartupDiagnostic("holdings", "持仓数据接口", timing(responseStatus === null ? "网络请求失败" : `HTTP ${responseStatus}，响应读取失败`));
       // A failed read is not an empty portfolio. Keep any existing data.
       personalDataReadyRef.current = false;
       setPersonalDataError(true);
       return null;
     } finally {
-      setPersonalDataLoading(false);
+      if (generation === productRequestGenerationRef.current) setPersonalDataLoading(false);
     }
   }
 
   async function retryPersonalData() {
-    if (personalDataLoadingRef.current) return;
+    if (personalDataLoadingRef.current) return false;
+    const generation = productRequestGenerationRef.current;
     personalDataLoadingRef.current = true;
     setOpeningLoading(true);
     try {
       const loaded = await loadPersonalData();
-      if (loaded === null) return;
+      if (loaded === null || generation !== productRequestGenerationRef.current) return false;
       setHoldingsReady(true);
-      await refreshRates(loaded, { cacheOnly: true });
-      if (dailyRefreshPendingRef.current) await refreshRates(holdingsRef.current);
+      const cacheRead = await refreshRates(loaded, { cacheOnly: true });
+      if (generation !== productRequestGenerationRef.current) return false;
+      if (dailyRefreshPendingRef.current) return await refreshRates(holdingsRef.current);
+      return cacheRead;
     } finally {
-      personalDataLoadingRef.current = false;
-      setOpeningLoading(false);
+      if (generation === productRequestGenerationRef.current) {
+        personalDataLoadingRef.current = false;
+        setOpeningLoading(false);
+      }
     }
   }
 
@@ -315,6 +323,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
       setLoading(true);
       // Show the saved snapshot before requesting today's opening refresh.
       const productsRequestStartedAt = performance.now();
+      const generation = productRequestGenerationRef.current;
       lastProductRequestAtRef.current = productsRequestStartedAt;
       const productsResponse = fetch(productsEndpoint, { cache: "no-store" });
       // The fetch may fail before holdings finish. refreshRates handles the original rejection.
@@ -322,14 +331,17 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
       personalDataLoadingRef.current = true;
       try {
         const loaded = await loadPersonalData();
+        if (generation !== productRequestGenerationRef.current) return;
         setHoldingsReady(loaded !== null);
         await refreshRates(loaded ?? holdingsRef.current, { response: productsResponse, cacheOnly: true, startedAt: productsRequestStartedAt });
         // An unreadable cache does not consume or cancel today's exchange attempt.
-        if (dailyRefreshPendingRef.current) await refreshRates(holdingsRef.current);
+        if (generation === productRequestGenerationRef.current && dailyRefreshPendingRef.current) await refreshRates(holdingsRef.current);
       } finally {
-        personalDataLoadingRef.current = false;
-        setOpeningLoading(false);
-        reportStartupDiagnostic("opening-complete", "首次打开流程结束", `耗时 ${Math.round(performance.now() - initializationStartedAt)}ms · 页面导航后 ${Math.round(performance.now())}ms`);
+        if (generation === productRequestGenerationRef.current) {
+          personalDataLoadingRef.current = false;
+          setOpeningLoading(false);
+          reportStartupDiagnostic("opening-complete", "首次打开流程结束", `耗时 ${Math.round(performance.now() - initializationStartedAt)}ms · 页面导航后 ${Math.round(performance.now())}ms`);
+        }
       }
     }
 
@@ -974,12 +986,15 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
       </div>
 
       {!isDemo && apiSettingsMounted && <ApiSettings open={showApiSettings} onClose={() => setShowApiSettings(false)} onCredentialsRemoved={async () => {
-        // A response started before a wallet/config change must never restore its old balances or refresh marker.
+        // New settings invalidate both halves of the previous account snapshot.
         productRequestGenerationRef.current += 1;
+        personalDataLoadingRef.current = false;
         refreshInFlightRef.current = false;
+        setLoading(false);
+        setRefreshingExchange(false);
         dailyRefreshPendingRef.current = true;
         setProductSnapshotReady(false);
-        await retryPersonalData();
+        return retryPersonalData();
       }} />}
       {showAssetSwitchWarning && <ModalFrame compact ariaLabel="请先完成编辑" title="请先完成编辑" onClose={() => { if (!savingHoldings) { setPendingAsset(null); setShowAssetSwitchWarning(false); } }}><p className="text-secondary type-body">请先完成当前编辑，再切换币种。</p><div className="modal-actions"><ActionButton variant="secondary" onClick={() => { if (savingHoldings) return; setPendingAsset(null); setShowAssetSwitchWarning(false); }} disabled={savingHoldings}>取消</ActionButton><ActionButton onClick={() => void saveAndLeaveAssetSwitch()} disabled={savingHoldings || !pendingAsset}>{savingHoldings ? "保存中…" : "保存并离开"}</ActionButton></div></ModalFrame>}
       {pendingDeleteProductId && (() => {
