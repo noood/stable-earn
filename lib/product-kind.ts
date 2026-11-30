@@ -25,11 +25,12 @@ export function resolveProductKind(value: unknown): ProductKindResolution {
   return { status: "unrecognized" };
 }
 
-export function productKindLabel(kind: ProductKind) {
+export function productKindLabel(kind?: ProductKind) {
   switch (kind) {
     case "flexible": return "活期理财";
     case "fixed": return "定期理财";
     case "limited": return "限时活期";
+    default: return "产品类型未知";
   }
 }
 
@@ -39,6 +40,10 @@ export function productTypeForKind(kind: ProductKind) {
 
 export function productTypeStatusIsResolved(status?: ProductTypeStatus) {
   return status === undefined || status === "known" || status === "manual";
+}
+
+export function displayProductKind(product: Partial<Pick<Product, "productType" | "manualKind" | "productTypeStatus">>) {
+  return productTypeStatusIsResolved(product.productTypeStatus) ? product.manualKind ?? product.productType : undefined;
 }
 
 export function productTypeCanHaveTerm(product: Pick<Product, "productType" | "manualKind" | "productTypeStatus">) {

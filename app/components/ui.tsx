@@ -5,12 +5,13 @@ import type { Account } from "@/lib/domain";
 import { InfoTooltip } from "./info-tooltip";
 
 type ActionButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: "primary" | "secondary" | "danger" | "text";
+  variant?: "primary" | "secondary" | "danger" | "text" | "text-inline";
   size?: "default" | "small";
 };
 
 export function ActionButton({ variant = "primary", size = "default", className = "", ...props }: ActionButtonProps) {
-  return <button {...props} className={`button button-${variant} ${size === "small" ? "button-small" : ""} ${className}`} />;
+  const variantClass = variant === "text-inline" ? "button-text button-text-inline-action" : `button-${variant}`;
+  return <button {...props} className={`button ${variantClass} ${size === "small" ? "button-small" : ""} ${className}`} />;
 }
 
 export function CheckIcon({ className }: { className?: string }) {

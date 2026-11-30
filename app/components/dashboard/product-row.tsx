@@ -12,7 +12,7 @@ import { apiFieldCapability } from "@/lib/api-capabilities";
 import { rateAprTone, rateHeadlineFor } from "@/lib/product-rate-presentation";
 import { accounts } from "@/lib/seed-data";
 import { hasCompletePurchaseTiming, type HoldingTiming } from "@/lib/holding-timing";
-import { productKindLabel } from "@/lib/product-kind";
+import { displayProductKind, productKindLabel } from "@/lib/product-kind";
 
 export type ManualProductPatch = { accountId?: string; manualKind?: Product["manualKind"]; termDays?: number };
 const productKindOptions = (["flexible", "fixed", "limited"] as const)
@@ -22,15 +22,15 @@ export function ProductRow({ product, baseProduct, manualSettings, holdingTiming
   const account = accounts.find((item) => item.id === product.accountId)!;
   const hasApiTiming = hasCompletePurchaseTiming(holdingTiming, holding);
   const productInfoIssues = productInformationIssues(product, manualSettings, hasApiTiming, holdingAvailable && holding > 0);
-  const selectedKind = productTypeIsResolved(product) ? product.manualKind ?? product.productType : "";
+  const selectedKind = displayProductKind(product);
   return (
     <tr className={`product-row ${!editing && holdingAvailable && holding <= 0 ? "product-row-empty" : ""}`}>
       <TableCell>
         {editing && manualProduct
           ? <ManualProductIdentityEditor product={baseProduct} account={account} disabled={saving} onChange={onManualProductChange} onDelete={onDelete} />
           : <div className="flex items-center gap-3"><AccountBadge account={account} /><div className="min-w-0"><div className="type-body font-semibold">{account.name}</div>{editing && productNeedsManualType(baseProduct) && typeSelectionAvailable
-            ? <InlineSelect className={`inline-select-trigger-secondary ${selectedKind ? "" : "text-danger font-semibold"}`} ariaLabel="产品类型" value={selectedKind} emptyValueLabel="产品类型未知" options={productKindOptions} disabled={saving} onChange={(value) => onOverrideChange({ manualKind: value as ProductKind })} />
-            : <div className={`type-caption mt-0.5 max-w-[220px] whitespace-normal break-words ${productTypeIsResolved(product) ? "text-muted" : "text-danger font-semibold"}`}>{standardProductName(product)}</div>}{editing && !manualProduct && <button type="button" className="manual-product-delete text-danger type-caption" disabled={saving || apiDeleteDisabled} title={apiDeleteDisabledReason} onClick={onDelete}>移除产品</button>}</div></div>}
+            ? <InlineSelect className={`inline-select-trigger-secondary ${selectedKind ? "" : "text-danger font-semibold"}`} ariaLabel="产品类型" value={selectedKind ?? ""} emptyValueLabel={productKindLabel()} options={productKindOptions} disabled={saving} onChange={(value) => onOverrideChange({ manualKind: value as ProductKind })} />
+            : <div className={`type-caption mt-0.5 max-w-[220px] whitespace-normal break-words ${selectedKind ? "text-muted" : "text-danger font-semibold"}`}>{productKindLabel(selectedKind)}</div>}{editing && !manualProduct && <button type="button" className="manual-product-delete text-danger type-caption" disabled={saving || apiDeleteDisabled} title={apiDeleteDisabledReason} onClick={onDelete}>移除产品</button>}</div></div>}
       </TableCell>
       <TableCell><ProductTierSummary product={product} baseProduct={baseProduct} manualSettings={manualSettings} holdingTiming={holdingTiming} holding={holding} editing={editing} saving={saving} manualProduct={manualProduct} rateFallbackAt={rateFallbackAt} onOverrideChange={onOverrideChange} onManualProductChange={onManualProductChange} /></TableCell>
       <TableCell><ProductHolding product={product} account={account} holding={holding} holdingAvailable={holdingAvailable} holdingSyncState={holdingSyncState} editing={editing} editable={editable} saving={saving} holdingFallbackAt={holdingFallbackAt} productInfoIssues={productInfoIssues} onHoldingChange={onHoldingChange} /></TableCell>
@@ -215,10 +215,6 @@ function ProductHolding({ product, account, holding, holdingAvailable, holdingSy
 }
 
 export function overflowFromFirstTier(product: Product, holding: number) { const firstTierMax = product.tiers[0]?.max; return firstTierMax === null || firstTierMax === undefined ? 0 : Math.max(0, holding - firstTierMax); }
-function standardProductName(product: Product) {
-  if (!productTypeIsResolved(product)) return "产品类型未知";
-  return productKindLabel(product.manualKind ?? product.productType);
-}
 function qualificationLabel(product: Product) {
   if (product.eligibilityStatus === "ineligible") return "账号不符合资格";
   if (product.eligibilityStatus === "eligible") return product.eligibilityLabel || "账号符合资格";

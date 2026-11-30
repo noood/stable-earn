@@ -70,7 +70,14 @@ export type LiveRate = {
   };
 };
 
-export type ApiFieldNotice = { accountId: string; asset: Product["asset"]; productName: string; externalProductId?: string; fields: string[] };
+export type ApiFieldNotice = {
+  accountId: string;
+  asset: Product["asset"];
+  productName: string;
+  productKind?: ProductKind;
+  externalProductId?: string;
+  fields: string[];
+};
 
 type BybitEndpoint = {
   platform: "Bybit Global" | "Bybit EU";
@@ -185,7 +192,7 @@ async function fetchBybitEuFixedRates(): Promise<{ rates: LiveRate[]; partial: b
         ...(row.rateShape === "no_rate" ? ["APR 未获取"] : []),
         ...(row.rateCoverage === "partial" ? ["阶梯结构未获取"] : []),
       ];
-      return fields.length ? [{ accountId: "bybit-eu", asset: row.coin, productName: `定期 ${row.duration} · ${row.externalProductId}`, externalProductId: row.externalProductId, fields }] : [];
+      return fields.length ? [{ accountId: "bybit-eu", asset: row.coin, productName: `定期 ${row.duration} · ${row.externalProductId}`, productKind: "fixed" as const, externalProductId: row.externalProductId, fields }] : [];
     }),
     partial: !productScan.complete,
     empty: productScan.complete && products.length === 0,
@@ -280,7 +287,7 @@ async function fetchBybitRate(endpoint: BybitEndpoint): Promise<{ rates: LiveRat
           ...(!rateScheduleComplete ? ["阶梯结构未获取"] : []),
           ...(productMaximumUnreadable ? ["额度未获取"] : []),
         ];
-        if (fields.length) fieldNotices.push({ accountId: endpoint.accountId, asset: endpoint.coin, productName: `活期 · ${externalProductId}`, externalProductId, fields });
+        if (fields.length) fieldNotices.push({ accountId: endpoint.accountId, asset: endpoint.coin, productName: `活期 · ${externalProductId}`, productKind: "flexible", externalProductId, fields });
         const identity = buildPlatformProductIdentity({
           accountId: endpoint.accountId,
           asset: endpoint.coin,

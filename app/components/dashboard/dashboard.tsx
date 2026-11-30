@@ -12,11 +12,13 @@ import { DashboardFooter, DashboardPageFrame, DashboardProductTableSection, Dash
 import { InfoTooltip } from "@/app/components/info-tooltip";
 import { publishStartupDiagnostics, reportStartupDiagnostic, startupDiagnosticsEnabled, startupDiagnosticTime } from "@/app/components/startup-diagnostics";
 import { formatStartupRequestTiming } from "@/lib/startup-timing-format";
-import { effectiveApr, formatAmount, type Asset, type HoldingMap, type HoldingPosition, type HoldingSyncState, type Product, type ProductChangeEvent, type ProductHistorySummary } from "@/lib/domain";
+import { effectiveApr, formatAmount, type Asset, type HoldingMap, type HoldingPosition, type HoldingSyncState, type Product, type ProductChangeEvent, type ProductHistorySummary, type ProductKind } from "@/lib/domain";
 import { mergeProductHistorySummaries } from "@/lib/product-history-state";
 import { startDashboardPolling } from "@/lib/dashboard-polling";
 import { applyProductOverride, manualFirstTierIsUnlimited, productOverrideForSave, productTermDays, productTypeSelectionAvailable, type ProductOverride, type ProductOverrideMap } from "@/lib/product-overrides";
-import { productInformationIssues, productParticipatesInInterest, type ProductInformationIssue } from "@/lib/product-status";
+import { productInformationIssues, productParticipatesInInterest } from "@/lib/product-status";
+import { displayProductKind, productKindLabel } from "@/lib/product-kind";
+import type { ApiFieldNotice } from "@/lib/live-rates";
 import { completedDataSummary, dashboardReadState, scheduledRefreshPending, serverReadFailureMessage, syncFailureSummary } from "@/lib/sync-notice";
 import { publicDemoChangeEvents, publicDemoHoldings, publicDemoOverrides, publicDemoProducts } from "@/lib/public-demo";
 import { accounts } from "@/lib/seed-data";
@@ -68,7 +70,7 @@ type ApiResult = {
   holdingFallbacks?: Record<string, string>;
   holdingSyncStates?: Record<string, HoldingSyncState>;
   holdingPositions?: HoldingPosition[];
-  apiFieldNotices?: Array<{ accountId: string; asset: Asset; productName: string; externalProductId?: string; fields: string[] }>;
+  apiFieldNotices?: ApiFieldNotice[];
   changeEvents?: ProductChangeEvent[];
   historySummaries?: ProductHistorySummary[];
   partial: boolean;
@@ -779,24 +781,34 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   const tierOneOverflow = assetProducts.reduce((sum, product) => holdingIsKnown(product) && productHasKnownCapacity(product)
     ? sum + overflowFromFirstTier(product, activeHoldings[product.id] ?? 0)
     : sum, 0);
-  const missingApiFieldNotices = (isDemo ? [] : resolvedProducts).flatMap((product) => {
-    const issues = productInformationIssues(product, activeOverrides[product.id],
-      hasCompletePurchaseTiming(holdingTimingByProduct.get(product.id), activeHoldings[product.id] ?? 0),
-      holdingIsKnown(product) && (activeHoldings[product.id] ?? 0) > 0)
-      .filter((issue) => issue.endsWith("未获取"));
-    return issues.length ? [`${accountName(product.accountId)} · ${product.asset} ${product.name} · ${issues.join("、")}`] : [];
-  }).concat((isDemo ? [] : apiFieldNotices).flatMap((notice) => {
-    const visible = resolvedProducts.find((product) => product.accountId === notice.accountId
-      && product.asset === notice.asset && product.externalProductId === notice.externalProductId);
-    if (visible) {
-      const visibleIssues = productInformationIssues(visible, activeOverrides[visible.id],
-        hasCompletePurchaseTiming(holdingTimingByProduct.get(visible.id), activeHoldings[visible.id] ?? 0),
-        holdingIsKnown(visible) && (activeHoldings[visible.id] ?? 0) > 0);
-      if (notice.fields.every((field) => visibleIssues.includes(field as ProductInformationIssue))) return [];
+  const missingFieldsByProductType = new Map<string, Set<string>>();
+  function addMissingFields(accountId: string, asset: Asset, kind: ProductKind | undefined, fields: string[]) {
+    if (fields.length === 0) return;
+    const label = `${accountName(accountId)} ${asset} ${productKindLabel(kind)}`;
+    const missingFields = missingFieldsByProductType.get(label) ?? new Set<string>();
+    for (const field of fields) missingFields.add(field);
+    missingFieldsByProductType.set(label, missingFields);
+  }
+  if (!isDemo) {
+    for (const product of resolvedProducts) {
+      const holding = activeHoldings[product.id] ?? 0;
+      const issues = productInformationIssues(product, activeOverrides[product.id],
+        hasCompletePurchaseTiming(holdingTimingByProduct.get(product.id), holding),
+        holdingIsKnown(product) && holding > 0);
+      addMissingFields(product.accountId, product.asset, displayProductKind(product), issues.filter((issue) => issue.endsWith("未获取")));
     }
-    return [`${accountName(notice.accountId)} · ${notice.asset} ${notice.productName} · ${notice.fields.join("、")}`];
-  }));
-  const uniqueMissingApiFieldNotices = [...new Set(missingApiFieldNotices)];
+    for (const notice of apiFieldNotices) {
+      const matches = resolvedProducts.filter((product) => product.accountId === notice.accountId
+        && product.asset === notice.asset
+        && (notice.externalProductId ? product.externalProductId === notice.externalProductId : product.name === notice.productName));
+      const product = matches.length === 1 ? matches[0] : undefined;
+      addMissingFields(notice.accountId, notice.asset, product ? displayProductKind(product) : notice.productKind, notice.fields);
+    }
+  }
+  const uniqueMissingApiFieldNotices = [...missingFieldsByProductType].map(([label, fields]) => {
+    const details = [...fields].join("、");
+    return `${label}${/^[A-Za-z]/.test(details) ? " " : ""}${details}`;
+  });
   const hasTopNotice = hasSyncFailure || uniqueMissingApiFieldNotices.length > 0;
   const pageReadFailed = syncFailures.includes("页面数据读取失败");
   const { updating, dataBlocked, initialLoading, historyAvailable, canEdit } = dashboardReadState({
@@ -861,14 +873,14 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     }
   }
 
-  const refreshPrompt = <>请<ActionButton variant="text" className="button-text-inline-action" disabled={refreshDisabled} onClick={handleManualRefresh}>手动刷新</ActionButton>。</>;
+  const refreshPrompt = <>请<ActionButton variant="text-inline" disabled={refreshDisabled} onClick={handleManualRefresh}>手动刷新</ActionButton>。</>;
   const catalogRuleText = `API 产品仅展示${asset === "BTC" ? "已有持仓" : `持仓 > ${minimumStablecoinCatalogHolding}`}，或 APR ≥ ${minimumOpportunityApr}% 的活期及 ${maximumShortTermDays} 天内定期产品；手动添加产品会始终展示。`;
 
   return (
     <DashboardPageFrame
       asset={asset}
       onAssetChange={(nextAsset) => { if (nextAsset === asset) return; if (editing) { setPendingAsset(nextAsset); setShowAssetSwitchWarning(true); } else setAsset(nextAsset); }}
-      menu={isDemo ? <div className="ml-auto flex items-center justify-end py-2"><ActionButton variant="primary" className="nav-login" onClick={openPrivateDashboard}>登录</ActionButton></div> : <HeaderMenu
+      menu={isDemo ? <div className="nav-actions"><ActionButton variant="primary" className="nav-login" onClick={openPrivateDashboard}>登录</ActionButton></div> : <HeaderMenu
         userEmail={userEmail}
         editing={editing}
         refreshDisabled={refreshDisabled}
@@ -882,7 +894,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
       <div className="page-width dashboard-content mx-auto">
         <DashboardSyncNotice icon={updating ? "loading" : isDemo || dataBlocked || showSyncFailureRefresh ? "bell" : "clock"}>
           {isDemo
-            ? <p className="sync-notice-message text-secondary">以下均为演示数据，<ActionButton variant="text" className="button-text-inline-action" onClick={openPrivateDashboard}>登录</ActionButton>可同步私人数据。</p>
+            ? <p className="sync-notice-message text-secondary">以下均为演示数据，<ActionButton variant="text-inline" onClick={openPrivateDashboard}>登录</ActionButton>可同步私人数据。</p>
             : dataBlocked
             ? <p className="sync-notice-message"><span className="text-danger">{serverReadFailureMessage}</span>{refreshPrompt}</p>
             : <p className="sync-notice-message text-secondary">
@@ -908,7 +920,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
         <DashboardProductTableSection
           editing={editing}
           tableBusy={initialLoading}
-          title={<h2 className="type-title font-semibold tracking-[-0.02em]"><InfoTooltip trigger="text" label={`${asset} 持仓`}>{catalogRuleText}</InfoTooltip></h2>}
+          title={<h2 className="table-toolbar-title"><InfoTooltip trigger="text" label={`${asset} 持仓`}>{catalogRuleText}</InfoTooltip></h2>}
           actions={editing
             ? <Fragment key="editing-actions">
                 <ActionButton variant="secondary" onClick={cancelEditing} disabled={savingHoldings}>取消</ActionButton>
@@ -969,7 +981,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
         setProductSnapshotReady(false);
         await retryPersonalData();
       }} />}
-      {showAssetSwitchWarning && <ModalFrame compact ariaLabel="请先完成编辑" title="请先完成编辑" onClose={() => { if (!savingHoldings) { setPendingAsset(null); setShowAssetSwitchWarning(false); } }}><p className="text-secondary type-body">请先完成当前编辑，再切换币种。</p><div className="mt-5 flex justify-end gap-2"><ActionButton variant="secondary" onClick={() => { if (savingHoldings) return; setPendingAsset(null); setShowAssetSwitchWarning(false); }} disabled={savingHoldings}>取消</ActionButton><ActionButton onClick={() => void saveAndLeaveAssetSwitch()} disabled={savingHoldings || !pendingAsset}>{savingHoldings ? "保存中…" : "保存并离开"}</ActionButton></div></ModalFrame>}
+      {showAssetSwitchWarning && <ModalFrame compact ariaLabel="请先完成编辑" title="请先完成编辑" onClose={() => { if (!savingHoldings) { setPendingAsset(null); setShowAssetSwitchWarning(false); } }}><p className="text-secondary type-body">请先完成当前编辑，再切换币种。</p><div className="modal-actions"><ActionButton variant="secondary" onClick={() => { if (savingHoldings) return; setPendingAsset(null); setShowAssetSwitchWarning(false); }} disabled={savingHoldings}>取消</ActionButton><ActionButton onClick={() => void saveAndLeaveAssetSwitch()} disabled={savingHoldings || !pendingAsset}>{savingHoldings ? "保存中…" : "保存并离开"}</ActionButton></div></ModalFrame>}
       {pendingDeleteProductId && (() => {
         const isManual = draftManualProducts.some((product) => product.id === pendingDeleteProductId);
         return <ModalFrame
@@ -981,7 +993,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
           <p className="text-secondary type-body">{isManual
             ? "移除该产品及其已保存的持仓和人工设置；产品变更记录仍会保留。"
             : "移除该产品，产品记录和变更历史会保留；之后检测到持仓时会再次显示。"}</p>
-          <div className="mt-5 flex justify-end gap-2">
+          <div className="modal-actions">
             <ActionButton variant="secondary" onClick={() => setPendingDeleteProductId(null)}>取消</ActionButton>
             <ActionButton variant="danger" onClick={() => deleteDraftProduct(pendingDeleteProductId)}>{isManual ? "移除手动产品" : "移除产品"}</ActionButton>
           </div>
@@ -1038,7 +1050,7 @@ function HeaderMenu({ userEmail, editing, refreshDisabled, retrySavedData, manua
     setLogoutFailed(true);
   }
 
-  return <div className="ml-auto flex items-center justify-end gap-1 py-2">
+  return <div className="nav-actions">
     <InfoTooltip
       trigger="action"
       label="手动刷新"

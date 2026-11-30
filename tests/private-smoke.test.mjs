@@ -161,10 +161,10 @@ test("first-stage loading and failure retain the selected asset in metric labels
 
   const loading = renderToStaticMarkup(React.createElement(dashboardStates.DashboardModuleSkeleton, { asset: "USDT" }));
   assert.ok(loading.includes(">USDT 持仓</h2>"));
-  assert.doesNotMatch(loading, /skeleton-block inline-block h-6 w-28/);
+  assert.doesNotMatch(loading, /skeleton-table-title/);
 
   const unknownLoading = renderToStaticMarkup(React.createElement(dashboardStates.DashboardModuleSkeleton));
-  assert.match(unknownLoading, /skeleton-block inline-block h-6 w-28/);
+  assert.match(unknownLoading, /skeleton-block skeleton-table-title/);
 
   const generic = renderToStaticMarkup(React.createElement(dashboardStates.DashboardModuleFailure));
   assert.ok(generic.includes(">总持仓<"));
