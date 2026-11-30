@@ -1,6 +1,6 @@
 # 第三方依赖许可证盘点
 
-锁文件统计于 2026-11-27 核对，共 661 个依赖包条目（不含根项目）。Worker 产物盘点使用 Vite 的 `build.license` 模块报告和 `npm ls --omit=dev sharp caniuse-lite`。更新依赖或改变分发方式时，应重新核对锁文件和构建产物。
+锁文件统计于 2026-11-30 核对，共 661 个依赖包条目（不含根项目）。Worker 产物盘点使用 Vite 的 `build.license` 模块报告和 `npm ls --omit=dev sharp caniuse-lite`。更新依赖或改变分发方式时，应重新核对锁文件和构建产物。
 
 ## 项目自身许可
 
@@ -44,7 +44,7 @@ Vite 原生许可报告依据构建产物中的模块来源列出实际打包的
 | `scheduler` | 0.28.0 | 安装包 `LICENSE`，Meta Platforms, Inc. and affiliates |
 | `unpic` | 4.2.2 | 安装包及 npm `gitHead` 对应源码树未找到独立 LICENSE；元数据声明 MIT，完整版权文本仍待确认 |
 | `vinext` | 1.4.6 | 安装包 `LICENSE`，2026 Cloudflare, Inc.；另有 `THIRD_PARTY_LICENSES.md` |
-| `jose`（仅 RSC 服务端） | 6.2.14 | 安装包 `LICENSE.md`，2018 Filip Skokan |
+| `jose`（仅 RSC 服务端） | 6.2.18 | 安装包 `LICENSE.md`，2018 Filip Skokan |
 
 版本对应证据：[`@unpic/core` 包元数据](https://github.com/ascorbic/unpic-img/blob/%40unpic/core%401.0.3/packages/core/package.json)、[同标签项目 README 的许可声明](https://github.com/ascorbic/unpic-img/blob/%40unpic/core%401.0.3/README.md#license)、[同标签 MIT 全文](https://github.com/ascorbic/unpic-img/blob/%40unpic/core%401.0.3/packages/react/LICENSE)、[Vite 插件对应提交的 LICENSE](https://github.com/vitejs/vite-plugin-react/blob/2e8512f98a4fc1b302af760c9d41900c2fa66d0a/LICENSE)、[`unpic` 对应源码提交](https://github.com/ascorbic/unpic/tree/eefd6174338cc1377f8f238b84af94f48acd6da4)。
 
