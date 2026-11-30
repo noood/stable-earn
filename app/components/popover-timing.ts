@@ -1,1 +1,1 @@
-export const POPOVER_HOVER_OPEN_DELAY_MS = 220;
+export const POPOVER_HOVER_OPEN_DELAY_MS = 200;

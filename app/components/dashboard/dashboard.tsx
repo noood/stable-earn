@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ApiSettings } from "@/app/components/api-settings";
 import { useDismissibleDetails } from "@/app/components/use-dismissible-details";
@@ -933,13 +933,24 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
           editing={editing}
           tableBusy={initialLoading}
           title={<h2 className="table-toolbar-title"><InfoTooltip trigger="text" label={`${asset} 持仓`}>{catalogRuleText}</InfoTooltip></h2>}
-          actions={editing
-            ? <Fragment key="editing-actions">
+          actions={
+            <>
+              {editing && <>
                 <ActionButton variant="secondary" onClick={cancelEditing} disabled={savingHoldings}>取消</ActionButton>
                 <ActionButton variant="secondary" onClick={addManualProduct} disabled={savingHoldings}>添加产品</ActionButton>
-                <ActionButton onClick={() => void finishEditing()} disabled={savingHoldings}>{savingHoldings ? "保存中…" : "保存持仓"}</ActionButton>
-              </Fragment>
-            : <ActionButton key="view-actions" variant="secondary" onClick={beginEditing} disabled={!canEdit}>编辑持仓</ActionButton>}
+              </>}
+              <ActionButton
+                variant={editing ? "primary" : "secondary"}
+                disabled={editing ? savingHoldings : !canEdit}
+                onClick={editing ? () => void finishEditing() : beginEditing}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && event.repeat) event.preventDefault();
+                }}
+              >
+                {editing ? (savingHoldings ? "保存中…" : "保存持仓") : "编辑持仓"}
+              </ActionButton>
+            </>
+          }
           notice={holdingSaveError && <div className="table-error-panel error-panel type-caption font-normal">保存失败，请检查网络后重试；表格中的修改仍然保留。</div>}
         >
           {dataBlocked ? <tr><td colSpan={5}><ProductTableEmptyState message={serverReadFailureMessage} /></td></tr> : initialLoading ? <ProductTableSkeletonRows /> : assetProducts.length > 0 ? assetProducts.map((listedProduct) => {
@@ -1079,7 +1090,7 @@ function HeaderMenu({ userEmail, editing, refreshDisabled, retrySavedData, manua
     </InfoTooltip>
     <details ref={menuRef} className="action-menu relative">
       <summary className="icon-button nav-icon-button action-menu-trigger list-none" aria-label="更多操作"><NavigationMoreIcon /></summary>
-      <div className="surface-popover action-menu-popover">
+      <div className="surface-popover action-menu-popover popover-motion popover-slide">
         {userEmail && <div className="menu-account"><p className="menu-account-label">当前账号</p><p className="menu-account-value" title={userEmail}>{userEmail}</p></div>}
         <button type="button" onClick={(event) => closeMenu(event, onApiSettings)} className="menu-item">数据源设置</button>
         <form action="/logout" method="post" onSubmit={submitLogout}>

@@ -6,6 +6,7 @@ import { CheckIcon } from "@/app/components/ui";
 import { InfoTooltip } from "@/app/components/info-tooltip";
 import { useDismissiblePopover } from "@/app/components/use-dismissible-popover";
 import { useAnchoredPopover } from "@/app/components/use-anchored-popover";
+import { usePopoverPresence } from "@/app/components/use-transition-presence";
 import type { Asset } from "@/lib/domain";
 
 export function InlineSelect({ ariaLabel, value, options, disabled, className = "", emptyValueLabel, iconOnly = false, onChange }: { ariaLabel: string; value: string; options: Array<{ value: string; label: string }>; disabled: boolean; className?: string; emptyValueLabel?: string; iconOnly?: boolean; onChange: (value: string) => void }) {
@@ -14,7 +15,8 @@ export function InlineSelect({ ariaLabel, value, options, disabled, className = 
   const menuId = useId();
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
-  const position = useAnchoredPopover(open, setOpen, buttonRef, menuRef, iconOnly ? "end" : "start");
+  const { present, dismissImmediately } = usePopoverPresence(open, setOpen, menuRef);
+  const position = useAnchoredPopover(open, dismissImmediately, buttonRef, menuRef, iconOnly ? "end" : "start");
   const selectedIndex = options.findIndex((option) => option.value === value);
   const selectedLabel = options[selectedIndex]?.label ?? (value === "" ? emptyValueLabel ?? "" : value);
   const activeOption = options[activeIndex];
@@ -73,7 +75,59 @@ export function InlineSelect({ ariaLabel, value, options, disabled, className = 
     }
   }
 
-  return <><button ref={buttonRef} type="button" role="combobox" className={`inline-select-trigger${iconOnly ? " inline-select-trigger-icon" : ""} ${className}`} aria-label={ariaLabel} aria-describedby={iconOnly ? `${menuId}-value` : undefined} aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? menuId : undefined} aria-activedescendant={open && activeOption ? `${menuId}-option-${activeIndex}` : undefined} disabled={disabled} onClick={() => open ? setOpen(false) : openMenu()} onKeyDown={handleKeyDown}>{!iconOnly && <span>{selectedLabel}</span>}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></button>{iconOnly && <span id={`${menuId}-value`} className="sr-only">{selectedLabel}</span>}{open && createPortal(<div ref={menuRef} id={menuId} className="inline-select-menu surface-popover" role="listbox" aria-label={ariaLabel} style={position} onKeyDown={handleKeyDown}>{options.map((option, index) => <div key={option.value} id={`${menuId}-option-${index}`} role="option" aria-selected={option.value === value} data-active={index === activeIndex} onMouseDown={(event) => event.preventDefault()} onMouseMove={() => setActiveIndex(index)} onClick={() => selectOption(index)}><span>{option.label}</span><span className="inline-select-check" aria-hidden="true">{option.value === value && <CheckIcon />}</span></div>)}</div>, document.body)}</>;
+  return (
+    <>
+      <button
+        ref={buttonRef}
+        type="button"
+        role="combobox"
+        className={`inline-select-trigger${iconOnly ? " inline-select-trigger-icon" : ""} ${className}`}
+        aria-label={ariaLabel}
+        aria-describedby={iconOnly ? `${menuId}-value` : undefined}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        aria-activedescendant={open && activeOption ? `${menuId}-option-${activeIndex}` : undefined}
+        disabled={disabled}
+        onClick={() => open ? setOpen(false) : openMenu()}
+        onKeyDown={handleKeyDown}
+      >
+        {!iconOnly && <span>{selectedLabel}</span>}
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+      </button>
+      {iconOnly && <span id={`${menuId}-value`} className="sr-only">{selectedLabel}</span>}
+      {present && createPortal(
+        <div
+          ref={menuRef}
+          id={menuId}
+          className="surface-popover anchored-popover inline-select-menu popover-motion popover-slide"
+          data-open={open}
+          data-side={position.side}
+          inert={!open}
+          aria-hidden={open ? undefined : true}
+          role="listbox"
+          aria-label={ariaLabel}
+          style={{ top: position.top, left: position.left }}
+          onKeyDown={handleKeyDown}
+        >
+          {options.map((option, index) => <div
+            key={option.value}
+            id={`${menuId}-option-${index}`}
+            role="option"
+            aria-selected={option.value === value}
+            data-active={index === activeIndex}
+            onMouseDown={(event) => event.preventDefault()}
+            onMouseMove={() => setActiveIndex(index)}
+            onClick={() => selectOption(index)}
+          >
+            <span>{option.label}</span>
+            <span className="inline-select-check" aria-hidden="true">{option.value === value && <CheckIcon />}</span>
+          </div>)}
+        </div>,
+        document.body,
+      )}
+    </>
+  );
 }
 
 const limitModeOptions = [{ value: "limited", label: "限额" }, { value: "unlimited", label: "不限额" }];

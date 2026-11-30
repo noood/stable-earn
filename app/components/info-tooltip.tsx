@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { POPOVER_HOVER_OPEN_DELAY_MS } from "@/app/components/popover-timing";
 import { useAnchoredPopover } from "@/app/components/use-anchored-popover";
 import { useDismissiblePopover } from "@/app/components/use-dismissible-popover";
+import { usePopoverPresence } from "@/app/components/use-transition-presence";
 
 type InfoTooltipProps =
   | { trigger: "text"; label: string; children: string }
@@ -28,7 +29,8 @@ export function InfoTooltip(props: InfoTooltipProps) {
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [open, setOpen] = useState(false);
-  const position = useAnchoredPopover(open, setOpen, triggerRef, tooltipRef, trigger === "action" ? "end" : "start");
+  const { present, dismissImmediately } = usePopoverPresence(open, setOpen, tooltipRef);
+  const position = useAnchoredPopover(open, dismissImmediately, triggerRef, tooltipRef, trigger === "action" ? "end" : "start");
   useDismissiblePopover(open, setOpen, triggerRef, tooltipRef, { closeOnScroll: false });
 
   function cancelClose() {
@@ -90,9 +92,25 @@ export function InfoTooltip(props: InfoTooltipProps) {
             onPointerEnter={scheduleHoverOpen}
             onPointerLeave={scheduleClose} onFocus={show} onBlur={close}
             onClick={() => { close(); if (!props.disabled) props.onActivate?.(); }}>{props.icon}</button>
-      : <button {...anchor} type="button" className="icon-button info-tooltip-trigger" aria-label={props.label} onMouseEnter={show} onMouseLeave={scheduleClose} onFocus={show} onBlur={close} onClick={show}>
+      : <button {...anchor} type="button" className="icon-button info-tooltip-trigger" aria-label={props.label} onPointerEnter={scheduleHoverOpen} onPointerLeave={scheduleClose} onFocus={show} onBlur={close} onClick={show}>
           <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7" /><path d="M10 9v5M10 6v.1" /></svg>
         </button>}
-    {open && createPortal(<div ref={tooltipRef} id={id} role="tooltip" className={`surface-popover anchored-popover info-tooltip${trigger === "text" || trigger === "action" ? " info-tooltip-compact" : ""}`} style={{ top: position.top, left: position.left }} onMouseEnter={cancelClose} onMouseLeave={scheduleClose}>{children}</div>, document.body)}
+    {present && createPortal(
+      <div
+        ref={tooltipRef}
+        id={id}
+        role="tooltip"
+        className={`surface-popover anchored-popover popover-motion info-tooltip${trigger === "text" || trigger === "action" ? " info-tooltip-compact" : ""}`}
+        data-open={open}
+        inert={!open}
+        aria-hidden={open ? undefined : true}
+        style={{ top: position.top, left: position.left }}
+        onMouseEnter={cancelClose}
+        onMouseLeave={scheduleClose}
+      >
+        {children}
+      </div>,
+      document.body,
+    )}
   </>;
 }

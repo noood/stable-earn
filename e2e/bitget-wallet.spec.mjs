@@ -446,10 +446,18 @@ for (const width of [1280, 375]) {
     await dialog.getByRole("button", { name: "更新 API 配置", exact: true }).click();
     await expect(dialog.getByLabel("API Key", { exact: true })).toBeVisible();
     await dialog.getByRole("button", { name: "取消", exact: true }).click();
+    await expect(dialog.locator(".api-source-editor")).toHaveCount(0);
 
     const walletMenuTrigger = dialog.getByLabel("Bitget Wallet 更多操作", { exact: true });
     await walletMenuTrigger.click();
-    await expect(dialog).toHaveScreenshot(`bgw-configured-source-menu-${width}.png`, { animations: "disabled" });
+    const walletMenu = walletRow.locator(".api-row-menu-popover");
+    await expect(walletMenu).toHaveCSS("opacity", "1");
+    const screenshot = await dialog.screenshot({
+      animations: "disabled",
+      // The notice behind the rounded dialog corners is covered by its own viewport snapshots.
+      style: ".sync-notice { visibility: hidden; }",
+    });
+    expect(screenshot).toMatchSnapshot(`bgw-configured-source-menu-${width}.png`);
     const removeWallet = dialog.getByRole("button", { name: "移除钱包", exact: true });
     await removeWallet.focus();
     await page.keyboard.press("Escape");
@@ -654,12 +662,13 @@ for (const width of [1280, 375]) {
     await input.focus();
     await expect(input).toHaveCSS("outline-style", "none");
     await expect(input).toHaveCSS("box-shadow", "none");
-    await expect(control).not.toHaveCSS("box-shadow", "none");
-    const fieldFocus = await control.evaluate((element) => getComputedStyle(element).boxShadow);
+    const fieldFocus = "rgba(82, 125, 95, 0.36) 0px 0px 0px 3px";
+    await expect(control).toHaveCSS("box-shadow", fieldFocus);
     await expect(field).toHaveScreenshot(`quota-whole-field-focus-${width}.png`, { animations: "disabled" });
     await input.press("Tab");
     await expect(mode).toBeFocused();
     await expect(mode).toHaveCSS("box-shadow", "none");
+    await expect(mode).toHaveCSS("outline-style", "none");
     await expect(control).toHaveCSS("box-shadow", fieldFocus);
     await mode.press("Enter");
     const menu = page.getByRole("listbox", { name: "首档额度类型", exact: true });
@@ -823,11 +832,20 @@ for (const width of [1280, 375]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     const fields = row.locator(".manual-fields");
     await expect(fields).toHaveScreenshot(`quota-calendar-alignment-${width}.png`, { animations: "disabled" });
-    await date.click();
+    await date.press("Enter");
     const calendar = page.getByRole("dialog", { name: "选择买入日" });
     await expect(calendar).toHaveCSS("border-radius", "8px");
+    await expect(calendar).toHaveCSS("transition-duration", "0.12s");
+    await expect(calendar.locator('[aria-current="date"]')).toBeFocused();
+    await expect(calendar).toHaveCSS("opacity", "1");
+    const bounds = await calendar.boundingBox();
+    expect(bounds.x).toBeGreaterThanOrEqual(12);
+    expect(bounds.y).toBeGreaterThanOrEqual(12);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(width - 12);
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(900 - 12);
     await page.keyboard.press("Escape");
     await expect(calendar).toBeHidden();
+    await expect(date).toBeFocused();
     await row.getByRole("combobox", { name: "首档额度类型", exact: true }).click();
     const menu = page.getByRole("listbox", { name: "首档额度类型", exact: true });
     const unselected = menu.getByRole("option", { name: "不限额", exact: true });
