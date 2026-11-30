@@ -382,7 +382,7 @@ export function ProductHistory({ productId, events, summary, loadPage, onEventsR
                 <span className="skeleton-block product-history-loading-line product-history-loading-line-secondary" aria-hidden="true" />
               </div>
               : historyError
-                ? <ActionButton type="button" variant="text" className={`button-text-inline-action product-history-more product-history-state-action${historyLoading ? " product-history-loading-state" : " product-history-error"}`} aria-busy={historyLoading} disabled={historyLoading} onClick={() => void requestHistoryPage(failedCursorRef.current)}>{historyLoading ? "加载中…" : "加载失败，点击重试"}</ActionButton>
+                ? <ActionButton type="button" variant="text-inline" className={`product-history-more product-history-state-action${historyLoading ? " product-history-loading-state" : " product-history-error"}`} aria-busy={historyLoading} disabled={historyLoading} onClick={() => void requestHistoryPage(failedCursorRef.current)}>{historyLoading ? "加载中…" : "加载失败，点击重试"}</ActionButton>
                 : loadPage && !initialHistoryLoadComplete
                   ? null
                   : <p className="product-history-empty">暂无变更记录</p>}
@@ -394,8 +394,8 @@ export function ProductHistory({ productId, events, summary, loadPage, onEventsR
               <p className="product-history-event-title"><span>{event.title}</span>{event.before !== undefined && event.after !== undefined && <span className="product-history-event-change"><span>{event.before}</span><span className="product-history-arrow" aria-hidden="true">→</span><strong>{event.after}</strong></span>}</p>
             </div>
           </li>)}</ol>}
-        {historyError && sortedEvents.length > 0 && <ActionButton type="button" variant="text" className={`button-text-inline-action product-history-more${historyLoading ? " product-history-loading-state" : " product-history-error"}`} aria-busy={historyLoading} disabled={historyLoading} onClick={() => void requestHistoryPage(failedCursorRef.current)}>{historyLoading ? "加载中…" : "加载失败，点击重试"}</ActionButton>}
-        {!historyError && nextCursor && <ActionButton type="button" variant="text" className="button-text-inline-action product-history-more" aria-busy={historyLoading} disabled={historyLoading} onClick={() => void requestHistoryPage(nextCursor)}>{historyLoading ? "加载中…" : "加载更早记录"}</ActionButton>}
+        {historyError && sortedEvents.length > 0 && <ActionButton type="button" variant="text-inline" className={`product-history-more${historyLoading ? " product-history-loading-state" : " product-history-error"}`} aria-busy={historyLoading} disabled={historyLoading} onClick={() => void requestHistoryPage(failedCursorRef.current)}>{historyLoading ? "加载中…" : "加载失败，点击重试"}</ActionButton>}
+        {!historyError && nextCursor && <ActionButton type="button" variant="text-inline" className="product-history-more" aria-busy={historyLoading} disabled={historyLoading} onClick={() => void requestHistoryPage(nextCursor)}>{historyLoading ? "加载中…" : "加载更早记录"}</ActionButton>}
       </div>,
       document.body,
     )}

@@ -131,7 +131,9 @@ test("Bybit public flexible APR keeps all product IDs and each complete tier lad
   assert.equal(malformedApr.rateCoverage, "unavailable");
   assert.equal(malformedApr.catalog.asset, "USDC");
   assert.equal(result.partials.includes("Bybit Global USDC 公共 APR"), false);
-  assert.ok(result.fieldNotices.some((notice) => notice.productName.includes("malformed-product-apr") && notice.fields.includes("APR 未获取")));
+  const malformedAprNotice = result.fieldNotices.find((notice) => notice.externalProductId === "malformed-product-apr");
+  assert.equal(malformedAprNotice.productKind, "flexible");
+  assert.ok(malformedAprNotice.fields.includes("APR 未获取"));
   assert.equal(rate.capacitySource, "live");
   assert.ok(rate.capacityFetchedAt);
   for (const productId of ["partial-finite-limit", "partial-unlimited-limit", "partial-unreadable-limit"]) {

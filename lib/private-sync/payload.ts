@@ -5,6 +5,7 @@ import type { BitgetSavingsSnapshot } from "@/lib/integrations/bitget";
 import { mergeRateFields, mergeRates } from "@/lib/rate-cache";
 import { cachedHoldingTimes, mergeHoldingPositions } from "@/lib/holding-cache";
 import { compareProductIdentity } from "@/lib/product-identity";
+import { displayProductKind } from "@/lib/product-kind";
 import { prepareProductCatalogSync, resolveCatalogProductAccounts, resolveCatalogProductIds } from "@/lib/product-catalog";
 import type { HoldingPosition, HoldingSyncState } from "@/lib/domain";
 import { authoritativeEmptyHoldingScopeKeys, platformCapabilityScopeKey } from "@/lib/platform-capabilities";
@@ -120,6 +121,7 @@ export async function buildPrivatePayload(
         accountId: rate.catalog.accountId,
         asset: rate.catalog.asset,
         productName: rate.name ?? rate.externalProductId ?? rate.productId,
+        productKind: displayProductKind(rate),
         externalProductId: rate.externalProductId,
         fields,
       }] : [];

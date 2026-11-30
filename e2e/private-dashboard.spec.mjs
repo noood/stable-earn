@@ -479,6 +479,11 @@ test("an unknown API quota shows a red warning instead of unlimited capacity", a
     const product = payload.products.find((item) => item.id === "preview-apr-six");
     product.tiers[0].max = null;
     delete product.tiers[0].maxStatus;
+    payload.apiFieldNotices = [
+      { accountId: product.accountId, asset: product.asset, productName: product.name, fields: ["首档额度未获取"] },
+      { accountId: "bybit-eu", asset: "BTC", productKind: "fixed", productName: "Fixed Saving · upstream-123", fields: ["APR 未获取"] },
+      { accountId: "bitget-global", asset: "USDGO", productName: "Legacy Product 456", fields: ["锁定期限未获取"] },
+    ];
     await route.fulfill({ response, json: payload });
   });
 
@@ -487,11 +492,43 @@ test("an unknown API quota shows a red warning instead of unlimited capacity", a
   await expect(row).toBeVisible();
   await expect(row.locator(".product-meta-danger")).toContainText("首档额度未获取，不参与收益计算");
   await expect(row.locator(".product-meta-danger")).toHaveCSS("font-weight", "600");
-  const missingQuota = page.locator(".sync-notice-message").getByText("Fixed Saving · 7 天 · APR 边界 · 首档额度未获取");
+  const notice = page.locator(".sync-notice-message");
+  const missingQuota = notice.getByText(/Bybit Global USDT 定期理财阶梯 APR 未获取、首档额度未获取/);
   await expect(missingQuota).toBeVisible();
   await expect(missingQuota).toHaveCSS("font-weight", "600");
+  expect((await notice.innerText()).match(/Bybit Global USDT 定期理财/g)).toHaveLength(1);
+  await expect(notice).toContainText("Bybit EU BTC 定期理财 APR 未获取");
+  await expect(notice).toContainText("Bitget USDGO 产品类型未知锁定期限未获取");
+  await expect(notice).not.toContainText(/Fixed Saving|upstream-123|Legacy Product 456/);
   await expect(row).toContainText("申购额度 上限未获取");
   await expect(row).not.toContainText("不限额");
+});
+
+test("missing API fields across products of the same type are summarized once", async ({ page }) => {
+  let secondProductCoverage = "complete";
+  await page.route("**/private/api/products**", async (route) => {
+    const url = new URL(route.request().url());
+    if (route.request().method() !== "GET" || url.searchParams.get("preview") !== "1") return route.continue();
+    const response = await route.fetch();
+    const payload = await response.json();
+    payload.products.find((product) => product.id === "bg-usdt-simple").rateCoverage = "unavailable";
+    payload.products.find((product) => product.id === "bg-usdt-promo").rateCoverage = secondProductCoverage;
+    await route.fulfill({ response, json: payload });
+  });
+
+  const warnings = page.locator(".sync-notice-message .text-danger");
+  for (const [coverage, expectedFields] of [
+    ["complete", "APR 未获取"],
+    ["unavailable", "APR 未获取"],
+    ["base_only", "APR 未获取、阶梯额度未获取"],
+  ]) {
+    secondProductCoverage = coverage;
+    await page.goto("/private");
+    await expect(warnings.filter({ hasText: "Bitget USDT 活期理财" })).toBeVisible();
+    const matchingWarnings = (await warnings.allTextContents()).join("；").split("；")
+      .filter((warning) => warning.startsWith("Bitget USDT 活期理财"));
+    expect(matchingWarnings).toEqual([`Bitget USDT 活期理财 ${expectedFields}`]);
+  }
 });
 
 test("unknown product type keeps known APR, quota, and remaining capacity visible", async ({ page }) => {
@@ -1818,7 +1855,7 @@ for (const viewport of [
     await expect(page.getByRole("heading", { name: "USDT 持仓" })).toBeVisible();
     const holdingsCard = page.locator("section").filter({ has: page.getByRole("heading", { name: "USDT 持仓" }) });
     await expect(holdingsCard).toHaveCSS("border-radius", "20px");
-    await expect(page.locator(".metrics-panel")).toHaveCSS("border-radius", "16px");
+    await expect(page.locator(".metrics-panel")).toHaveCSS("border-radius", "20px");
     await expect(holdingsCard).toHaveCSS("box-shadow", "none");
     const editButton = page.getByRole("button", { name: "编辑持仓" });
     await expect(editButton).toHaveClass(/button-secondary/);

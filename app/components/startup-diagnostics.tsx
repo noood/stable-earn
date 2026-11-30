@@ -119,7 +119,7 @@ export function StartupDiagnostics({ assetManifest }: { assetManifest?: StartupA
 
   return (
     <aside className="fixed inset-x-3 bottom-3 z-[1000] mx-auto max-w-xl" aria-label="页面启动诊断">
-      <section className="card max-h-[40vh] overflow-y-auto p-3 text-xs shadow-lg" role="status" aria-live="polite">
+      <section className="card startup-diagnostics-card max-h-[40vh] overflow-y-auto p-3 text-xs" role="status" aria-live="polite">
         <p className="mb-2 font-semibold">页面诊断（启动阶段与耗时）</p>
         <ul className="grid gap-1">
           {items.map((item) => (

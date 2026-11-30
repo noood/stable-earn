@@ -24,10 +24,9 @@ export function DashboardMetricsSkeleton({ asset = null }: { asset?: Asset | nul
 }
 
 export function ProductTableSkeletonRows() {
-  const widths = ["72%", "84%", "90%", "48%"];
   return <>{Array.from({ length: 3 }, (_, row) => (
     <tr key={row} className="product-row" aria-hidden="true">
-      {widths.map((width, column) => <TableCell key={column}><span className="skeleton-block skeleton-table-line" style={{ width }} /></TableCell>)}
+      {Array.from({ length: 4 }, (_, column) => <TableCell key={column}><span className="skeleton-block skeleton-table-line" /></TableCell>)}
       <TableCell><span className="skeleton-block skeleton-history-button" /></TableCell>
     </tr>
   ))}</>;
@@ -38,7 +37,7 @@ export function DashboardModuleSkeleton({ asset = null, onAssetChange }: { asset
     <DashboardPageFrame asset={asset} onAssetChange={onAssetChange}>
       <div className="page-width dashboard-content mx-auto">
         <DashboardSyncNotice busy icon="loading">
-          <span className="skeleton-block h-4 w-2/3" aria-hidden="true" />
+          <span className="skeleton-block skeleton-notice-copy" aria-hidden="true" />
         </DashboardSyncNotice>
 
         <MetricsPanel aria-busy="true" aria-label="账户指标正在准备">
@@ -48,8 +47,8 @@ export function DashboardModuleSkeleton({ asset = null, onAssetChange }: { asset
         <DashboardProductTableSection
           sectionBusy
           title={asset
-            ? <h2 className="type-title font-semibold tracking-[-0.02em]">{asset} 持仓</h2>
-            : <div className="type-title font-semibold tracking-[-0.02em]" aria-hidden="true"><span className="skeleton-block inline-block h-6 w-28 align-middle" /></div>}
+            ? <h2 className="table-toolbar-title">{asset} 持仓</h2>
+            : <div className="table-toolbar-title" aria-hidden="true"><span className="skeleton-block skeleton-table-title" /></div>}
           actions={<ActionButton variant="secondary" disabled>编辑持仓</ActionButton>}
         >
           <ProductTableSkeletonRows />
@@ -62,7 +61,7 @@ export function DashboardModuleSkeleton({ asset = null, onAssetChange }: { asset
 
 export function DashboardModuleFailure({ asset = null, onAssetChange }: { asset?: Asset | null; onAssetChange?: (asset: Asset) => void }) {
   const reloadAction = (
-    <ActionButton type="button" variant="text" className="button-text-inline-action" onClick={() => window.location.reload()}>
+    <ActionButton type="button" variant="text-inline" onClick={() => window.location.reload()}>
       刷新页面
     </ActionButton>
   );
@@ -84,7 +83,7 @@ export function DashboardModuleFailure({ asset = null, onAssetChange }: { asset?
         </MetricsPanel>
 
         <DashboardProductTableSection
-          title={<h2 className="type-title font-semibold tracking-[-0.02em]">{asset ? `${asset} 持仓` : "持仓"}</h2>}
+          title={<h2 className="table-toolbar-title">{asset ? `${asset} 持仓` : "持仓"}</h2>}
           subtitle={<p className="text-muted type-caption">持仓信息加载失败</p>}
           actions={<ActionButton variant="secondary" disabled>编辑持仓</ActionButton>}
         >

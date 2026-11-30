@@ -326,7 +326,7 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
     <ModalFrame compact ariaLabel="移除钱包地址" title="移除钱包地址" onClose={() => { setPendingWalletRemoval(false); setWalletMessage(null); }} busy={walletBusy}>
       <p className="text-secondary type-body">移除后，Bitget Wallet / Morph 产品会从列表中移除，已同步的当前持仓会清除；产品资料与变更记录保留。重新添加钱包并成功同步后可恢复展示。</p>
       {walletMessage && <FeedbackPanel tone="danger" className="mt-4">{walletMessage}</FeedbackPanel>}
-      <div className="mt-5 flex justify-end gap-2">
+      <div className="modal-actions">
         <ActionButton variant="secondary" disabled={walletBusy} onClick={() => { setPendingWalletRemoval(false); setWalletMessage(null); }}>取消</ActionButton>
         <ActionButton variant="danger" disabled={walletBusy} onClick={() => void changeWallet(true)}>{walletBusy ? "正在移除…" : "确认移除钱包"}</ActionButton>
       </div>
@@ -337,7 +337,7 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
     <ModalFrame compact ariaLabel="移除 API 配置及产品" title="移除 API 配置及产品" onClose={() => setPendingRemoval(null)} busy={busy}>
       <p className="text-secondary type-body">移除后，该账户关联的所有 API 产品都会从列表中移除。已保存的持仓、产品资料和变更记录会保留；同步缓存会清除，之后重新配置并成功同步即可恢复产品。</p>
       {message && <FeedbackPanel tone="danger" className="mt-4">{message}</FeedbackPanel>}
-      <div className="mt-5 flex justify-end gap-2">
+      <div className="modal-actions">
         <ActionButton variant="secondary" disabled={busy} onClick={() => setPendingRemoval(null)}>取消</ActionButton>
         <ActionButton variant="danger" disabled={busy} onClick={() => void remove(pendingRemoval.id, pendingRemoval.label)}>{busy ? "正在移除…" : "移除配置及产品"}</ActionButton>
       </div>

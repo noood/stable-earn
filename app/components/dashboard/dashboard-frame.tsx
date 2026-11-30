@@ -51,7 +51,7 @@ export function DashboardNavigation({
 
 export function NavigationMoreIcon() {
   return (
-    <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+    <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
       <circle cx="3.5" cy="10" r="1.5" />
       <circle cx="10" cy="10" r="1.5" />
       <circle cx="16.5" cy="10" r="1.5" />
@@ -60,7 +60,7 @@ export function NavigationMoreIcon() {
 }
 
 export function NavigationMenuPlaceholder() {
-  return <div className="ml-auto flex items-center justify-end gap-1 py-2">
+  return <div className="nav-actions">
     <button type="button" className="icon-button nav-icon-button" aria-label="手动刷新" disabled><NavigationRefreshIcon /></button>
     <button type="button" className="icon-button nav-icon-button action-menu-trigger" aria-label="更多操作，页面功能加载中" disabled><NavigationMoreIcon /></button>
   </div>;
@@ -122,10 +122,10 @@ export function DashboardProductTableSection({
   return <section className={`card product-table-card overflow-hidden${editing ? " card-editing" : ""}`} aria-busy={sectionBusy}>
     <div className="table-toolbar">
       <div className="table-toolbar-copy">{title}{subtitle}</div>
-      <div className="table-toolbar-actions flex shrink-0 items-center gap-2">{actions}</div>
+      <div className="table-toolbar-actions">{actions}</div>
     </div>
     {notice}
-    <div className="product-table-scroll overflow-x-auto"><table role="table" className="product-table type-body" aria-busy={tableBusy}>
+    <div className="product-table-scroll"><table role="table" className="product-table type-body" aria-busy={tableBusy}>
       <ProductTableHeader />
       <tbody>{children}</tbody>
     </table></div>

@@ -31,10 +31,9 @@
   --focus-ring-width: 3px;
   --radius-sm: .5rem;
   --radius-control: .625rem;
-  --radius-account-badge: .75rem;
-  --radius-nav-menu: .75rem;
+  --radius-md: .75rem;
   --radius-panel: 1rem;
-  --radius-holdings-card: 1.25rem;
+  --radius-dashboard-card: 1.25rem;
   --radius-pill: 999px;
   --space-1: .25rem;
   --space-2: .5rem;
@@ -145,9 +144,11 @@ input:focus-visible,
   text-decoration: none;
 }
 .button-text:hover:not(:disabled) { background: transparent; color: var(--brand-hover); text-decoration: none; }
+.button-text-inline-action { min-height: var(--leading-caption); padding: 0; font-size: var(--type-caption); line-height: var(--leading-caption); vertical-align: baseline; }
 .button.nav-login { font-size: var(--type-label); line-height: var(--leading-label); }
 
 .top-nav { --nav-item-inset: var(--space-3); background: var(--canvas); }
+.nav-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-1); margin-left: auto; padding-block: var(--space-2); }
 .asset-icon { width: 1.25rem; height: 1.25rem; flex: 0 0 auto; overflow: visible; }
 .asset-icon-image { display: block; overflow: hidden; border-radius: 50%; clip-path: circle(50% at 50% 50%); object-fit: cover; }
 .bitcoin-icon-fallback { display: grid; place-items: center; color: var(--text-secondary); font-size: var(--type-label); font-weight: 700; line-height: 1; }
@@ -173,7 +174,8 @@ input:focus-visible,
 .nav-icon-button:hover:not(:disabled, [aria-disabled="true"]),
 .action-menu[open] > .action-menu-trigger { background: var(--surface-muted); color: var(--text-primary); }
 .nav-icon-button:is(:disabled, [aria-disabled="true"]) { cursor: not-allowed; color: var(--text-subtle); }
-.nav-refresh-icon { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.nav-icon-button > svg { width: 1.25rem; height: 1.25rem; }
+.nav-refresh-icon { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .api-row-menu-trigger:hover { background: var(--surface-subtle); color: var(--text-primary); }
 .api-row-menu-trigger[aria-disabled="true"] { cursor: default; opacity: .35; }
 .api-row-menu-trigger[aria-disabled="true"]:hover { background: transparent; color: var(--text-secondary); }
@@ -212,8 +214,10 @@ input:focus-visible,
 
 .card,
 .api-connection-list { border: var(--hairline) solid var(--border); border-radius: var(--radius-panel); background: var(--surface); }
-.product-table-card { border-radius: var(--radius-holdings-card); }
+.metrics-panel,
+.product-table-card { border-radius: var(--radius-dashboard-card); }
 .card-editing { box-shadow: var(--shadow-card-editing); }
+.startup-diagnostics-card { box-shadow: var(--shadow-dialog); }
 @media (prefers-reduced-motion: no-preference) {
   .product-table-card { transition: box-shadow var(--motion-editing-duration) ease; }
 }
@@ -238,7 +242,6 @@ input:focus-visible,
 }
 .skeleton-label { width: 42%; height: var(--leading-caption); }
 .skeleton-value { width: 56%; height: var(--leading-metric); margin-top: var(--space-control); }
-.skeleton-table-line { max-width: 100%; height: var(--leading-body); }
 @keyframes skeleton-shimmer { to { background-position-x: -200%; } }
 @media (prefers-reduced-motion: reduce) { .skeleton-block { animation: none; } }
 .metrics-panel .metric-item::before,
@@ -251,6 +254,7 @@ input:focus-visible,
 }
 .sync-notice-copy { display: flex; align-items: flex-start; gap: var(--space-1); }
 .sync-notice-copy .text-danger { font-weight: 600; }
+.skeleton-notice-copy { width: calc(100% * 2 / 3); height: var(--leading-caption); }
 .sync-notice-icon {
   width: 1rem;
   height: 1rem;
@@ -267,15 +271,18 @@ input:focus-visible,
 .text-subtle { color: var(--text-subtle); }
 .text-danger { color: var(--danger-text); }
 
-.account-badge {
-  display: block;
+.account-badge,
+.api-settings-skeleton-badge {
   width: var(--account-badge-size);
   height: var(--account-badge-size);
   flex: 0 0 auto;
+  border-radius: var(--radius-md);
+}
+.account-badge {
+  display: block;
   object-fit: contain;
   background: var(--surface);
   border: var(--hairline) solid var(--badge-border);
-  border-radius: var(--radius-account-badge);
 }
 .status-chip {
   border-radius: var(--radius-sm);
@@ -299,7 +306,7 @@ input:focus-visible,
 .feedback-panel { padding: var(--space-control) var(--space-3); }
 .surface-popover { border: var(--hairline) solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface); box-shadow: var(--shadow-dialog); }
 .action-menu-popover {
-  --menu-radius: var(--radius-nav-menu);
+  --menu-radius: var(--radius-md);
   --menu-padding: .375rem;
 }
 .inline-select-menu {
@@ -337,7 +344,7 @@ input:focus-visible,
 }
 .asset-tab:focus-visible { outline-offset: calc(-1 * var(--focus-ring-width)); border-radius: var(--radius-control); }
 
-.product-table-scroll { container-type: inline-size; }
+.product-table-scroll { container-type: inline-size; overflow-x: auto; }
 .product-table {
   --effective-apr-min: calc(3.5rem + 2 * var(--table-cell-x));
   --platform-column: 22%;
@@ -362,9 +369,13 @@ input:focus-visible,
 .product-table th { padding: var(--space-4) var(--table-cell-x) 0; font-size: var(--type-caption); font-weight: 400; line-height: var(--leading-caption); white-space: nowrap; }
 .product-table th:nth-child(4),
 .product-table td:nth-child(4) { text-align: right; white-space: nowrap; }
-.product-table td:nth-child(4) .skeleton-table-line { margin-left: auto; }
 .product-table th:last-child,
 .product-table td:last-child { text-align: center; }
+.skeleton-table-line { max-width: 100%; height: var(--leading-body); }
+.product-table td:nth-child(1) .skeleton-table-line { width: 72%; }
+.product-table td:nth-child(2) .skeleton-table-line { width: 84%; }
+.product-table td:nth-child(3) .skeleton-table-line { width: 90%; }
+.product-table td:nth-child(4) .skeleton-table-line { width: 48%; margin-left: auto; }
 .skeleton-history-button {
   width: var(--leading-body);
   height: var(--leading-body);
@@ -372,7 +383,9 @@ input:focus-visible,
 }
 .table-toolbar { display: flex; min-height: 5.25rem; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4); border-bottom: var(--hairline) solid var(--border); padding: var(--space-5) var(--space-6); }
 .table-toolbar-copy { min-width: 0; }
-.button-text-inline-action { min-height: var(--leading-caption); padding: 0; font-size: var(--type-caption); line-height: var(--leading-caption); vertical-align: baseline; }
+.table-toolbar-title { font-size: var(--type-title); font-weight: 600; line-height: var(--leading-title); letter-spacing: -.02em; }
+.table-toolbar-actions { display: flex; flex-shrink: 0; align-items: center; gap: var(--space-2); }
+.skeleton-table-title { display: inline-block; width: 7rem; height: var(--space-6); vertical-align: middle; }
 .product-row:not(:last-child) {
   border-bottom: var(--hairline) solid transparent;
   background-image: linear-gradient(var(--border), var(--border));
@@ -815,6 +828,7 @@ input:focus-visible,
 .modal-close:disabled { cursor: not-allowed; opacity: .5; }
 .modal-close svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-linecap: round; stroke-width: 1.7; }
 .modal-body { max-height: calc(90vh - 5rem); overflow-y: auto; overscroll-behavior: contain; padding: var(--space-5); }
+.modal-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-block-start: var(--space-5); }
 .api-settings-body { height: min(40rem, calc(90vh - 5rem)); }
 .api-settings-split-row {
   display: grid;
@@ -873,7 +887,6 @@ input:focus-visible,
   align-items: center;
   gap: var(--space-3);
 }
-.api-settings-skeleton-badge { width: var(--account-badge-size); height: var(--account-badge-size); flex: 0 0 auto; border-radius: var(--radius-account-badge); }
 .api-settings-skeleton-copy { display: grid; width: min(20rem, 70%); min-width: 0; gap: var(--space-2); }
 .api-settings-skeleton-copy span { height: .65rem; border-radius: var(--radius-pill); }
 .api-settings-skeleton-copy span:last-child { width: 72%; }

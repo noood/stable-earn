@@ -65,11 +65,11 @@ test("a complete API response can still name a product with missing APR in the t
   const html = render("notice", {
     dataBlocked: false, updating: false, hasSyncFailure: false,
     currentDataSummary: "当前数据截至 10/06 13:02，",
-    uniqueMissingApiFieldNotices: ["Bitget · USDT 活期 · APR 未获取"],
+    uniqueMissingApiFieldNotices: ["Bitget USDT 活期理财 APR 未获取"],
     openingLoading: false, loading: false, refreshingExchange: false,
     manualRefreshCooling: false, handleManualRefresh() {},
   });
-  assert.match(html, /Bitget · USDT 活期 · APR 未获取/);
+  assert.match(html, /Bitget USDT 活期理财 APR 未获取/);
   assert.match(html, /data-icon="bell"/);
   assert.match(html, /button-text-inline-action/);
   assert.doesNotMatch(html, /部分数据未返回|API 暂不可用/);
