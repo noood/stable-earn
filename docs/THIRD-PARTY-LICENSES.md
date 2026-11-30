@@ -1,6 +1,6 @@
 # 第三方依赖许可证盘点
 
-锁文件统计于 2026-11-30 核对，共 661 个依赖包条目（不含根项目）。Worker 产物盘点使用 Vite 的 `build.license` 模块报告和 `npm ls --omit=dev sharp caniuse-lite`。更新依赖或改变分发方式时，应重新核对锁文件和构建产物。
+锁文件统计于 2026-11-30 核对，共 648 个依赖包条目（不含根项目）。Worker 产物盘点使用 Vite 的 `build.license` 模块报告和 `npm ls --omit=dev sharp caniuse-lite`。更新依赖或改变分发方式时，应重新核对锁文件和构建产物。
 
 ## 项目自身许可
 
