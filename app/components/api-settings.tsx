@@ -105,6 +105,7 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
 
   async function loadWallet() {
     const generation = ++walletRequestGeneration.current;
+    setWalletLoadError(false);
     try {
       const response = await fetch("/private/api/wallet", { cache: "no-store" });
       if (!response.ok) throw new Error("wallet unavailable");
@@ -123,6 +124,8 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
     if (open) void loadWallet();
     else {
       walletRequestGeneration.current += 1;
+      setWalletAddress(undefined);
+      setWalletLoadError(false);
       setEditingWallet(false);
       setPendingWalletRemoval(false);
       setWalletDraft("");
@@ -320,7 +323,7 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
   if (!open) return null;
 
   if (pendingWalletRemoval) return (
-    <ModalFrame ariaLabel="移除钱包地址" title="移除钱包地址" onClose={() => { setPendingWalletRemoval(false); setWalletMessage(null); }} busy={walletBusy}>
+    <ModalFrame compact ariaLabel="移除钱包地址" title="移除钱包地址" onClose={() => { setPendingWalletRemoval(false); setWalletMessage(null); }} busy={walletBusy}>
       <p className="text-secondary type-body">移除后，Bitget Wallet / Morph 产品会从列表中移除，已同步的当前持仓会清除；产品资料与变更记录保留。重新添加钱包并成功同步后可恢复展示。</p>
       {walletMessage && <FeedbackPanel tone="danger" className="mt-4">{walletMessage}</FeedbackPanel>}
       <div className="mt-5 flex justify-end gap-2">
@@ -331,7 +334,7 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
   );
 
   if (pendingRemoval) return (
-    <ModalFrame ariaLabel="移除 API 配置及产品" title="移除 API 配置及产品" onClose={() => setPendingRemoval(null)} busy={busy}>
+    <ModalFrame compact ariaLabel="移除 API 配置及产品" title="移除 API 配置及产品" onClose={() => setPendingRemoval(null)} busy={busy}>
       <p className="text-secondary type-body">移除后，该账户关联的所有 API 产品都会从列表中移除。已保存的持仓、产品资料和变更记录会保留；同步缓存会清除，之后重新配置并成功同步即可恢复产品。</p>
       {message && <FeedbackPanel tone="danger" className="mt-4">{message}</FeedbackPanel>}
       <div className="mt-5 flex justify-end gap-2">
@@ -366,7 +369,7 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
                 {isSelected && <form className="api-credential-form mt-4 space-y-4" onSubmit={(event) => { event.preventDefault(); void save(); }} autoComplete="off"><div><h4 className="type-body font-semibold">配置 {source.label}</h4><p className="text-muted type-caption mt-1">只填写只读密钥；交易、转账、申购、赎回和提现权限必须关闭。</p></div><SettingsField label="API Key" type="password" value={apiKey} onChange={setApiKey} disabled={modalBusy} /><SettingsField label="API Secret" type="password" value={apiSecret} onChange={setApiSecret} disabled={modalBusy} />{source.requiresPassphrase && <SettingsField label="Passphrase" type="password" value={passphrase} onChange={setPassphrase} disabled={modalBusy} />}<div className="flex justify-end gap-2"><ActionButton type="button" variant="secondary" disabled={modalBusy} onClick={() => { setSelectedId(null); clearForm(); }}>取消</ActionButton><ActionButton type="submit" disabled={modalBusy || !apiKey.trim() || !apiSecret.trim() || (source.requiresPassphrase && !passphrase.trim())}>{busy ? "加密保存中…" : "加密保存"}</ActionButton></div></form>}
               </SourceRow>
             );
-          }) ?? (statusError ? null : <ApiSettingsSkeleton />)}
+          }) ?? (statusError ? null : <SourceListSkeleton label="正在读取配置状态" rows={6} />)}
           {(status?.manualSources ?? []).map((source) => {
             const account = accounts.find((item) => item.id === source.id);
             return <SourceRow key={source.id} account={account} label={source.label} statusLabel={source.statusLabel ?? "手动维护"} statusClass="status-chip-muted" description={source.syncDescription} />;
@@ -377,7 +380,7 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
       <section>
         <SectionIntro title="钱包地址" description="通过钱包地址同步链上理财持仓。" />
         {walletLoadError ? <FeedbackPanel tone="danger">钱包配置读取失败。<ActionButton variant="text" size="small" disabled={modalBusy} onClick={() => void loadWallet()}>重试读取钱包</ActionButton></FeedbackPanel>
-          : walletAddress === undefined ? <p className="text-secondary type-caption" role="status">正在读取钱包配置…</p>
+          : walletAddress === undefined ? <div className="api-connection-list"><SourceListSkeleton label="正在读取钱包配置" rows={1} showAction /></div>
           : <div className="api-connection-list"><SourceRow account={accounts.find((account) => account.id === "bitget-wallet-morph")} label="Bitget Wallet" statusLabel={walletAddress ? "已配置" : "未配置"} statusClass={walletAddress ? "status-chip-highlight" : "status-chip-muted"} description="Morph 链" actions={walletAddress
             ? <SourceRowMenu label="Bitget Wallet" updateLabel="修改钱包" removeLabel="移除钱包" disabled={modalBusy || editingWallet} onUpdate={() => { setWalletDraft(walletAddress); setEditingWallet(true); setWalletMessage(null); }} onRemove={() => { setWalletMessage(null); setPendingWalletRemoval(true); }} />
             : <ActionButton variant="secondary" disabled={modalBusy || editingWallet} onClick={() => { setWalletDraft(""); setEditingWallet(true); setWalletMessage(null); }}>添加</ActionButton>}>
@@ -396,7 +399,7 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
             <ActionButton
               variant="secondary"
               className="api-check-button"
-              aria-label={probingCapabilities ? "正在检测 API" : retryWaitSeconds > 0 ? `等待 ${retryWaitLabel} 后可检测` : apiCheckState.phase === "complete" ? "检测完成" : "检测 API"}
+              aria-label={probingCapabilities ? "正在检测 API" : retryWaitSeconds > 0 ? `等待 ${retryWaitLabel} 后可检测` : apiCheckState.phase === "complete" ? "检测完成" : undefined}
               disabled={modalBusy || retryWaitSeconds > 0}
               onClick={() => void probeCapabilities()}
             >
@@ -406,7 +409,7 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
                   ? retryWaitLabel
                 : apiCheckState.phase === "complete"
                   ? <CheckIcon className="api-check-success-icon" />
-                  : "检测 API"}
+                  : "检测"}
             </ActionButton>
             {capabilityReport
               && apiCheckState.downloadable
@@ -440,8 +443,14 @@ function SourceSummary({ account, label, statusLabel, statusClass, description }
   return <div className="flex min-w-0 items-center gap-3">{account && <AccountBadge account={account} />}<div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="type-label font-semibold">{label}</span><span className={`status-chip status-chip-compact ${statusClass}`}>{statusLabel}</span></div><p className="text-secondary type-caption mt-1">{description}</p></div></div>;
 }
 
-function ApiSettingsSkeleton() {
-  return <div aria-label="正在读取配置状态" aria-busy="true">{Array.from({ length: 6 }, (_, index) => <div key={index} className="api-connection-row api-settings-skeleton-row"><span className="api-settings-skeleton-badge" /><span className="api-settings-skeleton-copy"><span /><span /></span></div>)}</div>;
+function SourceListSkeleton({ label, rows, showAction = false }: { label: string; rows: number; showAction?: boolean }) {
+  return <div role="status" aria-label={label} aria-busy="true">
+    {Array.from({ length: rows }, (_, index) => <div key={index} className="api-connection-row api-settings-skeleton-row" aria-hidden="true">
+      <span className="skeleton-block api-settings-skeleton-badge" />
+      <span className="api-settings-skeleton-copy"><span className="skeleton-block" /><span className="skeleton-block" /></span>
+      {showAction && <span className="skeleton-block api-settings-skeleton-action" />}
+    </div>)}
+  </div>;
 }
 
 function SourceRowMenu({ label, updateLabel, removeLabel, disabled, onUpdate, onRemove }: { label: string; updateLabel: string; removeLabel: string; disabled: boolean; onUpdate: () => void; onRemove: () => void }) {

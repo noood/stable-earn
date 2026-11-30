@@ -33,8 +33,7 @@ async function previewSnapshotFixture(page, productId, initialEvents = []) {
   return {
     refresh: async (nextEvents) => {
       refreshedEvents = nextEvents;
-      await page.locator(".action-menu-trigger").click();
-      await page.locator(".action-menu-popover").getByRole("button", { name: "手动刷新", exact: true }).click();
+      await page.getByRole("navigation").getByRole("button", { name: "手动刷新", exact: true }).click();
       await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");
     },
   };
@@ -59,7 +58,7 @@ for (const width of [1280, 375, 320]) {
     await expect(dialog.getByText(after, { exact: true })).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
     const box = await dialog.boundingBox();
-    expect(box?.width).toBe(Math.min(320, width - 24));
+    expect(box?.width).toBe(Math.min(300, width - 24));
     expect(box.x).toBeGreaterThanOrEqual(12);
     expect(box.x + box.width).toBeLessThanOrEqual(width - 12);
     expect(await dialog.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);

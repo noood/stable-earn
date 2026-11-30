@@ -8,7 +8,8 @@ import { ProductRow, overflowFromFirstTier, formatSyncDateTime, type ManualProdu
 import type { ProductHistoryPage } from "@/app/components/product-history";
 import { ActionButton, Metric, MetricsPanel, ModalFrame } from "@/app/components/ui";
 import { DashboardMetricsSkeleton, ProductTableSkeletonRows, metricDescriptions } from "@/app/components/dashboard/dashboard-skeleton";
-import { DashboardFooter, DashboardPageFrame, DashboardProductTableSection, DashboardSyncNotice, NavigationMoreIcon, ProductTableEmptyState } from "@/app/components/dashboard/dashboard-frame";
+import { DashboardFooter, DashboardPageFrame, DashboardProductTableSection, DashboardSyncNotice, NavigationMoreIcon, NavigationRefreshIcon, ProductTableEmptyState } from "@/app/components/dashboard/dashboard-frame";
+import { InfoTooltip } from "@/app/components/info-tooltip";
 import { publishStartupDiagnostics, reportStartupDiagnostic, startupDiagnosticsEnabled, startupDiagnosticTime } from "@/app/components/startup-diagnostics";
 import { formatStartupRequestTiming } from "@/lib/startup-timing-format";
 import { effectiveApr, formatAmount, type Asset, type HoldingMap, type HoldingPosition, type HoldingSyncState, type Product, type ProductChangeEvent, type ProductHistorySummary } from "@/lib/domain";
@@ -19,7 +20,7 @@ import { productInformationIssues, productParticipatesInInterest, type ProductIn
 import { completedDataSummary, dashboardReadState, scheduledRefreshPending, serverReadFailureMessage, syncFailureSummary } from "@/lib/sync-notice";
 import { publicDemoChangeEvents, publicDemoHoldings, publicDemoOverrides, publicDemoProducts } from "@/lib/public-demo";
 import { accounts } from "@/lib/seed-data";
-import { bestAvailableFirstTierProduct, maximumShortTermDays, minimumOpportunityApr, productHasKnownCapacity, totalHighYieldRemaining } from "@/lib/opportunity-policy";
+import { bestAvailableFirstTierProduct, maximumShortTermDays, minimumOpportunityApr, minimumStablecoinCatalogHolding, productHasKnownCapacity, totalHighYieldRemaining } from "@/lib/opportunity-policy";
 import { buildManualChangeEvents, sameManualProduct } from "@/lib/product-change-events";
 import { createLocalProductHistoryPreviewLoader } from "@/lib/product-history-preview";
 import { userProductInputToProduct } from "@/lib/user-products";
@@ -156,7 +157,6 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   const [syncing, setSyncing] = useState(false);
   const [refreshingExchange, setRefreshingExchange] = useState(false);
   const [manualRefreshInProgress, setManualRefreshInProgress] = useState(false);
-  const [preserveManualRefreshButton, setPreserveManualRefreshButton] = useState(false);
   const [syncCache, setSyncCache] = useState<ApiResult["cache"]>();
   const [productSnapshotReady, setProductSnapshotReady] = useState(false);
   const [openingLoading, setOpeningLoading] = useState(!isDemo);
@@ -198,10 +198,6 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   function openApiSettings() {
     setApiSettingsMounted(true);
     setShowApiSettings(true);
-  }
-
-  function openPrivateApiSettings() {
-    router.push(`/private?asset=${encodeURIComponent(asset)}&settings=api`);
   }
 
   useEffect(() => {
@@ -761,7 +757,6 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
       if (leftIsNew !== rightIsNew) return leftIsNew ? -1 : 1;
       return compareTableProducts(editing ? savedSortProducts.get(left.id) ?? left : left, editing ? savedSortProducts.get(right.id) ?? right : right);
     }), [asset, editing, manualProducts, resolvedProducts, savedSortProducts]);
-  const tableProducts = assetProducts;
   const holdingTimingByProduct = useMemo(() => {
     const grouped = new Map<string, HoldingPosition[]>();
     for (const position of holdingPositions) {
@@ -803,7 +798,6 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   }));
   const uniqueMissingApiFieldNotices = [...new Set(missingApiFieldNotices)];
   const hasTopNotice = hasSyncFailure || uniqueMissingApiFieldNotices.length > 0;
-  const manualRefreshCooling = Boolean(manualRefreshAvailableAt && Date.parse(manualRefreshAvailableAt) > clock);
   const pageReadFailed = syncFailures.includes("页面数据读取失败");
   const { updating, dataBlocked, initialLoading, historyAvailable, canEdit } = dashboardReadState({
     isDemo, opening: openingLoading, requesting: loading || refreshingExchange,
@@ -838,8 +832,8 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     : formatSyncDateTime(syncCache.scheduledAt);
   const scheduledRefreshFailed = !isDemo && !updating && scheduledState === "overdue";
   const scheduledFailureLabel = syncCache?.scheduledAt
-    ? `${formatSyncDateTime(syncCache.scheduledAt)} 定时更新失败，下次更新将重试。`
-    : "定时更新失败，下次更新将重试。";
+    ? `${formatSyncDateTime(syncCache.scheduledAt)} 定时更新失败，下次更新将重试`
+    : "定时更新失败，下次更新将重试";
   const currentDataSummary = isDemo || dataBlocked || updating
     ? ""
     : lastUpdated
@@ -848,58 +842,56 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
         ? hasSyncFailure ? "暂无成功测试数据，" : "暂无成功测试数据。"
         : scheduledRefreshFailed ? "" : hasSyncFailure ? "暂无成功数据，" : "暂无成功数据。";
   const failureSummary = syncFailureSummary(syncFailures);
-  const showSyncFailureRefresh = (manualRefreshInProgress && preserveManualRefreshButton)
-    || (!dataBlocked && !isDemo && !updating && !scheduledRefreshFailed && hasTopNotice);
+  const retrySavedData = dataBlocked || !holdingsReady;
+  const refreshCooldownUntil = !retrySavedData && manualRefreshAvailableAt && Date.parse(manualRefreshAvailableAt) > clock
+    ? manualRefreshAvailableAt : null;
+  const refreshDisabled = editing || updating || personalDataLoading || manualRefreshInProgress || refreshCooldownUntil !== null;
+  const showSyncFailureRefresh = !updating && (hasTopNotice || scheduledRefreshFailed);
 
   async function handleManualRefresh() {
-    if (manualRefreshInFlightRef.current) return;
+    if (refreshDisabled || manualRefreshInFlightRef.current) return;
     manualRefreshInFlightRef.current = true;
-    setPreserveManualRefreshButton(showSyncFailureRefresh);
     setManualRefreshInProgress(true);
     try {
-      if (holdingsReady) await refreshRates(activeHoldings, { manual: true });
-      else await retryPersonalData();
+      if (retrySavedData) await retryPersonalData();
+      else await refreshRates(holdingsRef.current, { manual: true });
     } finally {
       manualRefreshInFlightRef.current = false;
-      setPreserveManualRefreshButton(false);
       setManualRefreshInProgress(false);
     }
   }
 
-  const catalogRuleText = `仅展示${asset === "BTC" ? "已有持仓" : "持仓 > 0.01"}，或 APR ≥ ${minimumOpportunityApr}% 的活期或 ${maximumShortTermDays} 天内定期产品`;
+  const refreshPrompt = <>请<ActionButton variant="text" className="button-text-inline-action" disabled={refreshDisabled} onClick={handleManualRefresh}>手动刷新</ActionButton>。</>;
+  const catalogRuleText = `API 产品仅展示${asset === "BTC" ? "已有持仓" : `持仓 > ${minimumStablecoinCatalogHolding}`}，或 APR ≥ ${minimumOpportunityApr}% 的活期及 ${maximumShortTermDays} 天内定期产品；手动添加产品会始终展示。`;
 
   return (
     <DashboardPageFrame
       asset={asset}
       onAssetChange={(nextAsset) => { if (nextAsset === asset) return; if (editing) { setPendingAsset(nextAsset); setShowAssetSwitchWarning(true); } else setAsset(nextAsset); }}
-      menu={<HeaderMenu
+      menu={isDemo ? <div className="ml-auto flex items-center justify-end py-2"><ActionButton variant="primary" className="nav-login" onClick={openPrivateDashboard}>登录</ActionButton></div> : <HeaderMenu
         userEmail={userEmail}
-        demo={isDemo}
-        loading={openingLoading || loading || personalDataLoading}
+        editing={editing}
+        refreshDisabled={refreshDisabled}
+        retrySavedData={retrySavedData}
         manualRefreshing={manualRefreshInProgress}
-        manualRefreshCooling={manualRefreshCooling}
-        cooldownUntil={manualRefreshAvailableAt}
+        cooldownUntil={refreshCooldownUntil}
         onManualRefresh={handleManualRefresh}
-        onApiSettings={isDemo ? openPrivateApiSettings : openApiSettings}
+        onApiSettings={openApiSettings}
       />}
     >
       <div className="page-width dashboard-content mx-auto">
-        <DashboardSyncNotice icon={isDemo || dataBlocked || (!updating && (scheduledRefreshFailed || hasTopNotice)) ? "bell" : "clock"} actions={showSyncFailureRefresh &&
-          <ActionButton size="small" className="shrink-0 sync-notice-refresh" aria-label={manualRefreshInProgress && preserveManualRefreshButton ? "正在刷新" : undefined} aria-busy={manualRefreshInProgress && preserveManualRefreshButton} disabled={openingLoading || loading || refreshingExchange || manualRefreshInProgress || manualRefreshCooling} onClick={handleManualRefresh}>
-            {manualRefreshInProgress && preserveManualRefreshButton
-              ? <span className="loading-spinner" aria-hidden="true" />
-              : "手动刷新"}
-          </ActionButton>}>
+        <DashboardSyncNotice icon={updating ? "loading" : isDemo || dataBlocked || showSyncFailureRefresh ? "bell" : "clock"}>
           {isDemo
             ? <p className="sync-notice-message text-secondary">以下均为演示数据，<ActionButton variant="text" className="button-text-inline-action" onClick={openPrivateDashboard}>登录</ActionButton>可同步私人数据。</p>
             : dataBlocked
-            ? <p className="text-danger">{serverReadFailureMessage}</p>
-            : <p className="sync-notice-message min-w-0 flex-1 text-secondary">
+            ? <p className="sync-notice-message"><span className="text-danger">{serverReadFailureMessage}</span>{refreshPrompt}</p>
+            : <p className="sync-notice-message text-secondary">
               <span>{currentDataSummary}</span>
-              {updating && "数据正在更新中，请稍候。"}
+              {updating && "今日数据正在更新中..."}
               {scheduledRefreshFailed && <span className="text-danger">{scheduledFailureLabel}</span>}
               {!updating && !scheduledRefreshFailed && hasSyncFailure && <span className="text-danger">{failureSummary}</span>}
-              {!updating && uniqueMissingApiFieldNotices.length > 0 && <span className="text-danger">{hasSyncFailure && !scheduledRefreshFailed ? "；" : ""}{uniqueMissingApiFieldNotices.join("；")}</span>}
+              {!updating && uniqueMissingApiFieldNotices.length > 0 && <span className="text-danger">{(hasSyncFailure || scheduledRefreshFailed) && "；"}{uniqueMissingApiFieldNotices.join("；")}</span>}
+              {showSyncFailureRefresh && <>。{refreshPrompt}</>}
             </p>}
         </DashboardSyncNotice>
         <MetricsPanel aria-busy={initialLoading}>
@@ -916,22 +908,17 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
         <DashboardProductTableSection
           editing={editing}
           tableBusy={initialLoading}
-          title={<h2 className="type-title font-semibold tracking-[-0.02em]">{asset} 持仓</h2>}
-          subtitle={<p className="table-toolbar-subtitle text-muted type-caption">
-            {editing
-              ? <>{catalogRuleText}，去<ActionButton variant="text" className="button-text-inline-action" onClick={isDemo ? openPrivateApiSettings : openApiSettings}>配置数据源</ActionButton></>
-              : catalogRuleText}
-          </p>}
+          title={<h2 className="type-title font-semibold tracking-[-0.02em]"><InfoTooltip trigger="text" label={`${asset} 持仓`}>{catalogRuleText}</InfoTooltip></h2>}
           actions={editing
             ? <Fragment key="editing-actions">
                 <ActionButton variant="secondary" onClick={cancelEditing} disabled={savingHoldings}>取消</ActionButton>
                 <ActionButton variant="secondary" onClick={addManualProduct} disabled={savingHoldings}>添加产品</ActionButton>
                 <ActionButton onClick={() => void finishEditing()} disabled={savingHoldings}>{savingHoldings ? "保存中…" : "保存持仓"}</ActionButton>
               </Fragment>
-            : <ActionButton key="view-actions" variant={isDemo ? "secondary" : "primary"} onClick={beginEditing} disabled={!canEdit}>编辑持仓</ActionButton>}
+            : <ActionButton key="view-actions" variant="secondary" onClick={beginEditing} disabled={!canEdit}>编辑持仓</ActionButton>}
           notice={holdingSaveError && <div className="table-error-panel error-panel type-caption font-normal">保存失败，请检查网络后重试；表格中的修改仍然保留。</div>}
         >
-          {dataBlocked ? <tr><td colSpan={5}><ProductTableEmptyState message={serverReadFailureMessage} /></td></tr> : initialLoading ? <ProductTableSkeletonRows /> : tableProducts.length > 0 ? tableProducts.map((listedProduct) => {
+          {dataBlocked ? <tr><td colSpan={5}><ProductTableEmptyState message={serverReadFailureMessage} /></td></tr> : initialLoading ? <ProductTableSkeletonRows /> : assetProducts.length > 0 ? assetProducts.map((listedProduct) => {
             const baseProduct = activeBaseProducts.find((product) => product.id === listedProduct.id) ?? listedProduct;
             const manualSettings = activeOverrides[listedProduct.id];
             const displayProduct = applyProductOverride(baseProduct, manualSettings);
@@ -982,10 +969,11 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
         setProductSnapshotReady(false);
         await retryPersonalData();
       }} />}
-      {showAssetSwitchWarning && <ModalFrame ariaLabel="请先完成编辑" title="请先完成编辑" onClose={() => { if (!savingHoldings) { setPendingAsset(null); setShowAssetSwitchWarning(false); } }}><p className="text-secondary type-body">请先完成当前编辑，再切换币种。</p><div className="mt-5 flex justify-end gap-2"><ActionButton variant="secondary" onClick={() => { if (savingHoldings) return; setPendingAsset(null); setShowAssetSwitchWarning(false); }} disabled={savingHoldings}>取消</ActionButton><ActionButton onClick={() => void saveAndLeaveAssetSwitch()} disabled={savingHoldings || !pendingAsset}>{savingHoldings ? "保存中…" : "保存并离开"}</ActionButton></div></ModalFrame>}
+      {showAssetSwitchWarning && <ModalFrame compact ariaLabel="请先完成编辑" title="请先完成编辑" onClose={() => { if (!savingHoldings) { setPendingAsset(null); setShowAssetSwitchWarning(false); } }}><p className="text-secondary type-body">请先完成当前编辑，再切换币种。</p><div className="mt-5 flex justify-end gap-2"><ActionButton variant="secondary" onClick={() => { if (savingHoldings) return; setPendingAsset(null); setShowAssetSwitchWarning(false); }} disabled={savingHoldings}>取消</ActionButton><ActionButton onClick={() => void saveAndLeaveAssetSwitch()} disabled={savingHoldings || !pendingAsset}>{savingHoldings ? "保存中…" : "保存并离开"}</ActionButton></div></ModalFrame>}
       {pendingDeleteProductId && (() => {
         const isManual = draftManualProducts.some((product) => product.id === pendingDeleteProductId);
         return <ModalFrame
+          compact
           ariaLabel={isManual ? "移除手动产品" : "移除产品"}
           title={isManual ? "移除手动产品" : "移除产品"}
           onClose={() => setPendingDeleteProductId(null)}
@@ -1003,14 +991,24 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   );
 }
 
-function HeaderMenu({ userEmail, demo, loading, manualRefreshing, manualRefreshCooling, cooldownUntil, onManualRefresh, onApiSettings }: { userEmail: string | null; demo: boolean; loading: boolean; manualRefreshing: boolean; manualRefreshCooling: boolean; cooldownUntil: string | null; onManualRefresh: () => void; onApiSettings: () => void }) {
+function HeaderMenu({ userEmail, editing, refreshDisabled, retrySavedData, manualRefreshing, cooldownUntil, onManualRefresh, onApiSettings }: {
+  userEmail: string | null;
+  editing: boolean;
+  refreshDisabled: boolean;
+  retrySavedData: boolean;
+  manualRefreshing: boolean;
+  cooldownUntil: string | null;
+  onManualRefresh: () => void;
+  onApiSettings: () => void;
+}) {
   const menuRef = useDismissibleDetails();
   const [logoutPending, setLogoutPending] = useState(false);
   const [logoutFailed, setLogoutFailed] = useState(false);
   const cooldownTime = cooldownUntil ? new Date(cooldownUntil).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }) : null;
-  const refreshLabel = manualRefreshing
-    ? "正在刷新…"
-    : <><span>手动刷新</span>{manualRefreshCooling && cooldownTime && <span className="menu-item-refresh-note">冷却至 {cooldownTime}</span>}</>;
+  const refreshTooltip = manualRefreshing ? "正在刷新…"
+    : editing ? "结束持仓编辑后可刷新"
+    : cooldownTime ? `手动刷新 · 冷却至 ${cooldownTime}`
+    : retrySavedData ? "重新读取已保存的持仓和产品缓存" : "从各平台数据源同步最新产品、额度和持仓等信息";
 
   function closeMenu(event: React.MouseEvent<HTMLButtonElement>, action: () => void) {
     const menu = event.currentTarget.closest("details");
@@ -1040,7 +1038,30 @@ function HeaderMenu({ userEmail, demo, loading, manualRefreshing, manualRefreshC
     setLogoutFailed(true);
   }
 
-  return <div className="ml-auto flex items-center justify-end py-2"><details ref={menuRef} className="action-menu relative"><summary className="icon-button action-menu-trigger list-none" aria-label="更多操作"><NavigationMoreIcon /></summary><div className="surface-popover action-menu-popover">{userEmail && <div className="menu-account"><p className="menu-account-label">当前账号</p><p className="menu-account-value" title={userEmail}>{userEmail}</p></div>}{!demo && <button type="button" disabled={loading || manualRefreshing || manualRefreshCooling} onClick={(event) => closeMenu(event, onManualRefresh)} className="menu-item menu-item-refresh">{refreshLabel}</button>}<button type="button" onClick={(event) => closeMenu(event, onApiSettings)} className="menu-item">数据源设置</button>{!demo && <form action="/logout" method="post" onSubmit={submitLogout}><button type="submit" disabled={logoutPending} className="menu-item menu-item-danger">{logoutPending ? "正在退出…" : "退出登录"}</button>{logoutFailed && <p className="px-3 pb-2 type-caption text-danger" role="status">退出失败，请重试。</p>}</form>}</div></details></div>;
+  return <div className="ml-auto flex items-center justify-end gap-1 py-2">
+    <InfoTooltip
+      trigger="action"
+      label="手动刷新"
+      className="icon-button nav-icon-button"
+      disabled={refreshDisabled}
+      busy={manualRefreshing || undefined}
+      onActivate={onManualRefresh}
+      icon={manualRefreshing ? <span className="loading-spinner" aria-hidden="true" /> : <NavigationRefreshIcon />}
+    >
+      {refreshTooltip}
+    </InfoTooltip>
+    <details ref={menuRef} className="action-menu relative">
+      <summary className="icon-button nav-icon-button action-menu-trigger list-none" aria-label="更多操作"><NavigationMoreIcon /></summary>
+      <div className="surface-popover action-menu-popover">
+        {userEmail && <div className="menu-account"><p className="menu-account-label">当前账号</p><p className="menu-account-value" title={userEmail}>{userEmail}</p></div>}
+        <button type="button" onClick={(event) => closeMenu(event, onApiSettings)} className="menu-item">数据源设置</button>
+        <form action="/logout" method="post" onSubmit={submitLogout}>
+          <button type="submit" disabled={logoutPending} className="menu-item menu-item-danger">{logoutPending ? "正在退出…" : "退出登录"}</button>
+          {logoutFailed && <p className="px-3 pb-2 type-caption text-danger" role="status">退出失败，请重试。</p>}
+        </form>
+      </div>
+    </details>
+  </div>;
 }
 
 async function loadProductHistoryPage(productId: string, cursor: string | null): Promise<ProductHistoryPage> {

@@ -367,7 +367,12 @@ for (const width of [1280, 375]) {
   test(`wallet settings reuse the source row and keep a public-address save at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await installLocalBgwPreview(page);
-    await page.route("**/private/api/wallet", (route) => route.fulfill({ json: { address: null } }));
+    let releaseWallet;
+    const walletGate = new Promise((resolve) => { releaseWallet = resolve; });
+    await page.route("**/private/api/wallet", async (route) => {
+      await walletGate;
+      await route.fulfill({ json: { address: null } });
+    });
     await page.route("**/private/api/credentials", (route) => route.fulfill({ json: {
       sources: [{ id: "bitget-global", label: "Bitget", configured: false, requiresPassphrase: true, syncDescription: "产品、APR 与持仓自动同步" }], manualSources: [],
     } }));
@@ -375,6 +380,14 @@ for (const width of [1280, 375]) {
     await page.locator(".action-menu-trigger").click();
     await page.getByRole("button", { name: "数据源设置", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "数据源设置", exact: true });
+    try {
+      const walletLoading = dialog.getByRole("status", { name: "正在读取钱包配置" });
+      await expect(walletLoading).toHaveAttribute("aria-busy", "true");
+      await expect(walletLoading.locator(".api-settings-skeleton-badge")).toHaveCSS("width", "40px");
+      await expect(walletLoading.locator(".api-settings-skeleton-action")).toHaveCSS("height", "40px");
+    } finally {
+      releaseWallet();
+    }
     const walletRow = dialog.locator(".api-connection-row").filter({ hasText: "Bitget Wallet" });
     await expect(walletRow.locator(".account-badge")).toHaveAttribute("src", "/platforms/bitget-wallet.webp");
     await expect(walletRow.getByText("Morph 链", { exact: true })).toBeVisible();
@@ -442,7 +455,7 @@ for (const width of [1280, 375]) {
     await page.route("**/private/api/diagnostics/platform-capabilities", (route) => route.fulfill({
       status: 429, headers: { "Retry-After": "60" }, json: {},
     }));
-    await dialog.getByRole("button", { name: "检测 API", exact: true }).click();
+    await dialog.getByRole("button", { name: "检测", exact: true }).click();
     await expect(dialog.getByRole("button", { name: /等待 .* 后可检测/ })).toBeDisabled();
     const close = dialog.getByRole("button", { name: "关闭", exact: true });
     await close.focus();
@@ -493,23 +506,37 @@ test("a delayed settings read cannot restore the previous wallet after a save", 
   await dialog.getByRole("button", { name: "关闭", exact: true }).click();
   await openSettings();
   await expect.poll(() => reads).toBe(2);
-  await dialog.getByLabel("Bitget Wallet 更多操作").click();
-  await dialog.getByRole("button", { name: "修改钱包", exact: true }).click();
-  await expect(dialog.getByRole("textbox", { name: "钱包地址", exact: true })).toHaveValue(address);
-  await dialog.getByRole("textbox", { name: "钱包地址", exact: true }).fill(replacementAddress);
-  await dialog.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(dialog.getByLabel("Bitget Wallet 更多操作")).toHaveAttribute("aria-disabled", "false");
-  await expect(dialog.getByRole("textbox", { name: "钱包地址", exact: true })).toHaveCount(0);
-  const oldResponse = page.waitForResponse((response) => response.url().endsWith("/private/api/wallet") && response.request().method() === "GET");
-  releaseOldRead();
-  await (await oldResponse).finished();
-  await expect.poll(() => delayedReadFinished).toBe(true);
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  // A response captured before the save must not restore its old address.
-  await expect(dialog).not.toContainText(address);
-  await dialog.getByLabel("Bitget Wallet 更多操作").click();
-  await dialog.getByRole("button", { name: "修改钱包", exact: true }).click();
-  await expect(dialog.getByRole("textbox", { name: "钱包地址", exact: true })).toHaveValue(replacementAddress);
+  try {
+    await expect(dialog.getByRole("status", { name: "正在读取钱包配置" })).toBeVisible();
+    await expect(dialog.getByLabel("Bitget Wallet 更多操作")).toHaveCount(0);
+    await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+    await openSettings();
+    await expect.poll(() => reads).toBe(3);
+
+    const walletMenu = dialog.getByLabel("Bitget Wallet 更多操作");
+    const editWallet = dialog.getByRole("button", { name: "修改钱包", exact: true });
+    const input = dialog.getByRole("textbox", { name: "钱包地址", exact: true });
+    await walletMenu.click();
+    await editWallet.click();
+    await expect(input).toHaveValue(address);
+    await input.fill(replacementAddress);
+    await dialog.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(walletMenu).toHaveAttribute("aria-disabled", "false");
+    await expect(input).toHaveCount(0);
+
+    const oldResponse = page.waitForResponse((response) => response.url().endsWith("/private/api/wallet") && response.request().method() === "GET");
+    releaseOldRead();
+    await (await oldResponse).finished();
+    await expect.poll(() => delayedReadFinished).toBe(true);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    // A response from the previous opening must not restore its old address.
+    await expect(dialog).not.toContainText(address);
+    await walletMenu.click();
+    await editWallet.click();
+    await expect(input).toHaveValue(replacementAddress);
+  } finally {
+    releaseOldRead();
+  }
 });
 
 test("an old cache response cannot overwrite a replacement wallet or cancel its pending daily refresh", async ({ page }) => {
@@ -621,9 +648,12 @@ for (const width of [1280, 375]) {
     await expect(control).toHaveCSS("box-shadow", fieldFocus);
     await mode.press("Enter");
     const menu = page.getByRole("listbox", { name: "首档额度类型", exact: true });
+    await expect(menu).toHaveCSS("border-radius", "8px");
+    await expect(menu).toHaveCSS("padding", "4px");
     await expect(menu.getByRole("option")).toHaveCount(2);
     await expect(menu.getByRole("option", { name: "限额", exact: true })).toBeVisible();
     await expect(menu.getByRole("option", { name: "不限额", exact: true })).toBeVisible();
+    await expect(menu.getByRole("option", { name: "不限额", exact: true })).toHaveCSS("border-radius", "4px");
     await expect(menu).toHaveScreenshot(`quota-mode-menu-${width}.png`, { animations: "disabled" });
     await mode.press("Home");
     await mode.press("Enter");
@@ -778,6 +808,11 @@ for (const width of [1280, 375]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     const fields = row.locator(".manual-fields");
     await expect(fields).toHaveScreenshot(`quota-calendar-alignment-${width}.png`, { animations: "disabled" });
+    await date.click();
+    const calendar = page.getByRole("dialog", { name: "选择买入日" });
+    await expect(calendar).toHaveCSS("border-radius", "8px");
+    await page.keyboard.press("Escape");
+    await expect(calendar).toBeHidden();
     await row.getByRole("combobox", { name: "首档额度类型", exact: true }).click();
     const menu = page.getByRole("listbox", { name: "首档额度类型", exact: true });
     const unselected = menu.getByRole("option", { name: "不限额", exact: true });

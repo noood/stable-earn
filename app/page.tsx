@@ -8,10 +8,14 @@ import { Dashboard } from "@/app/components/dashboard/dashboard";
 export const dynamic = "force-static";
 
 export default function Home() {
-  const [publicPage, setPublicPage] = useState(process.env.NODE_ENV === "development");
+  const [publicPage, setPublicPage] = useState(false);
 
   useEffect(() => {
-    if (process.env.NODE_ENV === "development") return;
+    if (process.env.NODE_ENV === "development") {
+      // The static shell cannot read ?asset=. Mount the demo after hydration so it can.
+      const timer = window.setTimeout(() => setPublicPage(true), 0);
+      return () => window.clearTimeout(timer);
+    }
     let active = true;
     void fetch("/private/api/session", { cache: "no-store", redirect: "manual" })
       .then((response) => {

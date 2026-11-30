@@ -20,8 +20,8 @@ test("Bybit EU has public product APR and manual holdings, without a useless Ear
       ["bitget-global", "Bitget"],
       ["bitget-wallet-morph", "Bitget Wallet"],
       ["okx-global", "OKX"],
-      ["mexc-ph", "MEXC · PH 🇵🇭"],
-      ["mexc-uk", "MEXC · UK 🇬🇧"],
+      ["mexc-ph", "MEXC PH"],
+      ["mexc-uk", "MEXC UK"],
     ],
   );
   assert.deepEqual(Array.from(manualDataAccounts, (source) => source.id), ["bybit-eu", "mexc-ph", "mexc-uk"]);

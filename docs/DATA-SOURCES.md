@@ -11,7 +11,7 @@
 | Bybit EU | 无需 API Key | 已接入范围使用公开 API | 手动维护 |
 | Bitget | 交易所只读 Key、Secret、Passphrase | API 同步 | API 同步 |
 | OKX | 交易所只读 Key、Secret、Passphrase | 手动维护类型、APR、首档额度 | API 同步 USDT、USDC、BTC 活期余额 |
-| MEXC PH / UK | 无 | 手动维护 | 手动维护 |
+| MEXC PH / MEXC UK | 无 | 手动维护 | 手动维护 |
 | Bitget Wallet | Morph 链钱包公开地址 | 手动维护类型、整体 APR、首档额度 | 链上同步已支持金库的 USDC 持仓 |
 
 表中“API 同步”表示项目已有接入，不保证每个平台、币种、产品都有完整数据。交易所逐项覆盖、权限和核验依据见[平台 API 能力矩阵](PLATFORM-CAPABILITIES.md)；字段缺失及缓存行为统一见[数据规则](DATA-STATES.md)。

@@ -122,8 +122,7 @@ test("private route serves a static shell and keeps account data client-loaded",
   assert.doesNotMatch(privateClient, /onRetry|retryLocalModulePreview/);
   assert.doesNotMatch(privateClient, /正在加载个人数据/);
   assert.match(privateClient, /DashboardModuleFailure/);
-  assert.match(dashboardSkeleton, /页面加载失败，数据无法显示，请刷新页面/);
-  assert.match(dashboardSkeleton, /note="加载失败"/);
+  assert.doesNotMatch(dashboardSkeleton, /note="加载失败"/);
   assert.match(dashboardSkeleton, /持仓信息加载失败/);
   assert.doesNotMatch(dashboardSkeleton, /onRetry|>重试</);
   assert.match(privateClient, /moduleScenario.*error/);
@@ -171,6 +170,7 @@ test("first-stage loading and failure retain the selected asset in metric labels
   assert.ok(generic.includes(">总持仓<"));
   assert.ok(generic.includes(">预计每日收益<"));
   assert.ok(generic.includes(">持仓<"));
+  assert.match(generic, /class="empty-product-state"[^>]*><p[^>]*>页面加载失败，数据无法显示，请<button[^>]*class="[^"]*button-text[^"]*"[^>]*>刷新页面<\/button>。<\/p>/);
 });
 
 test("remote product history does not show an empty result before its first page resolves", () => {

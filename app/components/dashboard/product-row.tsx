@@ -211,7 +211,7 @@ function ProductHolding({ product, account, holding, holdingAvailable, holdingSy
 
   return <div className="holding-column">{editing && (editable
     ? <HoldingInput value={holding} asset={product.asset} disabled={saving} onChange={onHoldingChange} />
-    : <div className="holding-editor holding-editor-readonly"><span className="text-muted flex items-baseline gap-2"><span className="type-micro font-normal">{product.asset}</span><span className="type-body font-normal tabular-nums">{holdingAvailable ? formatAmount(holding) : "未获取"}</span></span>{holdingAvailable && !holdingFallbackAt && <span className="text-muted type-micro">API 同步</span>}</div>)}{summary}</div>;
+    : <div className="holding-editor holding-editor-readonly"><span className="text-muted flex items-baseline gap-2"><span className="type-micro font-normal">{product.asset}</span><span className="type-body font-semibold tabular-nums">{holdingAvailable ? formatAmount(holding) : "未获取"}</span></span>{holdingAvailable && !holdingFallbackAt && <span className="text-muted type-micro">API 同步</span>}</div>)}{summary}</div>;
 }
 
 export function overflowFromFirstTier(product: Product, holding: number) { const firstTierMax = product.tiers[0]?.max; return firstTierMax === null || firstTierMax === undefined ? 0 : Math.max(0, holding - firstTierMax); }

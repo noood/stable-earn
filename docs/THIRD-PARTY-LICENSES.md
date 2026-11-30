@@ -14,7 +14,7 @@
 
 ### 平台图标
 
-以下素材来源已于 2026-10-31 核对，文件存放在 `public/platforms/`。应用使用 132×132 WebP，供现有 44px 徽标在高像素密度屏幕显示；不重绘标识。Bitget 使用官方品牌包的平面黑色图形与包内青色底色（`#00F0FF`），Bybit EU 使用用户指定的 Google Play 方形图；均不带 App Store 的高光或圆角效果。外层圆角统一由页面样式控制。
+以下素材来源已于 2026-10-31 核对，文件存放在 `public/platforms/`。应用使用 132×132 WebP，供现有 40px 徽标在高像素密度屏幕显示；不重绘标识。Bitget 使用官方品牌包的平面黑色图形与包内青色底色（`#00F0FF`），Bybit EU 使用用户指定的 Google Play 方形图；均不带 App Store 的高光或圆角效果。外层圆角统一由页面样式控制。
 
 | 本地文件 | 标识 | 来源 |
 |---|---|---|
@@ -24,7 +24,7 @@
 | `bitget.webp` | Bitget | [官方品牌素材公告](https://www.bitget.com/support/articles/12560603882517)中的 [Bitget Brand Logos](https://www.bitget.com/cdnstatic/files/bg-logo-v1.zip)，`PNG/Icon/icon_black.png` |
 | `bitget-wallet.webp` | Bitget Wallet | [官方 Logo 素材仓库](https://github.com/bitgetwallet/download/blob/main/logo/png/Bitget%20Wallet-Logomark.png) |
 | `okx.webp` | OKX | [OKX GitHub](https://github.com/okx)组织头像 |
-| `mexc.webp` | MEXC（PH / UK 共用） | [官方品牌规范](https://www.mexc.com/brand-guidelines)的 [MEXC Blue 图形标识](https://static.mocortech.com/image-host/index/logo-mark-blue.be49f05b5908.webp)；保留比例，居中留白后在 44px 方框中显示约 28px 宽 |
+| `mexc.webp` | MEXC PH / MEXC UK | [官方品牌规范](https://www.mexc.com/brand-guidelines)的 [MEXC Blue 图形标识](https://static.mocortech.com/image-host/index/logo-mark-blue.be49f05b5908.webp)；保留比例，居中留白后在 40px 方框中显示约 25px 宽 |
 
 各图标仅用于平台身份识别，不表示合作或背书；版权及商标权归各自权利人，不适用本项目的 PolyForm 许可证。项目选择保留这些标识；适用于本项目再分发的授权条款仍**待确认**，作为已知许可风险维护，不将官方来源或可下载素材等同于获得授权。
 

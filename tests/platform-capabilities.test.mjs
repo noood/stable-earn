@@ -98,10 +98,10 @@ test("capability document contains a complete 112-row Markdown matrix with API s
   assert.equal(dataRows.every((row) => row.length === headers.length), true);
   assert.equal(dataRows.every((row) => /^(支持|不支持|待确认)$/.test(row[4])), true);
   assert.deepEqual([...new Set(dataRows.map((row) => row[0]))], [
-    "Binance Global", "Binance Bahrain", "Bybit Global", "Bybit EU", "Bitget", "OKX", "MEXC（PH/UK）",
+    "Binance Global", "Binance Bahrain", "Bybit Global", "Bybit EU", "Bitget", "OKX", "MEXC PH / MEXC UK",
   ]);
   assert.doesNotMatch(section, /^\| (?:Binance Global|Binance Bahrain|Bybit Global|Bybit EU|Bitget|OKX)（(?:Global|Bahrain|EU)） \|/m);
-  assert.equal(dataRows.filter((row) => row[0].includes("MEXC（PH/UK）")).length, 16);
+  assert.equal(dataRows.filter((row) => row[0].includes("MEXC PH / MEXC UK")).length, 16);
   assert.equal(section.includes("PH 官方目录"), true);
   assert.equal(section.includes("UK 官方目录"), true);
   assert.match(section, /依据项目已核验并配置的接口能力[\s\S]*?不会改变这项能力结论/);

@@ -7,8 +7,8 @@ export const accountDisplayNames = {
   "bitget-global": "Bitget",
   "bitget-wallet-morph": "Bitget Wallet",
   "okx-global": "OKX",
-  "mexc-ph": "MEXC · PH 🇵🇭",
-  "mexc-uk": "MEXC · UK 🇬🇧",
+  "mexc-ph": "MEXC PH",
+  "mexc-uk": "MEXC UK",
 } as const;
 
 /** Capability reports combine the two MEXC markets and keep regions separately. */

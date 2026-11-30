@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import type { ProductChangeEvent, ProductHistorySummary } from "@/lib/domain";
+import { POPOVER_HOVER_OPEN_DELAY_MS } from "@/app/components/popover-timing";
 import { useAnchoredPopover } from "@/app/components/use-anchored-popover";
 import { useDismissiblePopover } from "@/app/components/use-dismissible-popover";
 import { ActionButton } from "@/app/components/ui";
@@ -248,7 +249,7 @@ export function ProductHistory({ productId, events, summary, loadPage, onEventsR
     hoverTimerRef.current = setTimeout(() => {
       hoverTimerRef.current = null;
       openPopover();
-    }, 220);
+    }, POPOVER_HOVER_OPEN_DELAY_MS);
   }
 
   function handleTriggerClick() {
