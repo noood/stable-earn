@@ -1058,7 +1058,7 @@ function HeaderMenu({ userEmail, editing, refreshDisabled, retrySavedData, manua
       disabled={refreshDisabled}
       busy={manualRefreshing || undefined}
       onActivate={onManualRefresh}
-      icon={manualRefreshing ? <span className="loading-spinner" aria-hidden="true" /> : <NavigationRefreshIcon />}
+      icon={<NavigationRefreshIcon loading={manualRefreshing} />}
     >
       {refreshTooltip}
     </InfoTooltip>

@@ -180,6 +180,7 @@ test("metric titles show their explanations only on hover and do not pin them on
   await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");
   const metrics = page.locator(".metrics-panel");
   const tooltip = page.getByRole("tooltip");
+  const labelColor = "rgb(101, 112, 106)";
   await expect(metrics.locator(".metric-item").first()).toHaveCSS("padding-block", "20px 24px");
   await expect(metrics.getByRole("button")).toHaveCount(0);
   await expect(tooltip).toBeHidden();
@@ -191,6 +192,8 @@ test("metric titles show their explanations only on hover and do not pin them on
     const title = metrics.getByText(label, { exact: true });
     await expect(title).toHaveCSS("text-decoration-line", "underline");
     await expect(title).toHaveCSS("text-decoration-style", "dashed");
+    await expect(title).toHaveCSS("color", labelColor);
+    await expect(title).toHaveCSS("text-decoration-color", labelColor);
     await expect(title).toHaveJSProperty("tabIndex", -1);
     await expect(title).toHaveAccessibleDescription(description);
     await title.dispatchEvent("click");
@@ -199,6 +202,8 @@ test("metric titles show their explanations only on hover and do not pin them on
     await expect(title).toHaveCSS("cursor", "default");
     await expect(tooltip).toHaveText(description);
     await expect(title).toHaveAttribute("aria-describedby", await tooltip.getAttribute("id"));
+    await expect(title).toHaveCSS("color", labelColor);
+    await expect(title).toHaveCSS("text-decoration-color", labelColor);
     await title.click();
     await metrics.getByText("总持仓 · USDT", { exact: true }).hover();
     await expect(tooltip).toBeHidden();
@@ -1420,14 +1425,27 @@ test("the navigation refresh button shows the busy icon only during a manual ref
     await page.goto("/private");
     await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");
     const refresh = page.getByRole("navigation").getByRole("button", { name: "手动刷新", exact: true });
+    const icon = refresh.locator("svg");
+    const idlePath = await icon.locator("path").getAttribute("d");
+    const iconStyles = { width: "20px", height: "20px", "stroke-width": "1.7px", "stroke-linecap": "round" };
+    for (const [property, value] of Object.entries(iconStyles)) await expect(icon).toHaveCSS(property, value);
+    await expect(icon).toHaveCSS("animation-name", "none");
     await refresh.click();
     await expect.poll(() => refreshStarted).toBe(true);
     await expect(refresh).toBeDisabled();
     await expect(refresh).toHaveAttribute("aria-busy", "true");
-    await expect(refresh.locator(".loading-spinner")).toBeVisible();
+    const noticeArc = page.locator('.sync-notice [data-icon="loading"] path');
+    await expect(icon).toBeVisible();
+    await expect(icon.locator("path")).toHaveAttribute("d", await noticeArc.getAttribute("d"));
+    for (const [property, value] of Object.entries(iconStyles)) await expect(icon).toHaveCSS(property, value);
+    await expect(icon).toHaveCSS("animation-name", "loading-spin");
+    await expect(icon).toHaveCSS("animation-duration", "0.75s");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(icon).toHaveCSS("animation-name", "none");
     await page.screenshot({ path: testInfo.outputPath("manual-refresh.png"), animations: "disabled" });
     releaseRefresh();
     await expect(refresh).toBeEnabled();
+    await expect(icon.locator("path")).toHaveAttribute("d", idlePath);
   } finally {
     releaseRefresh();
   }
@@ -1876,9 +1894,14 @@ for (const viewport of [
     await expect(page.getByRole("heading", { name: "BTC 持仓" })).toBeVisible();
     await page.getByRole("button", { name: "编辑持仓" }).click();
     const title = page.getByRole("heading", { name: "BTC 持仓" }).locator(".text-tooltip-trigger");
+    const titleColor = "rgb(24, 32, 29)";
     await expect(title).toHaveCSS("text-decoration-style", "dashed");
+    await expect(title).toHaveCSS("color", titleColor);
+    await expect(title).toHaveCSS("text-decoration-color", titleColor);
     await title.hover();
     await expect(page.getByRole("tooltip")).toHaveText("API 产品仅展示已有持仓，或 APR ≥ 6% 的活期及 7 天内定期产品；手动添加产品会始终展示。");
+    await expect(title).toHaveCSS("color", titleColor);
+    await expect(title).toHaveCSS("text-decoration-color", titleColor);
     await expect(holdingsCard.getByRole("button", { name: "配置数据源" })).toHaveCount(0);
   });
 
