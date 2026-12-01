@@ -307,15 +307,34 @@ test("popup motion preserves immediate dismissal and respects reduced motion", a
   await expect(page.locator(".inline-select-menu")).toHaveCount(0);
 });
 
-test.describe("metric titles on touch screens", () => {
-  test.use({ hasTouch: true, viewport: { width: 375, height: 812 } });
+test.describe("dashed explanations on touch screens", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 375, height: 812 } });
 
-  test("tapping a metric title leaves its hover explanation closed", async ({ page }) => {
+  test("tapping metric and holdings titles toggles or dismisses their explanations", async ({ page }) => {
     await page.goto("/private?asset=USDC");
     await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");
     const metrics = page.locator(".metrics-panel");
-    await metrics.getByText("预计每日收益 · USDC", { exact: true }).tap();
-    await expect(page.getByRole("tooltip")).toBeHidden();
+    const dailyIncome = metrics.getByText("预计每日收益 · USDC", { exact: true });
+    const tooltip = page.getByRole("tooltip");
+    await expect(tooltip).toBeHidden();
+    await dailyIncome.tap();
+    await expect(tooltip).toHaveText("按可用 APR 和实际档位计算");
+    await expect(tooltip).toHaveCSS("opacity", "1");
+    await dailyIncome.tap();
+    await expect(tooltip).toBeHidden();
+
+    await dailyIncome.tap();
+    await expect(tooltip).toHaveText("按可用 APR 和实际档位计算");
+    await metrics.getByText("组合有效 APR", { exact: true }).tap();
+    await expect(tooltip).toHaveText("按各阶梯实际占用加权");
+    await metrics.getByText("总持仓 · USDC", { exact: true }).tap();
+    await expect(tooltip).toBeHidden();
+
+    const holdingsTitle = page.getByRole("heading", { name: "USDC 持仓" }).locator(".text-tooltip-trigger");
+    await holdingsTitle.tap();
+    await expect(tooltip).toContainText("手动添加产品会始终展示");
+    await holdingsTitle.tap();
+    await expect(tooltip).toBeHidden();
   });
 });
 
@@ -950,6 +969,12 @@ test("a sync failure offers an inline brand-colored manual refresh action", asyn
     await expect(notice).toContainText("本次产品和持仓数据更新失败");
     await expect(notice).toContainText("请手动刷新");
     await expect(notice).not.toContainText("下次更新将重试");
+    const message = notice.locator(".sync-notice-message");
+    await expect(message).toHaveCSS("font-size", "12px");
+    await expect(message).toHaveCSS("line-height", "16px");
+    const icon = notice.locator(".sync-notice-icon");
+    await expect(icon).toHaveCSS("width", "16px");
+    await expect(icon).toHaveCSS("height", "16px");
     const bounds = await page.evaluate(() => {
       const notice = document.querySelector(".sync-notice");
       const copy = document.querySelector(".sync-notice-copy");

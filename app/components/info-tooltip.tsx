@@ -28,6 +28,7 @@ export function InfoTooltip(props: InfoTooltipProps) {
   const tooltipRef = useRef<HTMLDivElement>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const touchActivation = useRef(false);
   const [open, setOpen] = useState(false);
   const { present, dismissImmediately } = usePopoverPresence(open, setOpen, tooltipRef);
   const position = useAnchoredPopover(open, dismissImmediately, triggerRef, tooltipRef, trigger === "action" ? "end" : "start");
@@ -85,7 +86,15 @@ export function InfoTooltip(props: InfoTooltipProps) {
     {trigger === "text"
       ? <span {...anchor} className="text-tooltip-trigger" aria-description={children}
           onPointerEnter={scheduleHoverOpen}
-          onPointerLeave={scheduleClose}>{props.label}</span>
+          onPointerLeave={(event) => { if (event.pointerType !== "touch") scheduleClose(); }}
+          onPointerDown={(event) => { touchActivation.current = event.pointerType === "touch"; }}
+          onPointerCancel={() => { touchActivation.current = false; }}
+          onClick={() => {
+            if (!touchActivation.current) return;
+            touchActivation.current = false;
+            if (open) close();
+            else show();
+          }}>{props.label}</span>
       : trigger === "action"
         ? <button {...anchor} type="button" className={props.className}
             aria-label={props.label} aria-disabled={props.disabled} aria-busy={props.busy}
