@@ -105,7 +105,7 @@ input:focus-visible,
 .type-title { font-size: var(--type-title); line-height: var(--leading-title); }
 .type-metric { font-size: var(--type-metric); line-height: var(--leading-metric); }
 .page-width { max-width: var(--page-max-width); padding-inline: var(--space-5); }
-.dashboard-content { padding-block: var(--space-2) var(--space-5); }
+.dashboard-content { padding-block: var(--space-1) 0; }
 
 .button {
   display: inline-flex;
@@ -395,7 +395,6 @@ details[open] > .popover-motion { opacity: 1; pointer-events: auto; }
 @media (min-width: 64rem) {
   /* Reserve the table's minimum width and its card borders before widening the gutters. */
   .page-width { padding-inline: clamp(2.5rem, calc((100% - var(--product-table-min-width)) / 2 - 1px), 10rem); }
-  .dashboard-content { padding-block-end: var(--space-6); }
   .product-table { --platform-column: max(13.75rem, 21%); --product-column: minmax(0, 1fr); }
 }
 .product-table thead { color: var(--text-secondary); text-transform: uppercase; letter-spacing: .07em; }

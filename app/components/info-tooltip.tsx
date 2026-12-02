@@ -69,7 +69,7 @@ export function InfoTooltip(props: InfoTooltipProps) {
     closeTimer.current = setTimeout(() => {
       closeTimer.current = null;
       if (trigger === "text" || document.activeElement !== triggerRef.current) setOpen(false);
-    }, 150);
+    }, trigger === "text" ? 40 : 150);
   }
 
   useEffect(() => () => {
