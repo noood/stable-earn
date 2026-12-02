@@ -96,6 +96,7 @@ test("navigation shares the canvas and sits four pixels inside the dashboard car
   await expect(nav).toHaveCSS("border-bottom-width", "0px");
   const brandLabel = nav.getByText("Stable Earn", { exact: true });
   await expect(brandLabel).toHaveCSS("font-size", "18px");
+  const content = page.locator(".dashboard-content");
   const active = nav.getByRole("button", { name: "USDT", exact: true });
   for (const [width, gutter] of [
     [375, 20], [502, 20], [639, 20], [640, 20], [1024, 40],
@@ -110,7 +111,9 @@ test("navigation shares the canvas and sits four pixels inside the dashboard car
     await expect(active).toHaveCSS("border-radius", "10px", { pseudo: "before" });
     const navBox = await nav.boundingBox();
     const notice = await page.locator(".sync-notice").boundingBox();
-    expect(notice.y - navBox.y - navBox.height).toBeCloseTo(8, 0);
+    expect(notice.y - navBox.y - navBox.height).toBeCloseTo(4, 0);
+    await expect(content).toHaveCSS("padding-block", "4px 0px");
+    await expect(page.locator(".site-footer")).toHaveCSS("padding-bottom", "24px");
     const tab = await active.boundingBox();
     if (singleRow) {
       expect(tab.y - navBox.y).toBeCloseTo((navBox.height - tab.height) / 2, 0);
@@ -219,11 +222,11 @@ test("history, dashed explanations and manual refresh share a 200ms hover delay"
   await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000));
 
   const tooltip = page.getByRole("tooltip");
-  for (const [trigger, bubble] of [
-    [page.getByText("组合有效 APR", { exact: true }), tooltip],
-    [page.getByRole("heading", { name: "USDT 持仓" }).locator(".text-tooltip-trigger"), tooltip],
-    [refresh, tooltip],
-    [page.getByRole("button", { name: "查看变更记录", exact: true }).first(), page.getByRole("dialog", { name: "产品变更记录" })],
+  for (const [trigger, bubble, closeDelay] of [
+    [page.getByText("组合有效 APR", { exact: true }), tooltip, 40],
+    [page.getByRole("heading", { name: "USDT 持仓" }).locator(".text-tooltip-trigger"), tooltip, 40],
+    [refresh, tooltip, 150],
+    [page.getByRole("button", { name: "查看变更记录", exact: true }).first(), page.getByRole("dialog", { name: "产品变更记录" }), 180],
   ]) {
     await trigger.hover();
     await page.clock.runFor(199);
@@ -239,7 +242,9 @@ test("history, dashed explanations and manual refresh share a 200ms hover delay"
     await expect(bubble).toBeVisible();
     await expect(bubble).toHaveCSS("transition-duration", "0.12s");
     await page.mouse.move(4, 4);
-    await page.clock.runFor(200);
+    await page.clock.runFor(closeDelay - 1);
+    await expect(bubble).toBeVisible();
+    await page.clock.runFor(1);
     await expect(bubble).toHaveCount(0);
   }
 
@@ -2088,7 +2093,7 @@ for (const viewport of [
     await expect(notice.locator("p")).toHaveText(publicNoticeText);
     await expect(notice.locator('[data-icon="bell"]')).toBeVisible();
     await expect(notice).toHaveCSS("padding", "8px 4px");
-    await expect(page.locator(".dashboard-content")).toHaveCSS("padding-top", "8px");
+    await expect(page.locator(".dashboard-content")).toHaveCSS("padding-block", "4px 0px");
     await waitForVisualAssets(page);
     await expect(page).toHaveScreenshot(`public-settled-${viewport.name}.png`, {
       fullPage: true,
