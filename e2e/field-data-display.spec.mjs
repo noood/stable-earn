@@ -41,7 +41,7 @@ for (const width of [1280, 375]) {
     await expect(row.locator(".product-rate-headline")).toContainText("APR 未获取");
     await expect(row.locator(".product-rate-headline .status-chip")).toHaveClass(/status-chip-muted/);
     await expect(row).not.toContainText("额度未获取");
-    await expect(row.locator(".holding-summary")).toContainText("还可申购 200.00 USDT");
+    await expect(row.locator(".holding-summary-note")).toHaveText("还可申购 200.00");
     await expect(row.locator("td").nth(3)).toHaveText("—");
     await page.getByRole("button", { name: "编辑持仓" }).click();
     await expect(row.locator(".product-rate-headline")).toContainText("申购额度 0.00–200.00");

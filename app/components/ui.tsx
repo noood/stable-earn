@@ -2,8 +2,10 @@
 
 import { useEffect, useRef, type ButtonHTMLAttributes, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import type { Account } from "@/lib/domain";
+import { rateAprTone } from "@/lib/product-rate-presentation";
 import { InfoTooltip } from "./info-tooltip";
 import { useTransitionPresence } from "./use-transition-presence";
+import { useMetricMotion, type MetricMotion } from "./value-motion";
 
 type ActionButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: "primary" | "secondary" | "danger" | "text" | "text-inline";
@@ -19,10 +21,26 @@ export function CheckIcon({ className }: { className?: string }) {
   return <svg className={className} viewBox="0 0 14 14" aria-hidden="true" focusable="false"><path d="m2.5 7.25 2.8 2.8 6.2-6.1" /></svg>;
 }
 
+export function Checkbox({ children, ...props }: Omit<ComponentPropsWithoutRef<"input">, "children" | "type"> & { children: ReactNode }) {
+  return <label className="checkbox">
+    <span className="checkbox-control">
+      <input {...props} type="checkbox" />
+      <CheckIcon />
+    </span>
+    {children}
+  </label>;
+}
+
 export function AccountBadge({ account }: { account: Account }) {
   // Small local brand assets need no image optimizer; the adjacent text names the account.
   // eslint-disable-next-line @next/next/no-img-element
   return <img className="account-badge" src={account.logo} alt="" aria-hidden="true" title={account.name} width={40} height={40} decoding="async" />;
+}
+
+export function ProductAprChip({ value, valuePrefix, apr }: { value: string; valuePrefix?: string; apr?: number }) {
+  const tone = rateAprTone(apr);
+  const toneClass = tone === "missing" ? "status-chip-muted" : tone === "base" ? "status-chip-highlight" : `status-chip-apr-${tone}`;
+  return <span className={`status-chip ${toneClass}`}>{valuePrefix && <span className="font-normal">{valuePrefix} </span>}{value}</span>;
 }
 
 export function MetricsPanel(props: Pick<ComponentPropsWithoutRef<"section">, "children" | "aria-busy" | "aria-label">) {
@@ -33,10 +51,22 @@ function MetricLabel({ label, description }: { label: string; description?: stri
   return <p className="text-muted type-caption">{description ? <InfoTooltip trigger="text" label={label}>{description}</InfoTooltip> : label}</p>;
 }
 
-export function Metric({ label, description, value, highlight = false, valueTone = "default" }: { label: string; description?: string; value: string; highlight?: boolean; valueTone?: "default" | "danger" }) {
-  return <div className={`metric-item ${highlight ? "metric-item-highlight" : ""}`}>
+export function Metric({ label, description, value, highlight = false, valueTone = "default", motion }: {
+  label: string;
+  description?: string;
+  value: string;
+  highlight?: boolean;
+  valueTone?: "default" | "danger";
+  motion?: MetricMotion;
+}) {
+  const metricRef = useRef<HTMLDivElement>(null);
+  const valueRef = useRef<HTMLSpanElement>(null);
+  useMetricMotion(metricRef, valueRef, value, motion);
+  return <div ref={metricRef} className={`metric-item ${highlight ? "metric-item-highlight" : ""}`}>
     <MetricLabel label={label} description={description} />
-    <p className={`metric-value type-metric ${valueTone === "danger" ? "text-danger" : ""}`}>{value}</p>
+    <p className={`metric-value type-metric ${valueTone === "danger" ? "text-danger" : ""}`}>{motion
+      ? <output aria-live="off" aria-label={value}><span ref={valueRef} aria-hidden="true">{value}</span></output>
+      : value}</p>
   </div>;
 }
 
@@ -70,8 +100,12 @@ export function HoldingSummary({ label, value, note, cacheNote, progress, progre
   );
 }
 
-export function SectionIntro({ title, description }: { title: string; description?: string }) {
-  return <div className="mb-3"><h3 className="type-label font-semibold">{title}</h3>{description && <p className="text-muted type-caption mt-1">{description}</p>}</div>;
+export function SectionIntro({ title, description, titleId, actions }: { title: ReactNode; description?: string; titleId?: string; actions?: ReactNode }) {
+  const heading = <h3 id={titleId} className="type-label font-semibold">{title}</h3>;
+  return <div className="mb-3">
+    {actions ? <div className="section-intro-actions">{heading}{actions}</div> : heading}
+    {description && <p className="text-muted type-caption mt-1">{description}</p>}
+  </div>;
 }
 
 export function FeedbackPanel({ children, tone = "neutral", role = tone === "danger" ? "alert" : "status", className = "" }: {

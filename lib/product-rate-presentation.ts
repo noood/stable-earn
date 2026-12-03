@@ -1,4 +1,4 @@
-import { formatAmount, type Product } from "./domain";
+import { effectiveApr, formatAmount, type Product } from "./domain";
 import { productTypeIsResolved } from "./product-overrides";
 import { minimumOpportunityApr } from "./opportunity-policy";
 
@@ -20,25 +20,34 @@ export function productTierLabel(tier: Product["tiers"][number]) {
     : "上限未获取";
 }
 
-export function rateHeadlineFor(product: Product, apiManaged = product.productDataMode === "api") {
+export function firstTierCapacityText(product: Product, apiManaged = product.productDataMode === "api") {
   const firstTier = product.tiers[0];
-  const capacityName = productTypeIsResolved(product) && product.productType === "fixed" ? "申购额度" : "首档";
   const hasCapacity = firstTier && Number.isFinite(firstTier.min)
     && !(product.productDataMode === "manual" && product.rateCoverage === "base_only")
     && (firstTier.max !== null
       ? Number.isFinite(firstTier.max) && firstTier.max >= firstTier.min
       : firstTier.maxStatus === "unlimited" && product.tierStructureStatus !== "incomplete"
         && (apiManaged || product.source.kind === "demo" || product.capacityStatus === "available"));
-  const capacityLabel = hasCapacity
-    ? `${capacityName} ${product.tiers.length === 1 && firstTier.min === 0 && firstTier.max === null ? "不限额" : productTierLabel(firstTier)}`
-    : apiManaged ? `${capacityName} 上限未获取` : `${capacityName}额度待填写`;
+  return hasCapacity
+    ? product.tiers.length === 1 && firstTier.min === 0 && firstTier.max === null ? "不限额" : productTierLabel(firstTier)
+    : null;
+}
 
+export function rateHeadlineFor(product: Product, apiManaged = product.productDataMode === "api") {
+  const capacityName = productTypeIsResolved(product) && product.productType === "fixed" ? "申购额度" : "首档";
+  const capacity = firstTierCapacityText(product, apiManaged);
+  const capacityLabel = capacity !== null ? `${capacityName} ${capacity}`
+    : apiManaged ? `${capacityName} 上限未获取` : `${capacityName}额度待填写`;
   const maximumOnly = product.rateCoverage === "max_only";
   const label = maximumOnly ? "官网最高" : capacityLabel;
-  const apr = firstTier?.apr;
+  const apr = product.tiers[0]?.apr;
   if (product.rateCoverage === "unavailable" || product.aprStatus === "unavailable" || !Number.isFinite(apr)) {
     return { label, value: apiManaged ? "APR 未获取" : "APR 待填写" };
   }
   const value = `${apr.toFixed(2)}%`;
   return maximumOnly ? { label, apr, value, valuePrefix: "最高" } : { label, apr, value };
+}
+
+export function effectiveAprText(product: Product, holding: number, canCalculate: boolean) {
+  return canCalculate && holding > 0 ? `${effectiveApr(product, holding).toFixed(2)}%` : null;
 }

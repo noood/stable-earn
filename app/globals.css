@@ -19,6 +19,8 @@
   --status-success: #16834a;
   --danger-surface: #fbeeee;
   --danger-text: #934040;
+  --yield-remainder-surface: #fffaed;
+  --yield-remainder-text: #6b4b00;
   --overlay: rgb(0 0 0 / 44%);
   --focus: rgb(82 125 95 / 36%);
   --badge-border: rgb(0 0 0 / 8%);
@@ -28,8 +30,11 @@
   --motion-panel: 160ms;
   --motion-menu-distance: 2px;
   --motion-form-expand: 200ms;
+  --motion-value-roll: 400ms;
+  --motion-value-highlight: 1200ms;
   --hairline: .5px;
   --focus-ring-width: 3px;
+  --radius-xs: .25rem;
   --radius-sm: .5rem;
   --radius-control: .625rem;
   --radius-md: .75rem;
@@ -53,6 +58,7 @@
   --button-small-height: 2rem;
   --button-small-padding-x: var(--space-3);
   --button-small-padding-y: .375rem;
+  --checkbox-size: .875rem;
   --table-row-min-height: 8rem;
   --product-table-min-width: 62.5rem;
   --table-cell-x: var(--space-8);
@@ -104,6 +110,37 @@ input:focus-visible,
 .type-label { font-size: var(--type-label); line-height: var(--leading-label); }
 .type-title { font-size: var(--type-title); line-height: var(--leading-title); }
 .type-metric { font-size: var(--type-metric); line-height: var(--leading-metric); }
+.checkbox { display: inline-flex; align-items: center; gap: var(--space-2); cursor: pointer; }
+.checkbox-control { display: inline-grid; flex: none; width: var(--checkbox-size); height: var(--checkbox-size); }
+.checkbox-control > * { grid-area: 1 / 1; }
+.checkbox-control input {
+  appearance: none;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--text-secondary);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  cursor: inherit;
+}
+.checkbox-control input:checked { background: var(--brand); border-color: var(--brand); }
+.checkbox-control svg {
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  visibility: hidden;
+  fill: none;
+  stroke: var(--surface);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.checkbox-control input:checked + svg { visibility: visible; }
+@media (forced-colors: active) {
+  .checkbox-control input { forced-color-adjust: none; border-color: ButtonText; background: ButtonFace; outline-color: Highlight; }
+  .checkbox-control input:checked { border-color: Highlight; background: Highlight; }
+  .checkbox-control svg { forced-color-adjust: none; stroke: HighlightText; }
+}
 .page-width { max-width: var(--page-max-width); padding-inline: var(--space-5); }
 .dashboard-content { padding-block: var(--space-1) 0; }
 
@@ -173,6 +210,7 @@ input:focus-visible,
 .nav-icon-button:is(:disabled, [aria-disabled="true"]) { cursor: not-allowed; color: var(--text-subtle); }
 .nav-icon-button > svg { width: 1.25rem; height: 1.25rem; }
 .nav-refresh-icon,
+.nav-calculator-icon,
 .sync-notice-icon,
 .svg-spinner { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .api-row-menu-trigger:hover { background: var(--surface-subtle); color: var(--text-primary); }
@@ -359,24 +397,34 @@ details[open] > .popover-motion { opacity: 1; pointer-events: auto; }
 .product-history-popover { border-color: var(--border); }
 .progress-track { height: var(--progress-height); overflow: hidden; border-radius: var(--radius-pill); background: var(--surface-muted); }
 .progress-fill { height: 100%; border-radius: inherit; background: var(--brand-muted); }
-.asset-switch { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; touch-action: pan-x; overscroll-behavior-x: contain; }
+.asset-switch { position: relative; isolation: isolate; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; touch-action: pan-x; overscroll-behavior-x: contain; }
 .asset-switch::-webkit-scrollbar { display: none; }
-.asset-tab { position: relative; isolation: isolate; padding-inline: var(--nav-item-inset); color: var(--text-secondary); }
+.asset-switch-slider,
 .asset-tab::before {
   position: absolute;
-  z-index: -1;
   inset: 0;
   height: var(--control-height);
   margin-block: auto;
   border-radius: var(--radius-control);
+}
+.asset-switch-slider {
+  right: auto;
+  background: var(--surface-muted);
+  pointer-events: none;
+  visibility: hidden;
+}
+.asset-switch[data-slider-ready] .asset-switch-slider { visibility: visible; }
+@media (prefers-reduced-motion: no-preference) {
+  .asset-switch-slider[data-animate="true"] { transition: transform var(--motion-panel) ease-out, width var(--motion-panel) ease-out; }
+}
+.asset-tab { position: relative; isolation: isolate; z-index: 1; padding-inline: var(--nav-item-inset); color: var(--text-secondary); }
+.asset-tab::before {
+  z-index: -1;
   content: "";
 }
 .asset-tab[aria-current="page"] { color: var(--brand); }
-.asset-tab[aria-current="page"]::before { background: var(--surface-muted); }
-@media (hover: hover) {
-  .asset-tab:where(:enabled:hover) { color: var(--text-primary); }
-  .asset-tab:enabled:hover::before { background: var(--surface-muted); }
-}
+/* Paint the selected tab while the server-rendered navigation has no slider coordinates. */
+.asset-switch:not([data-slider-ready]) .asset-tab[aria-current="page"]::before { background: var(--surface-muted); }
 .asset-tab:focus-visible { outline-offset: calc(-1 * var(--focus-ring-width)); border-radius: var(--radius-control); }
 
 .product-table-scroll { container-type: inline-size; overflow-x: auto; }
@@ -509,6 +557,7 @@ details[open] > .popover-motion { opacity: 1; pointer-events: auto; }
   line-height: var(--leading-caption);
 }
 .manual-field-control { position: relative; justify-content: flex-end; gap: var(--space-1); color: var(--text-secondary); }
+.manual-field-control:has(> .inline-select-trigger-icon) { gap: var(--space-2); }
 .manual-field-control-disabled,
 .manual-date-trigger:disabled {
   cursor: not-allowed;
@@ -753,7 +802,6 @@ details[open] > .popover-motion { opacity: 1; pointer-events: auto; }
   .nav-icon-button,
   .api-row-menu-trigger,
   .asset-tab,
-  .asset-tab::before,
   .product-history-trigger {
     transition-property: background-color, border-color, color, opacity;
     transition-duration: var(--motion-short);
@@ -826,6 +874,7 @@ details[open] > .popover-motion { opacity: 1; pointer-events: auto; }
 }
 .holding-editor-disabled input { cursor: not-allowed; color: var(--text-secondary); }
 .holding-editor-readonly { justify-content: space-between; margin-bottom: var(--space-3); background: var(--surface-muted); }
+html:has(.modal-backdrop) { overflow: hidden; scrollbar-gutter: stable; }
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -876,6 +925,92 @@ details[open] > .popover-motion { opacity: 1; pointer-events: auto; }
 .modal-close:disabled { cursor: not-allowed; opacity: .5; }
 .modal-close svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-linecap: round; stroke-width: 1.7; }
 .modal-body { max-height: calc(90vh - 5rem); overflow-y: auto; overscroll-behavior: contain; padding: var(--space-5); }
+.yield-calculator {
+  display: grid;
+  align-content: start;
+  height: min(36rem, calc(90dvh - 5rem));
+  max-height: none;
+  gap: var(--space-8);
+}
+.yield-input .holding-editor { width: 100%; gap: var(--space-3); margin-bottom: 0; padding-block: var(--space-1); }
+.yield-asset-select { flex: 0 0 auto; align-self: stretch; min-height: var(--button-small-height); border-inline-end: var(--hairline) solid var(--border-strong); border-radius: 0; padding-inline-end: var(--space-2); }
+.yield-input .yield-asset-select:focus-visible { box-shadow: none; text-decoration: underline; }
+.yield-available { display: flex; align-items: baseline; gap: var(--space-1); max-inline-size: 55%; text-align: end; overflow-wrap: anywhere; }
+.yield-overflow { margin-block-start: var(--space-2); min-block-size: var(--leading-caption); }
+.section-intro-actions,
+.yield-options { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.section-intro-actions { justify-content: space-between; }
+.yield-options { margin-inline-start: auto; }
+.yield-options > .checkbox { gap: var(--space-1); }
+.yield-results { --table-cell-x: var(--space-5); }
+.yield-result-summary {
+  border-inline: var(--hairline) solid transparent;
+  border-radius: var(--radius-control);
+  padding-inline: var(--table-cell-x);
+  background: var(--yield-remainder-surface);
+  color: var(--yield-remainder-text);
+  overflow-wrap: anywhere;
+}
+.yield-table-frame {
+  border: var(--hairline) solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  overflow: clip;
+}
+.yield-allocation-table {
+  --table-cell-y: var(--space-5);
+  --yield-platform-logo-size: 2rem;
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  text-align: start;
+}
+.yield-allocation-table :is(thead tr, tbody tr:not(:last-child)) > :is(th, td) { position: relative; }
+.yield-allocation-table :is(thead tr, tbody tr:not(:last-child)) > :is(th, td)::after {
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: var(--hairline) solid var(--border);
+  pointer-events: none;
+  content: "";
+}
+.yield-allocation-table :is(thead tr, tbody tr:not(:last-child)) > :first-child::after { inset-inline-start: var(--table-cell-x); }
+.yield-allocation-table :is(thead tr, tbody tr:not(:last-child)) > :last-child::after { inset-inline-end: var(--table-cell-x); }
+.yield-allocation-table :is(th, td) { padding-inline: var(--table-cell-x); text-align: start; overflow-wrap: anywhere; }
+.yield-allocation-table :is(th, td):last-child:not([colspan]) { text-align: end; }
+.yield-allocation-table th { padding-block: var(--space-3); color: var(--text-secondary); font-size: var(--type-caption); font-weight: 400; }
+.yield-allocation-table th:first-child { width: 28%; }
+.yield-allocation-table th:nth-child(2) { width: 46%; }
+.yield-allocation-table td { padding-block: var(--table-cell-y); }
+.yield-allocation-table .yield-table-empty {
+  height: var(--table-row-min-height);
+  padding-block: var(--space-8);
+  text-align: center;
+  vertical-align: middle;
+}
+.yield-allocation-table .product-rate-headline .status-chip { flex-shrink: 0; white-space: nowrap; }
+.yield-product { display: flex; align-items: center; gap: var(--space-3); }
+.yield-product .account-badge {
+  flex: none;
+  width: var(--yield-platform-logo-size);
+  height: var(--yield-platform-logo-size);
+  border-radius: var(--radius-sm);
+}
+@media (width < 640px) {
+  .yield-results { --table-cell-x: var(--space-3); }
+  .yield-allocation-table {
+    --table-cell-y: var(--space-4);
+    --yield-platform-logo-size: var(--space-6);
+  }
+  .yield-allocation-table th:first-child { width: 32%; }
+  .yield-allocation-table th:nth-child(2) { width: 40%; }
+  .yield-allocation-table :is(th, td):first-child:not([colspan]) { padding-inline-end: var(--space-2); }
+  .yield-allocation-table :is(th, td):last-child:not([colspan]) { padding-inline-start: var(--space-2); }
+  .yield-allocation-table :is(.product-rate-headline, .product-fact) { min-width: 0; gap: var(--space-1); }
+  .yield-allocation-table .product-rate-headline { flex-wrap: wrap; }
+  .yield-daily-income span { display: block; }
+  .yield-product { gap: var(--space-2); }
+}
 .modal-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-block-start: var(--space-5); }
 .api-settings-body {
   --settings-action-width: calc(2 * var(--type-body) + 2 * var(--button-default-padding-x) + 2px);

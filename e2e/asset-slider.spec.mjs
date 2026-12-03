@@ -1,0 +1,84 @@
+import { expect, test } from "@playwright/test";
+
+async function recordSliderTransitions(page) {
+  await page.addInitScript(() => {
+    window.sliderTransitions = [];
+    document.addEventListener("transitionrun", (event) => {
+      if (!event.target.matches(".asset-switch-slider")) return;
+      const transition = event.target.getAnimations().find((animation) => animation.transitionProperty === event.propertyName);
+      window.sliderTransitions.push({
+        property: event.propertyName,
+        duration: transition?.effect.getTiming().duration,
+        easing: getComputedStyle(event.target).transitionTimingFunction,
+      });
+    });
+  });
+  return () => page.evaluate(() => window.sliderTransitions);
+}
+
+async function sliderAlignment(slider) {
+  return slider.evaluate((element) => {
+    const current = element.parentElement.querySelector('[aria-current="page"]').getBoundingClientRect();
+    const bounds = element.getBoundingClientRect();
+    return Math.max(
+      Math.abs(bounds.left - current.left),
+      Math.abs(bounds.width - current.width),
+      Math.abs(bounds.top + bounds.height / 2 - (current.top + current.height / 2)),
+    );
+  });
+}
+
+test("currency selection slides and resizes the shared background", async ({ page }) => {
+  const transitions = await recordSliderTransitions(page);
+  await page.goto("/private?asset=BTC");
+  const strip = page.locator(".asset-switch");
+  const slider = strip.locator(".asset-switch-slider");
+  const usdt = strip.getByRole("button", { name: "USDT", exact: true });
+  await expect(usdt).toBeEnabled();
+  await page.evaluate(() => document.fonts.ready);
+  await expect(slider).toBeVisible();
+  await expect.poll(() => sliderAlignment(slider)).toBeLessThan(0.5);
+  expect(await transitions()).toEqual([]);
+
+  await usdt.hover();
+  await expect(usdt).toHaveCSS("background-color", "rgba(0, 0, 0, 0)", { pseudo: "before" });
+  await expect(usdt).toHaveCSS("color", "rgb(101, 112, 106)");
+  await usdt.press("Enter");
+  await expect(usdt).toHaveAttribute("aria-current", "page");
+  await expect(usdt).toHaveCSS("outline-style", "solid");
+  await expect.poll(transitions).toEqual(expect.arrayContaining(["transform", "width"].map((property) => ({
+    property,
+    duration: 160,
+    easing: "ease-out, ease-out",
+  }))));
+  await expect.poll(() => sliderAlignment(slider)).toBeLessThan(0.5);
+});
+
+test("currency background stays in the scroll strip and snaps on resize or reduced motion", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 812 });
+  const transitions = await recordSliderTransitions(page);
+  await page.goto("/private?asset=BTC");
+  const strip = page.locator(".asset-switch");
+  const slider = strip.locator(".asset-switch-slider");
+  const btc = strip.getByRole("button", { name: "BTC", exact: true });
+  await expect(btc).toBeEnabled();
+  await expect.poll(() => strip.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  await expect.poll(() => sliderAlignment(slider)).toBeLessThan(0.5);
+
+  const beforeScroll = (await slider.boundingBox()).x;
+  await strip.evaluate((element) => { element.scrollLeft = 0; });
+  expect((await slider.boundingBox()).x).toBeGreaterThan(beforeScroll);
+  await expect.poll(() => sliderAlignment(slider)).toBeLessThan(0.5);
+
+  await page.setViewportSize({ width: 700, height: 812 });
+  await expect.poll(() => sliderAlignment(slider)).toBeLessThan(0.5);
+  expect(await transitions()).toEqual([]);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const usdt = strip.getByRole("button", { name: "USDT", exact: true });
+  await usdt.click();
+  await expect(usdt).toHaveAttribute("aria-current", "page");
+  await expect(slider).toHaveCSS("transition-duration", "0s");
+  await expect.poll(() => sliderAlignment(slider)).toBeLessThan(0.5);
+  expect(await transitions()).toEqual([]);
+});

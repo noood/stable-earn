@@ -9,14 +9,14 @@ import { useAnchoredPopover } from "@/app/components/use-anchored-popover";
 import { usePopoverPresence } from "@/app/components/use-transition-presence";
 import type { Asset } from "@/lib/domain";
 
-export function InlineSelect({ ariaLabel, value, options, disabled, className = "", emptyValueLabel, iconOnly = false, onChange }: { ariaLabel: string; value: string; options: Array<{ value: string; label: string }>; disabled: boolean; className?: string; emptyValueLabel?: string; iconOnly?: boolean; onChange: (value: string) => void }) {
+export function InlineSelect({ ariaLabel, value, options, disabled, className = "", emptyValueLabel, iconOnly = false, anchorToParent = false, onChange }: { ariaLabel: string; value: string; options: Array<{ value: string; label: string }>; disabled: boolean; className?: string; emptyValueLabel?: string; iconOnly?: boolean; anchorToParent?: boolean; onChange: (value: string) => void }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const { present, dismissImmediately } = usePopoverPresence(open, setOpen, menuRef);
-  const position = useAnchoredPopover(open, dismissImmediately, buttonRef, menuRef, iconOnly ? "end" : "start");
+  const position = useAnchoredPopover(open, dismissImmediately, buttonRef, menuRef, iconOnly ? "end" : "start", anchorToParent);
   const selectedIndex = options.findIndex((option) => option.value === value);
   const selectedLabel = options[selectedIndex]?.label ?? (value === "" ? emptyValueLabel ?? "" : value);
   const activeOption = options[activeIndex];
@@ -132,11 +132,11 @@ export function InlineSelect({ ariaLabel, value, options, disabled, className = 
 
 const limitModeOptions = [{ value: "limited", label: "限额" }, { value: "unlimited", label: "不限额" }];
 
-export function ManualLimitInput({ value, unlimited, placeholder, asset, disabled, onChange }: { value: number | null; unlimited: boolean; placeholder?: number; asset: Asset; disabled: boolean; onChange: (value: number | null, unlimited: boolean) => void }) {
+export function ManualLimitInput({ value, unlimited, placeholder, disabled, onChange }: { value: number | null; unlimited: boolean; placeholder?: number; disabled: boolean; onChange: (value: number | null, unlimited: boolean) => void }) {
   const modeControl = <InlineSelect ariaLabel="首档额度类型" value={unlimited ? "unlimited" : "limited"} options={limitModeOptions} iconOnly disabled={disabled} onChange={(mode) => {
     if ((mode === "unlimited") !== unlimited) onChange(null, mode === "unlimited");
   }} />;
-  return <ManualNumberInput label="首档额度" value={value} readOnlyValue={unlimited ? "不限额" : undefined} placeholder={placeholder} suffix={unlimited ? "" : asset} trailingControl={modeControl} disabled={disabled} maxDecimals={8} onChange={(nextValue) => onChange(nextValue !== null && nextValue > 0 ? nextValue : null, false)} />;
+  return <ManualNumberInput label="首档额度" value={value} readOnlyValue={unlimited ? "不限额" : undefined} placeholder={placeholder} trailingControl={modeControl} disabled={disabled} maxDecimals={8} onChange={(nextValue) => onChange(nextValue !== null && nextValue > 0 ? nextValue : null, false)} />;
 }
 
 export function ManualAprInput({ value, placeholder, note, explanation, disabled, onChange }: { value: number | null; placeholder?: number; note?: string; explanation?: ReactNode; disabled: boolean; onChange: (value: number | null) => void }) {
@@ -147,7 +147,7 @@ export function ManualTermInput({ label = "期限", value, disabled, onChange }:
   return <ManualNumberInput label={label} value={value} placeholder="填写" suffix="天" disabled={disabled} maxDecimals={2} onChange={(termDays) => onChange(termDays !== null && termDays > 0 ? termDays : null)} />;
 }
 
-function ManualNumberInput({ label, value, readOnlyValue, placeholder, suffix, note, explanation, trailingControl, disabled, maxDecimals, onChange }: { label: string; value: number | null; readOnlyValue?: string; placeholder?: number | string; suffix: string; note?: string; explanation?: ReactNode; trailingControl?: ReactNode; disabled: boolean; maxDecimals: number; onChange: (value: number | null) => void }) {
+function ManualNumberInput({ label, value, readOnlyValue, placeholder, suffix, note, explanation, trailingControl, disabled, maxDecimals, onChange }: { label: string; value: number | null; readOnlyValue?: string; placeholder?: number | string; suffix?: string; note?: string; explanation?: ReactNode; trailingControl?: ReactNode; disabled: boolean; maxDecimals: number; onChange: (value: number | null) => void }) {
   const inputId = useId();
   const [displayValue, setDisplayValue] = useState(value === null ? "" : String(value));
   const [previousReadOnlyValue, setPreviousReadOnlyValue] = useState(readOnlyValue);
@@ -168,15 +168,29 @@ function ManualNumberInput({ label, value, readOnlyValue, placeholder, suffix, n
   return <div className="manual-field"><span className="manual-field-label"><label htmlFor={inputId}>{label}</label>{explanation && <InfoTooltip label={`${label}说明`}>{explanation}</InfoTooltip>}</span><span className={`manual-field-control ${disabled ? "manual-field-control-disabled" : ""}`}><input id={inputId} type="text" inputMode={readOnlyValue === undefined ? "decimal" : undefined} placeholder={placeholderText} value={readOnlyValue ?? displayValue} readOnly={readOnlyValue !== undefined} onFocus={(event) => event.currentTarget.select()} onChange={(event) => updateValue(event.target.value)} onBlur={() => setDisplayValue(value === null ? "" : String(value))} disabled={disabled} aria-label={label} />{suffix && <span>{suffix}</span>}{trailingControl}</span>{note && <span className="manual-field-note manual-field-note-control">{note}</span>}</div>;
 }
 
-export function HoldingInput({ value, asset, disabled, onChange }: { value: number; asset: Asset; disabled: boolean; onChange: (value: number) => void }) {
+export function HoldingInput({ value, asset, disabled, onChange, maxDecimals = 8, leadingControl, trailingContent, id, ariaLabel = `${asset} 产品持仓`, describedBy, valueLabel }: {
+  value: number; asset: Asset; disabled: boolean; onChange: (value: number) => void;
+  maxDecimals?: number; leadingControl?: ReactNode; trailingContent?: ReactNode; id?: string; ariaLabel?: string; describedBy?: string; valueLabel?: string;
+}) {
   const [displayValue, setDisplayValue] = useState(value > 0 ? String(value) : "");
+  const [previous, setPrevious] = useState({ value, asset });
+  if (previous.value !== value || previous.asset !== asset) {
+    setPrevious({ value, asset });
+    if (previous.asset !== asset || Number(displayValue) !== value) setDisplayValue(value > 0 ? String(value) : "");
+  }
 
   function updateValue(nextValue: string) {
     const normalized = nextValue.replace(",", ".");
-    if (!/^\d*(?:\.\d{0,8})?$/.test(normalized)) return;
+    const amount = Number(normalized) || 0;
+    if (!new RegExp(`^\\d*(?:\\.\\d{0,${maxDecimals}})?$`).test(normalized) || !Number.isFinite(amount)) return;
     setDisplayValue(normalized);
-    onChange(Math.max(0, Number(normalized) || 0));
+    onChange(amount);
   }
 
-  return <label className={`holding-editor holding-editor-editable ${disabled ? "holding-editor-disabled" : ""}`}><span className="text-muted type-micro pointer-events-none font-normal">{asset}</span><input type="text" inputMode="decimal" placeholder="0.00" value={displayValue} onFocus={(event) => event.currentTarget.select()} onChange={(event) => updateValue(event.target.value)} onBlur={() => setDisplayValue(value > 0 ? String(value) : "")} disabled={disabled} aria-label={`${asset} 产品持仓`} className="type-body min-w-0 flex-1 bg-transparent text-left font-semibold tabular-nums outline-none" /></label>;
+  const Wrapper = leadingControl ? "div" : "label";
+  return <Wrapper className={`holding-editor holding-editor-editable ${disabled ? "holding-editor-disabled" : ""}`}>
+    {leadingControl ?? <span aria-hidden="true" className="text-muted type-micro pointer-events-none font-normal">{asset}</span>}
+    <input id={id} type="text" inputMode="decimal" placeholder="0.00" value={valueLabel ?? displayValue} onFocus={(event) => event.currentTarget.select()} onChange={(event) => updateValue(event.target.value)} onBlur={() => setDisplayValue(value > 0 ? String(value) : "")} disabled={disabled} aria-label={ariaLabel} aria-describedby={describedBy} className="type-body min-w-0 flex-1 bg-transparent text-left font-semibold tabular-nums outline-none" />
+    {trailingContent}
+  </Wrapper>;
 }

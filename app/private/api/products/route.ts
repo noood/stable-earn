@@ -70,13 +70,15 @@ async function handleProductsRequest(request: Request, refreshAllowed: boolean, 
   const ownerId = identity.userId;
   const scheduledSyncEnabled = isScheduledSyncEnabled();
   if (isLocalPreviewRequest(request)) {
-    const scenario = new URL(request.url).searchParams.get("syncScenario");
+    const params = new URL(request.url).searchParams;
+    const scenario = params.get("syncScenario");
     if (scenario === "product-read-error" || scenario === "both-read-error") {
       if (scenario === "both-read-error") await delayLocalPreviewScenario(request, scenario);
       return NextResponse.json({ error: "本地模拟：交易所缓存读取失败" }, { status: 503, headers: privateResponseHeaders });
     }
     const previewNow = localPreviewTime(request.url);
-    const preview = localSyncScenarioPreview(scenario, previewNow) ?? localPrivateProductsPreview(previewNow, scenario === "api-dates", scenario === "cache-pair");
+    const preview = localSyncScenarioPreview(scenario, previewNow, Number(params.get("motionStep")))
+      ?? localPrivateProductsPreview(previewNow, scenario === "api-dates", scenario === "cache-pair");
     const responsePreview = !scheduledSyncEnabled && preview.cache
       ? { ...preview, cache: { ...preview.cache, scheduledAt: null, scheduledState: "disabled" as const } }
       : preview;

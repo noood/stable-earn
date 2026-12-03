@@ -5,6 +5,7 @@ import { buildManualProductIdentity } from "./product-identity";
 import { nextScheduledRefreshAt } from "./sync-cache";
 import { isLocalDevelopmentRequest } from "./request-security";
 import { bitgetWalletRate } from "./bitget-wallet-product";
+import { buildSyncChangeEvents } from "./product-change-events";
 
 const bgwPreviewId = "preview-bgw-morph-usdc";
 const localSyncStateScenarios = new Set(["empty", "partial", "error", "success", "syncing", "initial-syncing", "initial-error"]);
@@ -401,7 +402,8 @@ export function isLocalSyncStateScenario(scenario: string | null): scenario is s
   return scenario !== null && localSyncStateScenarios.has(scenario);
 }
 
-export function localSyncScenarioPreview(scenario: string | null, now = new Date()) {
+export function localSyncScenarioPreview(scenario: string | null, now = new Date(), motionStep = 0) {
+  if (scenario === "value-refresh") return localValueRefreshPreview(now, motionStep);
   if (scenario === "history-long") {
     const preview = localPrivateProductsPreview(now);
     const event: ProductChangeEvent = {
@@ -443,6 +445,70 @@ export function localSyncScenarioPreview(scenario: string | null, now = new Date
       expiresAt: null, cooldownUntil: null,
       scheduledAt: nextScheduledRefreshAt(now.getTime()),
       scheduledState: scenario.endsWith("syncing") ? "syncing" as const : "scheduled" as const,
+    },
+  };
+}
+
+function valueRefreshSample(changed: boolean, fetchedAt: string) {
+  const firstTierMax = changed ? 400 : 500;
+  const rates = [
+    previewRate("bn-bh-usdt", [[0, firstTierMax, changed ? 9.4 : 8.35], [firstTierMax, null, 2.5]], fetchedAt, "本地模拟 API"),
+    previewRate("bg-usdt-simple", [[0, 350, 7.1], [350, null, 1.3]], fetchedAt, "本地模拟 API"),
+    { ...previewRate("bn-g-usdt", [[0, 250, changed ? 5.95 : 5.4]], fetchedAt, "本地模拟 API"), aprSource: "cache" as const },
+  ];
+  return { rates, holdingUpdates: { "bn-bh-usdt": changed ? 620 : 180, "bg-usdt-simple": changed ? 150 : 145, "bn-g-usdt": 0 } };
+}
+
+function localValueRefreshPreview(now: Date, motionStep: number) {
+  const step = Number.isSafeInteger(motionStep) && motionStep > 0 ? motionStep : 0;
+  const fetchedAt = new Date(now.getTime() - 5 * 60_000 + Math.min(step, 5 * 60_000)).toISOString();
+  const cachedAt = new Date(now.getTime() - 12 * 60 * 60_000).toISOString();
+  const { rates, holdingUpdates } = valueRefreshSample(step % 2 === 1, fetchedAt);
+  const products = rates.map((rate) => previewProduct(rate.productId, rate, {
+    aprStatus: "available",
+    aprSource: rate.productId === "bn-g-usdt" ? "cache" : "live",
+    ...(rate.productId === "bn-g-usdt" ? { aprFetchedAt: cachedAt, availability: "unavailable" } : {}),
+    capacityStatus: "available",
+    capacitySource: "live",
+    tierStructureStatus: "complete",
+  }));
+  // Generate the refresh events through the same rules as a real sync.
+  // Stable IDs let each response include recent history without replaying old alerts.
+  const changeEvents: ProductChangeEvent[] = [{
+    id: "preview-motion-old-bitget-rate", productId: "bg-usdt-simple", type: "rate",
+    title: "首档 APR 上调", before: "5.90%", after: "7.10%",
+    observedAt: cachedAt, source: "定时刷新", attention: true,
+  }];
+  for (let offset = 0; offset < Math.min(step, 6); offset += 1) {
+    const eventStep = step - offset;
+    const observedAt = new Date(Date.parse(fetchedAt) - offset * 1000).toISOString();
+    const changed = eventStep % 2 === 1;
+    changeEvents.push(...buildSyncChangeEvents(valueRefreshSample(!changed, observedAt), valueRefreshSample(changed, observedAt), "定时刷新", observedAt)
+      .map((event, index) => ({ ...event, id: `preview-motion-${eventStep}-${index}` })));
+  }
+  const holdingSourceIds = Object.keys(holdingUpdates);
+  return {
+    products,
+    rates,
+    rateFallbacks: {},
+    holdingUpdates,
+    holdingSourceIds,
+    holdingFallbacks: {},
+    holdingSyncStates: Object.fromEntries(holdingSourceIds.map((id) => [id, "synced" as const])),
+    changeEvents,
+    fetchedAt,
+    partial: false,
+    note: "本地模拟数据",
+    failures: [],
+    cache: {
+      state: step === 0 ? "fresh" as const : "updated" as const,
+      updatedAt: fetchedAt,
+      lastAttemptAt: fetchedAt,
+      lastError: null,
+      expiresAt: null,
+      cooldownUntil: null,
+      scheduledAt: null,
+      scheduledState: "disabled" as const,
     },
   };
 }

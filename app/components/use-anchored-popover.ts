@@ -9,6 +9,7 @@ export function useAnchoredPopover<TTrigger extends HTMLElement, TPanel extends 
   triggerRef: RefObject<TTrigger | null>,
   panelRef: RefObject<TPanel | null>,
   align: "start" | "end" = "start",
+  anchorToParent = false,
 ) {
   const [position, setPosition] = useState({ top: 0, left: 0, side: "below" as "above" | "below" });
 
@@ -17,8 +18,9 @@ export function useAnchoredPopover<TTrigger extends HTMLElement, TPanel extends 
     const panel = panelRef.current;
     if (!open || !trigger || !panel) return;
 
+    const anchorElement = (anchorToParent && trigger.parentElement) || trigger;
     const updatePosition = () => {
-      const anchor = trigger.getBoundingClientRect();
+      const anchor = anchorElement.getBoundingClientRect();
       const bounds = panel.getBoundingClientRect();
       const rootStyle = getComputedStyle(document.documentElement);
       const gutter = spacingPixels(rootStyle, "--space-3");
@@ -37,6 +39,7 @@ export function useAnchoredPopover<TTrigger extends HTMLElement, TPanel extends 
     window.addEventListener("resize", updatePosition);
     const sizeObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(updatePosition);
     sizeObserver?.observe(panel);
+    if (anchorElement !== trigger) sizeObserver?.observe(anchorElement);
     const visibilityObserver = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(([entry]) => {
       if (entry && (!entry.isIntersecting || entry.intersectionRect.width <= 0 || entry.intersectionRect.height <= 0)) onAnchorHidden();
     });
@@ -48,7 +51,7 @@ export function useAnchoredPopover<TTrigger extends HTMLElement, TPanel extends 
       sizeObserver?.disconnect();
       visibilityObserver?.disconnect();
     };
-  }, [align, onAnchorHidden, open, panelRef, triggerRef]);
+  }, [align, anchorToParent, onAnchorHidden, open, panelRef, triggerRef]);
 
   return position;
 }
