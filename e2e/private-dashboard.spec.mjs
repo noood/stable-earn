@@ -94,6 +94,7 @@ test("navigation shares the canvas and sits four pixels inside the dashboard car
   await expect(page.locator("body")).toHaveCSS("background-color", canvas);
   await expect(nav).toHaveCSS("background-color", canvas);
   await expect(nav).toHaveCSS("border-bottom-width", "0px");
+  await expect(nav).toHaveCSS("padding-top", "4px");
   const brandLabel = nav.getByText("Stable Earn", { exact: true });
   await expect(brandLabel).toHaveCSS("font-size", "18px");
   const content = page.locator(".dashboard-content");
@@ -104,7 +105,7 @@ test("navigation shares the canvas and sits four pixels inside the dashboard car
   ]) {
     await page.setViewportSize({ width, height: 900 });
     const singleRow = width >= 640;
-    await expect(nav).toHaveCSS("height", singleRow ? "72px" : "108px");
+    await expect(nav).toHaveCSS("height", singleRow ? "76px" : "112px");
     await expect(active).toHaveCSS("height", singleRow ? "56px" : "44px");
     await expect(active).toHaveCSS("padding-inline", "12px");
     await expect(active).toHaveCSS("height", "40px", { pseudo: "before" });
@@ -115,15 +116,16 @@ test("navigation shares the canvas and sits four pixels inside the dashboard car
     await expect(content).toHaveCSS("padding-block", "4px 0px");
     await expect(page.locator(".site-footer")).toHaveCSS("padding-bottom", "24px");
     const tab = await active.boundingBox();
+    const brand = await brandLabel.boundingBox();
     if (singleRow) {
-      expect(tab.y - navBox.y).toBeCloseTo((navBox.height - tab.height) / 2, 0);
+      expect(tab.y - navBox.y).toBeCloseTo(4 + (navBox.height - 4 - tab.height) / 2, 0);
+      expect(tab.x - brand.x - brand.width).toBeCloseTo(32, 0);
     } else {
       expect(navBox.y + navBox.height - tab.y - tab.height).toBeCloseTo(8, 0);
     }
     const card = await page.locator(".metrics-panel").boundingBox();
     expect(width - card.x - card.width).toBeCloseTo(card.x, 0);
     expect(card.x, `${width}px viewport`).toBe(gutter);
-    const brand = await brandLabel.boundingBox();
     const more = await nav.locator(".action-menu-trigger").boundingBox();
     expect(brand.x - card.x).toBeCloseTo(4, 0);
     expect(card.x + card.width - more.x - more.width).toBeCloseTo(4, 0);
@@ -980,6 +982,7 @@ test("a sync failure offers an inline brand-colored manual refresh action", asyn
     const icon = notice.locator(".sync-notice-icon");
     await expect(icon).toHaveCSS("width", "16px");
     await expect(icon).toHaveCSS("height", "16px");
+    await expect.poll(() => notice.locator("..").evaluate((panel) => panel.getAnimations().length)).toBe(0);
     const bounds = await page.evaluate(() => {
       const notice = document.querySelector(".sync-notice");
       const copy = document.querySelector(".sync-notice-copy");
@@ -1103,6 +1106,54 @@ test("top notice keeps success, partial failure, total failure, read failure and
   await expect(notice.locator('[data-icon="loading"]')).toHaveCSS("animation-name", "loading-spin");
   await expect(notice).not.toContainText("当前数据截至");
   await expect(notice.getByRole("button", { name: "手动刷新" })).toHaveCount(0);
+});
+
+test("notice demo changes copy immediately and carries the dashboard through a height change", async ({ page }) => {
+  await page.setViewportSize({ width: 758, height: 843 });
+  await page.addInitScript(() => {
+    window.noticeAnimations = [];
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (keyframes, options) {
+      const animation = animate.call(this, keyframes, options);
+      if (this.matches(".sync-notice, .sync-notice-copy")) {
+        window.noticeAnimations.push(animation);
+        if (this.matches(".sync-notice")) animation.pause();
+      }
+      return animation;
+    };
+  });
+  await page.goto("/private?syncScenario=notice-motion");
+  await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");
+  const notice = page.locator(".sync-notice");
+  const topOfMetrics = () => page.locator(".metrics-panel").evaluate((panel) => panel.getBoundingClientRect().top);
+  const oneLineTop = await topOfMetrics();
+  const recordedDurations = () => page.evaluate(() => window.noticeAnimations.map((animation) => animation.effect.getTiming().duration));
+
+  await page.getByRole("button", { name: "单行长文案" }).click();
+  await expect(notice).toContainText("当前数据截至 10:30，产品和持仓已更新。");
+  expect(await recordedDurations()).toEqual([]);
+  expect(await topOfMetrics()).toBe(oneLineTop);
+
+  await page.getByRole("button", { name: "两行文案" }).click();
+  await expect.poll(recordedDurations).toEqual([160]);
+  await page.evaluate(() => { window.noticeAnimations.at(-1).currentTime = 80; });
+  expect(await topOfMetrics()).toBeGreaterThan(oneLineTop);
+  expect(await topOfMetrics()).toBeLessThan(oneLineTop + 16);
+  await page.evaluate(() => window.noticeAnimations.at(-1).finish());
+  await expect.poll(topOfMetrics).toBe(oneLineTop + 16);
+
+  await page.getByRole("button", { name: "单行短文案" }).click();
+  await expect.poll(recordedDurations).toEqual([160, 160]);
+  await page.evaluate(() => { window.noticeAnimations.at(-1).currentTime = 80; });
+  expect(await topOfMetrics()).toBeGreaterThan(oneLineTop);
+  expect(await topOfMetrics()).toBeLessThan(oneLineTop + 16);
+  await page.evaluate(() => window.noticeAnimations.at(-1).finish());
+  await expect.poll(topOfMetrics).toBe(oneLineTop);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.getByRole("button", { name: "两行文案" }).click();
+  await expect.poll(topOfMetrics).toBe(oneLineTop + 16);
+  expect(await recordedDurations()).toEqual([160, 160]);
 });
 
 test("API settings modal keeps its three sections, truthful account copy, and report feedback", async ({ page }) => {
@@ -1713,11 +1764,27 @@ test("editing guards asset switching with an accessible, keyboard-dismissible di
   await page.keyboard.up("Enter");
   await expect(saveButton).toBeFocused();
 
+  await page.evaluate(() => {
+    window.editDialogTransitions = [];
+    document.addEventListener("transitionrun", (event) => {
+      const target = event.target;
+      const backdrop = target.closest(".modal-backdrop-motion");
+      if (!backdrop?.querySelector(".modal-panel-compact")) return;
+      const property = event.propertyName;
+      if (!(target === backdrop && property === "background-color") && !(target.matches(".modal-panel") && property === "opacity")) return;
+      const transition = target.getAnimations().find((animation) => animation.transitionProperty === property);
+      window.editDialogTransitions.push({ property, duration: transition?.effect.getTiming().duration, inert: backdrop.inert });
+    });
+  });
+  const transitions = () => page.evaluate(() => window.editDialogTransitions);
+  const fades = (inert) => ["background-color", "opacity"].map((property) => ({ property, duration: 160, inert }));
   const assetButton = page.getByRole("button", { name: "USDC", exact: true });
   await assetButton.click();
 
   const dialog = page.getByRole("dialog", { name: "请先完成编辑" });
   await expect(dialog).toBeVisible();
+  await expect.poll(transitions).toEqual(expect.arrayContaining(fades(false)));
+  await expect(dialog).toHaveCSS("opacity", "1");
   const closeButton = dialog.getByRole("button", { name: "关闭" });
   await expect(closeButton).toBeFocused();
 
@@ -1729,25 +1796,95 @@ test("editing guards asset switching with an accessible, keyboard-dismissible di
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(assetButton).toBeFocused();
+  await expect.poll(transitions).toEqual(expect.arrayContaining(fades(true)));
+  await expect(page.locator(".modal-backdrop-motion")).toHaveCount(0);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await assetButton.click();
+  await expect(dialog).toHaveCSS("transition-duration", "0s");
+  await dialog.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(page.locator(".modal-backdrop-motion")).toHaveCount(0);
+  expect(await transitions()).toHaveLength(4);
 
   await page.getByRole("button", { name: "取消", exact: true }).click();
   await expect(page.getByRole("button", { name: "编辑持仓" })).toBeVisible();
 });
 
-test("manual refresh is paused until the holding draft is saved or canceled", async ({ page }) => {
+test("both manual refresh entries confirm editing and only refresh after a successful save", async ({ page }) => {
+  const requests = [];
+  let releaseSave;
+  const saveGate = new Promise((resolve) => { releaseSave = resolve; });
+  const savedPayloads = [];
+
+  await page.route("**/private/api/holdings**", async (route) => {
+    if (route.request().method() !== "PUT") return route.continue();
+    const preview = new URL(route.request().url()).searchParams.get("preview");
+    if (preview !== "1") return route.fulfill({ status: 403 });
+    savedPayloads.push(route.request().postDataJSON());
+    requests.push("save");
+    if (savedPayloads.length === 1) {
+      await saveGate;
+      return route.fulfill({ status: 503, json: { error: "模拟保存失败" } });
+    }
+    await route.fulfill({ json: { updatedAt: visualPreviewAt } });
+  });
+  await page.route("**/private/api/products**", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get("preview") !== "1" || params.get("refresh") !== "1") return route.fulfill({ status: 403 });
+    requests.push("refresh");
+    await route.continue();
+  });
+
   await page.goto("/private");
   const refresh = page.getByRole("navigation").getByRole("button", { name: "手动刷新", exact: true });
+  const inlineRefresh = page.locator(".sync-notice").getByRole("button", { name: "手动刷新", exact: true });
+  const dialog = page.getByRole("dialog", { name: "请先完成编辑" });
+  const confirm = dialog.getByRole("button", { name: "保存并刷新", exact: true });
+  const edit = page.getByRole("button", { name: "编辑持仓", exact: true });
+  const manualRows = page.locator("tr.product-row").filter({ hasText: "Binance Global" });
+  await edit.click();
+  await manualRows.filter({ hasText: "持仓 40.00" }).getByLabel("USDT 产品持仓").fill("41.25");
+
   await expect(refresh).toBeEnabled();
-  const savedRow = page.locator("tr.product-row").filter({ hasText: "Binance Global" }).filter({ hasText: "持仓 40.00" });
-  await page.getByRole("button", { name: "编辑持仓", exact: true }).click();
-  await savedRow.getByLabel("USDT 产品持仓").fill("41.25");
-  await expect(refresh).toBeDisabled();
-  await expect(page.locator(".sync-notice").getByRole("button", { name: "手动刷新", exact: true })).toBeDisabled();
-  await refresh.hover();
-  await expect(page.getByRole("tooltip")).toHaveText("结束持仓编辑后可刷新");
-  await page.getByRole("button", { name: "取消", exact: true }).click();
-  await expect(refresh).toBeEnabled();
-  await expect(savedRow).toBeVisible();
+  await expect(inlineRefresh).toBeEnabled();
+  await refresh.click();
+  await expect(dialog).toContainText("请先完成当前编辑，再手动刷新。");
+  await expect(confirm).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(refresh).toBeFocused();
+  expect(requests).toEqual([]);
+
+  try {
+    await inlineRefresh.click();
+    await expect(dialog).toContainText("请先完成当前编辑，再手动刷新。");
+    await confirm.click();
+    await expect(dialog.getByRole("button", { name: "保存中…" })).toBeDisabled();
+    await expect.poll(() => requests).toEqual(["save"]);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeVisible();
+    releaseSave();
+    await expect(dialog.getByRole("alert")).toContainText("保存失败");
+    expect(requests).toEqual(["save"]);
+    await confirm.click();
+    await expect.poll(() => requests).toEqual(["save", "save", "refresh"]);
+    await expect(dialog).toBeHidden();
+    await expect(refresh).toBeEnabled();
+    await expect(manualRows.filter({ hasText: "持仓 41.25" })).toHaveCount(1);
+    for (const payload of savedPayloads) {
+      expect(payload.holdings).toMatchObject({ "manual-preview-fixed": 41.25 });
+    }
+
+    await edit.click();
+    await refresh.click();
+    await confirm.click();
+    await expect.poll(() => requests).toEqual(["save", "save", "refresh", "refresh"]);
+    await expect(dialog).toBeHidden();
+    await expect(edit).toBeVisible();
+  } finally {
+    releaseSave();
+  }
 });
 
 test("local product history displays recorded events and clears the attention dot without writing remotely", async ({ page }) => {
@@ -2110,7 +2247,8 @@ for (const viewport of [
         // Keep the selected half of the strip in view independently of browser scroll restoration.
         await page.locator(".asset-switch").evaluate((strip, showEnd) => {
           strip.style.overflowAnchor = "none";
-          strip.scrollLeft = showEnd ? strip.scrollWidth - strip.clientWidth : 0;
+          if (showEnd) strip.scrollLeft = strip.scrollWidth - strip.clientWidth;
+          else strip.style.overflow = "clip";
         }, asset === "USDGO" || asset === "BTC");
       }
       await expect(page).toHaveScreenshot(`private-settled-${asset.toLowerCase()}-${viewport.name}.png`, {
@@ -2126,17 +2264,32 @@ for (const viewport of [
     await expect(holdingsCard).toHaveCSS("box-shadow", "none");
     const editButton = page.getByRole("button", { name: "编辑持仓" });
     await expect(editButton).toHaveClass(/button-secondary/);
-    const buttonRight = await editButton.evaluate((button) => {
-      button.addEventListener("transitionrun", (event) => {
-        if (event.propertyName !== "background-color" || !button.classList.contains("button-primary")) return;
-        const transition = button.getAnimations().find((animation) => animation.transitionProperty === "background-color");
-        button.dataset.backgroundTransition = String(transition?.effect.getTiming().duration);
+    const buttonRight = await editButton.evaluate((button) => button.getBoundingClientRect().right);
+    await holdingsCard.evaluate((card) => {
+      window.editTransitions = {};
+      card.addEventListener("transitionstart", (event) => {
+        const target = event.target;
+        const property = event.propertyName;
+        if (!card.classList.contains("card-editing")) return;
+        const relevant = (target === card && property === "box-shadow")
+          || (target.matches(".table-toolbar-actions > .button-primary") && property === "background-color")
+          || (target.matches(".table-toolbar-actions > .button-secondary") && property === "opacity");
+        if (!relevant) return;
+        const transition = target.getAnimations().find((animation) => animation.transitionProperty === property);
+        window.editTransitions[target === card ? "card" : target.textContent] = {
+          duration: transition?.effect.getTiming().duration,
+          start: event.timeStamp,
+        };
       });
-      return button.getBoundingClientRect().right;
     });
     await editButton.click();
     const saveButton = page.getByRole("button", { name: "保存持仓" });
-    await expect(saveButton).toHaveAttribute("data-background-transition", "120");
+    const duration = { duration: 160 };
+    await expect.poll(() => page.evaluate(() => window.editTransitions)).toMatchObject({
+      card: duration, 保存持仓: duration, 取消: duration, 添加产品: duration,
+    });
+    const transitionStarts = await page.evaluate(() => Object.values(window.editTransitions).map(({ start }) => start));
+    expect(Math.max(...transitionStarts) - Math.min(...transitionStarts)).toBeLessThan(17);
     expect(await saveButton.evaluate((button) => button.getBoundingClientRect().right)).toBeCloseTo(buttonRight, 1);
     await expect(page.getByRole("button", { name: "取消" }).first()).toBeVisible();
     await expect(holdingsCard).toHaveCSS("box-shadow", "rgba(16, 46, 37, 0.12) 0px 2px 16px 0px");
@@ -2185,7 +2338,7 @@ for (const viewport of [
     await expect(page.locator(".action-menu-popover")).toHaveCSS("opacity", "1");
     await page.getByRole("button", { name: "数据源设置" }).click();
     const dialog = page.getByRole("dialog", { name: "数据源设置" });
-    await expect(dialog).toHaveCSS("animation-duration", "0.16s");
+    await expect(dialog).toHaveCSS("transition-duration", "0.16s, 0.16s");
     await expect(dialog).toHaveCSS("box-shadow", "rgba(16, 46, 37, 0.08) 0px 4px 12px 0px");
     await expect(dialog).toHaveCSS("border-top-left-radius", "16px");
     await expect(dialog).toHaveCSS("border-top-right-radius", "16px");
@@ -2325,6 +2478,7 @@ test("table fits the effective APR and keeps uniform spacing at desktop and mobi
   await expect(table.locator("thead")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(table.locator(".product-cell").first()).toHaveCSS("padding-block", "32px");
   await expect(table.locator(".account-badge").first()).toHaveCSS("width", "40px");
+  await expect(table.locator(".account-badge").first()).toHaveCSS("border-radius", "12px");
   for (const value of ["99.99%", "12345.67%"]) {
     await expect(table.locator("td:nth-child(4)").filter({ hasText: value })).toHaveText(value);
   }

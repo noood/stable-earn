@@ -23,7 +23,9 @@ function visit(node) {
   }
   ts.forEachChild(node, visit);
 }
-visit(source);
+const dashboard = source.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "Dashboard");
+assert.ok(dashboard);
+visit(dashboard);
 assert.deepEqual(Object.keys(parts).sort(), ["body", "metrics", "notice"]);
 const load = moduleLoader();
 const ui = load("@/app/components/ui");

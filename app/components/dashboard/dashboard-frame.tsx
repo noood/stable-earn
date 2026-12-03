@@ -38,9 +38,9 @@ export function DashboardNavigation({
   return (
     <nav className="top-nav sticky top-0 z-20" aria-label="主导航">
       <div className="page-width mx-auto">
-        <div className="flex min-h-14 flex-wrap items-center gap-x-4 px-1 sm:min-h-18 sm:flex-nowrap">
+        <div className="flex min-h-14 flex-wrap items-center gap-x-4 px-1 sm:min-h-18 sm:flex-nowrap sm:gap-x-8">
           <div className="flex shrink-0 items-center py-2"><p className="text-lg/6 font-semibold tracking-[-0.025em]">Stable Earn</p></div>
-          <div className="order-3 h-11 w-full min-w-0 self-stretch sm:order-none sm:ml-8 sm:h-14 sm:w-auto sm:self-center">
+          <div className="order-3 h-11 w-full min-w-0 self-stretch sm:order-none sm:h-14 sm:w-auto sm:self-center">
             <AssetSwitch asset={asset} onChange={onAssetChange} />
           </div>
           {menu ?? <NavigationMenuPlaceholder />}
@@ -84,9 +84,50 @@ export function DashboardSyncNotice({ children, busy, alert = false, icon }: {
   alert?: boolean;
   icon: "clock" | "bell" | "loading";
 }) {
+  const noticeRef = useRef<HTMLDivElement>(null);
+  const copyRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const notice = noticeRef.current;
+    const copy = copyRef.current;
+    if (!notice || !copy) return;
+    const motion = matchMedia("(prefers-reduced-motion: no-preference)");
+    let previousSize: DOMRectReadOnly | undefined;
+    let heightAnimation: Animation | undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      const previous = previousSize;
+      previousSize = entry.contentRect;
+      if (!motion.matches || previous?.width !== width) {
+        heightAnimation?.cancel();
+        return;
+      }
+      if (previous.height === height) return;
+      const inFlightHeight = heightAnimation?.playState === "running" ? notice.getBoundingClientRect().height : null;
+      heightAnimation?.cancel();
+      const naturalHeight = notice.getBoundingClientRect().height;
+      const startHeight = inFlightHeight ?? naturalHeight + previous.height - height;
+      heightAnimation = notice.animate([
+        { height: `${startHeight}px`, overflow: "clip" },
+        { height: `${naturalHeight}px`, overflow: "clip" },
+      ], {
+        duration: parseFloat(getComputedStyle(notice).getPropertyValue("--motion-panel")),
+        easing: "ease-out",
+      });
+    });
+    observer.observe(copy);
+    const cancelMotion = () => heightAnimation?.cancel();
+    motion.addEventListener("change", cancelMotion);
+    return () => {
+      observer.disconnect();
+      motion.removeEventListener("change", cancelMotion);
+      cancelMotion();
+    };
+  }, []);
+
   return (
-    <div className="sync-notice type-caption" role={alert ? "alert" : undefined} aria-live={alert ? "assertive" : "polite"} aria-busy={busy}>
-      <div className="sync-notice-copy">
+    <div ref={noticeRef} className="sync-notice type-caption" role={alert ? "alert" : undefined} aria-live={alert ? "assertive" : "polite"} aria-busy={busy}>
+      <div ref={copyRef} className="sync-notice-copy">
         {icon === "loading" ? <LoadingIcon className="sync-notice-icon" data-icon="loading" /> : (
           <svg className="sync-notice-icon" data-icon={icon} viewBox="0 0 24 24" aria-hidden="true">
             {icon === "bell"
