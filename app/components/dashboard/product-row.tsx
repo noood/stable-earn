@@ -1,15 +1,16 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { ProductHistory, type ProductHistoryPage } from "@/app/components/product-history";
-import { AccountBadge, HoldingSummary, TableCell } from "@/app/components/ui";
+import { AccountBadge, HoldingSummary, ProductAprChip, TableCell } from "@/app/components/ui";
 import { HoldingInput, InlineSelect, ManualAprInput, ManualLimitInput, ManualTermInput } from "@/app/components/dashboard/product-inputs";
 import { PurchaseDateInput, parseCalendarDate } from "@/app/components/dashboard/purchase-date-input";
-import { effectiveApr, formatAmount, type Account, type HoldingPosition, type HoldingSyncState, type Product, type ProductChangeEvent, type ProductHistorySummary, type ProductKind } from "@/lib/domain";
+import { formatAmount, type Account, type HoldingPosition, type HoldingSyncState, type Product, type ProductChangeEvent, type ProductHistorySummary, type ProductKind } from "@/lib/domain";
 import { dateOnlyFromTimestamp, formatShortDate, manualFirstTierIsUnlimited, productNeedsManualApr, productNeedsManualLimit, productNeedsManualTerm, productNeedsManualType, productNeedsManualPurchaseDate, productTermDays, productTermStatus, productTypeIsResolved, type ProductOverride } from "@/lib/product-overrides";
 import { holdingSyncNote, productCapacityIsIncomplete, productInformationIssues, productInformationNote, type ProductInformationIssue } from "@/lib/product-status";
 import { apiFieldCapability } from "@/lib/api-capabilities";
-import { rateAprTone, rateHeadlineFor } from "@/lib/product-rate-presentation";
+import { effectiveAprText, rateHeadlineFor } from "@/lib/product-rate-presentation";
+import { useAttentionHighlight } from "@/app/components/value-motion";
 import { accounts } from "@/lib/seed-data";
 import { hasCompletePurchaseTiming, type HoldingTiming } from "@/lib/holding-timing";
 import { displayProductKind, productKindLabel } from "@/lib/product-kind";
@@ -18,13 +19,16 @@ export type ManualProductPatch = { accountId?: string; manualKind?: Product["man
 const productKindOptions = (["flexible", "fixed", "limited"] as const)
   .map((value) => ({ value, label: productKindLabel(value) }));
 
-export function ProductRow({ product, baseProduct, manualSettings, holdingTiming, holding, holdingAvailable, holdingSyncState, editing, editable, saving, manualProduct, typeSelectionAvailable = false, apiDeleteDisabled, apiDeleteDisabledReason, rateFallbackAt, holdingFallbackAt, changeEvents, historySummary, loadHistoryPage, readOnlyHistoryPreview = false, onEventsRead, onHoldingChange, onOverrideChange, onManualProductChange, onDelete }: { product: Product; baseProduct: Product; manualSettings?: ProductOverride; holdingTiming?: HoldingTiming; holding: number; holdingAvailable: boolean; holdingSyncState?: HoldingSyncState; editing: boolean; editable: boolean; saving: boolean; manualProduct: boolean; typeSelectionAvailable?: boolean; apiDeleteDisabled: boolean; apiDeleteDisabledReason?: string; rateFallbackAt?: string; holdingFallbackAt?: string; changeEvents: ProductChangeEvent[]; historySummary?: ProductHistorySummary; loadHistoryPage?: (cursor: string | null) => Promise<ProductHistoryPage>; readOnlyHistoryPreview?: boolean; onEventsRead: (readAt: string, eventIds: string[], summary?: ProductHistorySummary) => void; onHoldingChange: (value: number) => void; onOverrideChange: (patch: Partial<ProductOverride>) => void; onManualProductChange: (patch: ManualProductPatch) => void; onDelete: () => void }) {
+export function ProductRow({ product, baseProduct, manualSettings, holdingTiming, holding, holdingAvailable, holdingSyncState, editing, editable, saving, manualProduct, typeSelectionAvailable = false, apiDeleteDisabled, apiDeleteDisabledReason, rateFallbackAt, holdingFallbackAt, highlightStep, changeEvents, historySummary, loadHistoryPage, readOnlyHistoryPreview = false, onEventsRead, onHoldingChange, onOverrideChange, onManualProductChange, onDelete }: { product: Product; baseProduct: Product; manualSettings?: ProductOverride; holdingTiming?: HoldingTiming; holding: number; holdingAvailable: boolean; holdingSyncState?: HoldingSyncState; editing: boolean; editable: boolean; saving: boolean; manualProduct: boolean; typeSelectionAvailable?: boolean; apiDeleteDisabled: boolean; apiDeleteDisabledReason?: string; rateFallbackAt?: string; holdingFallbackAt?: string; highlightStep?: number; changeEvents: ProductChangeEvent[]; historySummary?: ProductHistorySummary; loadHistoryPage?: (cursor: string | null) => Promise<ProductHistoryPage>; readOnlyHistoryPreview?: boolean; onEventsRead: (readAt: string, eventIds: string[], summary?: ProductHistorySummary) => void; onHoldingChange: (value: number) => void; onOverrideChange: (patch: Partial<ProductOverride>) => void; onManualProductChange: (patch: ManualProductPatch) => void; onDelete: () => void }) {
+  const rowRef = useRef<HTMLTableRowElement>(null);
+  useAttentionHighlight(rowRef, highlightStep);
   const account = accounts.find((item) => item.id === product.accountId)!;
   const hasApiTiming = hasCompletePurchaseTiming(holdingTiming, holding);
   const productInfoIssues = productInformationIssues(product, manualSettings, hasApiTiming, holdingAvailable && holding > 0);
+  const effectiveApr = effectiveAprText(product, holding, holdingAvailable && productInfoIssues.length === 0);
   const selectedKind = displayProductKind(product);
   return (
-    <tr className={`product-row ${!editing && holdingAvailable && holding <= 0 ? "product-row-empty" : ""}`}>
+    <tr ref={rowRef} className={`product-row ${!editing && holdingAvailable && holding <= 0 ? "product-row-empty" : ""}`}>
       <TableCell>
         {editing && manualProduct
           ? <ManualProductIdentityEditor product={baseProduct} account={account} disabled={saving} onChange={onManualProductChange} onDelete={onDelete} />
@@ -32,11 +36,9 @@ export function ProductRow({ product, baseProduct, manualSettings, holdingTiming
             ? <InlineSelect className={`inline-select-trigger-secondary ${selectedKind ? "" : "text-danger font-semibold"}`} ariaLabel="产品类型" value={selectedKind ?? ""} emptyValueLabel={productKindLabel()} options={productKindOptions} disabled={saving} onChange={(value) => onOverrideChange({ manualKind: value as ProductKind })} />
             : <div className={`type-caption mt-0.5 max-w-[220px] whitespace-normal break-words ${selectedKind ? "text-muted" : "text-danger font-semibold"}`}>{productKindLabel(selectedKind)}</div>}{editing && !manualProduct && <button type="button" className="manual-product-delete text-danger type-caption" disabled={saving || apiDeleteDisabled} title={apiDeleteDisabledReason} onClick={onDelete}>移除产品</button>}</div></div>}
       </TableCell>
-      <TableCell><ProductTierSummary product={product} baseProduct={baseProduct} manualSettings={manualSettings} holdingTiming={holdingTiming} holding={holding} editing={editing} saving={saving} manualProduct={manualProduct} rateFallbackAt={rateFallbackAt} onOverrideChange={onOverrideChange} onManualProductChange={onManualProductChange} /></TableCell>
+      <TableCell><ProductTierSummary product={product} baseProduct={baseProduct} manualSettings={manualSettings} holdingTiming={holdingTiming} holding={holding} rateFallbackAt={rateFallbackAt} editor={editing ? { saving, manualProduct, onOverrideChange, onManualProductChange } : undefined} /></TableCell>
       <TableCell><ProductHolding product={product} account={account} holding={holding} holdingAvailable={holdingAvailable} holdingSyncState={holdingSyncState} editing={editing} editable={editable} saving={saving} holdingFallbackAt={holdingFallbackAt} productInfoIssues={productInfoIssues} onHoldingChange={onHoldingChange} /></TableCell>
-      <TableCell className="type-body font-semibold tabular-nums">{holdingAvailable && productInfoIssues.length === 0 && holding > 0
-        ? `${effectiveApr(product, holding).toFixed(2)}%`
-        : <span className="text-subtle font-normal">—</span>}</TableCell>
+      <TableCell className="type-body font-semibold tabular-nums">{effectiveApr ?? <span className="text-subtle font-normal">—</span>}</TableCell>
       <TableCell className="product-history-cell"><ProductHistory productId={product.id} events={changeEvents} summary={historySummary} loadPage={loadHistoryPage} onEventsRead={onEventsRead} readOnlyPreview={readOnlyHistoryPreview} /></TableCell>
     </tr>
   );
@@ -46,7 +48,20 @@ function ManualProductIdentityEditor({ product, account, disabled, onChange, onD
   return <div className="flex items-center gap-3"><AccountBadge account={account} /><div className="manual-identity-fields min-w-0 flex-1"><InlineSelect className="inline-select-trigger-primary" ariaLabel="平台" value={product.accountId} options={accounts.filter((item) => item.exchange !== "bitget-wallet").map((item) => ({ value: item.id, label: item.name }))} disabled={disabled} onChange={(accountId) => onChange({ accountId })} /><InlineSelect className="inline-select-trigger-secondary" ariaLabel="产品类型" value={product.manualKind ?? "flexible"} options={productKindOptions} disabled={disabled} onChange={(manualKind) => onChange({ manualKind: manualKind as Product["manualKind"] })} /><button type="button" className="manual-product-delete text-danger type-caption" disabled={disabled} onClick={onDelete}>移除产品</button></div></div>;
 }
 
-function ProductTierSummary({ product, baseProduct, manualSettings, holdingTiming, holding, editing, saving, manualProduct, rateFallbackAt, onOverrideChange, onManualProductChange }: { product: Product; baseProduct: Product; manualSettings?: ProductOverride; holdingTiming?: HoldingTiming; holding: number; editing: boolean; saving: boolean; manualProduct: boolean; rateFallbackAt?: string; onOverrideChange: (patch: Partial<ProductOverride>) => void; onManualProductChange: (patch: ManualProductPatch) => void }) {
+export function ProductTierSummary({ product, baseProduct = product, manualSettings, holdingTiming, holding, rateFallbackAt, editor }: {
+  product: Product;
+  baseProduct?: Product;
+  manualSettings?: ProductOverride;
+  holdingTiming?: HoldingTiming;
+  holding: number;
+  rateFallbackAt?: string;
+  editor?: {
+    saving: boolean;
+    manualProduct: boolean;
+    onOverrideChange: (patch: Partial<ProductOverride>) => void;
+    onManualProductChange: (patch: ManualProductPatch) => void;
+  };
+}) {
   const manualApr = productNeedsManualApr(baseProduct);
   const manualLimit = productNeedsManualLimit(baseProduct);
   const manualTerm = productNeedsManualTerm(product);
@@ -55,7 +70,7 @@ function ProductTierSummary({ product, baseProduct, manualSettings, holdingTimin
   // fixed-term input for every old flexible product.
   const manualKind = baseProduct.manualKind ?? "flexible";
   const manualTermLabel = product.manualKind === "limited" ? "活动期限" : product.productType === "fixed" ? "锁定期限" : "活动期限";
-  const manualProductTerm = manualProduct && manualKind !== "flexible";
+  const manualProductTerm = editor?.manualProduct && manualKind !== "flexible";
   const fixedFacts = productTypeIsResolved(product) && (product.productType === "fixed" || product.manualKind === "limited")
     ? fixedProductFacts(product).filter(([label]) => !manualTerm || (label !== "活动期限" && label !== "锁定期限"))
     : [];
@@ -92,7 +107,7 @@ function ProductTierSummary({ product, baseProduct, manualSettings, holdingTimin
     : `${fields.join("、")}沿用 ${displayedTime} 的缓存数据`);
   const sourceText = cacheNotes.length > 0
     ? cacheNotes.join("；")
-    : productInfoIssues.length === 0 && apiManaged && editing ? "API 同步" : "";
+    : productInfoIssues.length === 0 && apiManaged && editor ? "API 同步" : "";
   const termStatusText: ReactNode = multipleApiPositions
     ? hasApiTiming ? "各笔到期日请在交易所查看" : "到期日未获取"
     : apiTiming
@@ -109,7 +124,7 @@ function ProductTierSummary({ product, baseProduct, manualSettings, holdingTimin
     : lifecycleDate
     ? formatFactDate(lifecycleDate)
     : apiDateSupported ? "未获取" : "待填写";
-  const showLifecycleFact = Boolean(durationDays) && (!editing || (apiManaged && apiDateSupported));
+  const showLifecycleFact = Boolean(durationDays) && (!editor || (apiManaged && apiDateSupported));
   const apiMaturity = apiTiming
     ? apiTiming.redeemAt
       ?? (apiTiming.purchaseAt && durationDays ? new Date(Date.parse(apiTiming.purchaseAt) + durationDays * 24 * 60 * 60 * 1000).toISOString() : undefined)
@@ -124,18 +139,18 @@ function ProductTierSummary({ product, baseProduct, manualSettings, holdingTimin
   const rateExplanation = product.exchange === "bitget-wallet" ? <p>整体 APR 包含基础收益和奖励利率。奖励每 8 小时结算一次，赎回时空投到钱包余额。</p> : undefined;
 
   return <div className="space-y-1.5"><ProductRateHeadline {...rateHeadline} />
-    {(!editing || !manualProduct) && fixedFacts.map(([label, value]) => <ProductFact key={label} label={label} value={value} />)}
-    {(!editing || !manualProduct) && qualificationFact && <ProductFact label="申购资格" value={qualificationFact} />}
+    {!editor?.manualProduct && fixedFacts.map(([label, value]) => <ProductFact key={label} label={label} value={value} />)}
+    {!editor?.manualProduct && qualificationFact && <ProductFact label="申购资格" value={qualificationFact} />}
     {showLifecycleFact && <ProductFact label="买入日期" value={lifecycleValue} />}
-    {!editing && manualTerm && <ProductFact label={manualTermLabel} value={durationDays ? formatTerm(durationDays) : "待填写"} />}
+    {!editor && manualTerm && <ProductFact label={manualTermLabel} value={durationDays ? formatTerm(durationDays) : "待填写"} />}
     {sourceText && <ProductMeta text={sourceText} danger={Boolean(rateFallbackAt || product.aprSource === "cache" || product.capacitySource === "cache")} />}
     {incompleteText && <ProductMeta text={incompleteText} danger={product.rateCoverage === "partial" || holding > 0 || productInfoIssues.some((issue) => issue.endsWith("未获取"))} />}
-    {editing && showManualFields && <div className="manual-fields">
-      {manualLimit && <ManualLimitInput value={manualSettings?.firstTierLimit ?? null} unlimited={manualFirstTierIsUnlimited(baseProduct, manualSettings)} asset={product.asset} disabled={saving} onChange={(firstTierLimit, firstTierUnlimited) => onOverrideChange({ firstTierLimit, firstTierUnlimited })} />}
-      {manualApr && <ManualAprInput value={manualSettings?.apr ?? null} explanation={rateExplanation} disabled={saving} onChange={(apr) => onOverrideChange({ apr })} />}
-      {manualTerm && <ManualTermInput label={manualTermLabel} value={manualSettings?.termDays ?? null} disabled={saving} onChange={(termDays) => onOverrideChange({ termDays })} />}
-      {manualProductTerm && <ManualTermInput label={manualKind === "limited" ? "活动期限" : "锁定期限"} value={baseProduct.termDays ?? null} disabled={saving} onChange={(termDays) => onManualProductChange({ termDays: termDays ?? undefined })} />}
-      {showManualPurchaseDate && durationDays && <PurchaseDateInput value={manualSettings?.purchaseDate ?? null} durationDays={durationDays} disabled={saving} onChange={(purchaseDate) => onOverrideChange({ purchaseDate })} />}
+    {editor && showManualFields && <div className="manual-fields">
+      {manualLimit && <ManualLimitInput value={manualSettings?.firstTierLimit ?? null} unlimited={manualFirstTierIsUnlimited(baseProduct, manualSettings)} disabled={editor.saving} onChange={(firstTierLimit, firstTierUnlimited) => editor.onOverrideChange({ firstTierLimit, firstTierUnlimited })} />}
+      {manualApr && <ManualAprInput value={manualSettings?.apr ?? null} explanation={rateExplanation} disabled={editor.saving} onChange={(apr) => editor.onOverrideChange({ apr })} />}
+      {manualTerm && <ManualTermInput label={manualTermLabel} value={manualSettings?.termDays ?? null} disabled={editor.saving} onChange={(termDays) => editor.onOverrideChange({ termDays })} />}
+      {manualProductTerm && <ManualTermInput label={manualKind === "limited" ? "活动期限" : "锁定期限"} value={baseProduct.termDays ?? null} disabled={editor.saving} onChange={(termDays) => editor.onManualProductChange({ termDays: termDays ?? undefined })} />}
+      {showManualPurchaseDate && durationDays && <PurchaseDateInput value={manualSettings?.purchaseDate ?? null} durationDays={durationDays} disabled={editor.saving} onChange={(purchaseDate) => editor.onOverrideChange({ purchaseDate })} />}
     </div>}
   </div>;
 }
@@ -161,9 +176,7 @@ function apiMaturityIsPast(value: string) {
 }
 
 function ProductRateHeadline({ label, value, valuePrefix, apr }: { label: string; value: string; valuePrefix?: string; apr?: number }) {
-  const tone = rateAprTone(apr);
-  const toneClass = tone === "missing" ? "status-chip-muted" : tone === "base" ? "status-chip-highlight" : `status-chip-apr-${tone}`;
-  return <div className="product-rate-headline"><span>{label}</span><span className={`status-chip ${toneClass}`}>{valuePrefix && <span className="font-normal">{valuePrefix} </span>}{value}</span></div>;
+  return <div className="product-rate-headline"><span>{label}</span><ProductAprChip value={value} valuePrefix={valuePrefix} apr={apr} /></div>;
 }
 
 function ProductFact({ label, value }: { label: string; value: ReactNode }) {
@@ -204,8 +217,8 @@ function ProductHolding({ product, account, holding, holdingAvailable, holdingSy
   } else {
     const remainingLabel = !typeResolved ? "首档剩余" : isFixed ? "还可申购" : "还可放";
     const note = overflow > 0
-      ? `超出${capacityLabel} +${formatAmount(overflow)} ${product.asset}${laterTierIncomplete ? " · 后续档位待确认" : nextApr !== undefined ? ` · 按 ${nextApr.toFixed(2)}%` : " · 不再计入本产品"}`
-      : `${remainingLabel} ${formatAmount(Math.max(0, firstTierCapacity - usedInFirstTier))} ${product.asset}`;
+      ? `超出${capacityLabel} +${formatAmount(overflow)}${laterTierIncomplete ? " · 后续档位待确认" : nextApr !== undefined ? ` · 按 ${nextApr.toFixed(2)}%` : " · 不再计入本产品"}`
+      : `${remainingLabel} ${formatAmount(Math.max(0, firstTierCapacity - usedInFirstTier))}`;
     summary = <HoldingSummary label={holdingLabel(`${capacityLabel} ${formatAmount(firstTierCapacity)}`)} cacheNote={holdingCacheNote} note={note} progress={firstTierProgress} progressLabel={`${account.name} ${capacityLabel}使用进度`} noteTone={overflow > 0 ? "danger" : "default"} compact={editing} />;
   }
 
@@ -225,7 +238,7 @@ function fixedProductFacts(product: Product): Array<[string, string]> {
   const missingTerm = product.productDataMode === "manual" ? "待填写" : "未获取";
   if (product.manualKind === "limited") facts.push(["活动期限", product.termDays ? formatTerm(product.termDays) : missingTerm]);
   else facts.push(["锁定期限", product.termDays ? formatTerm(product.termDays) : missingTerm]);
-  if (product.minimumAmount !== undefined) facts.push(["最低申购", `${formatAmount(product.minimumAmount)} ${product.asset}`]);
+  if (product.minimumAmount !== undefined) facts.push(["最低申购", formatAmount(product.minimumAmount)]);
   if (product.subscriptionEndsAt) facts.push([
     Date.now() < Date.parse(product.subscriptionEndsAt) ? "认购截止" : "认购已截止",
     new Date(product.subscriptionEndsAt).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }),

@@ -48,6 +48,11 @@ export function productKnownNotSubscribable(product: Product, now = Date.now()) 
     || (Number.isFinite(endsAt) && endsAt <= now);
 }
 
+export function productCanOfferYield(product: Product, now: number) {
+  return productFitsOpportunityTerm(product) && product.rateCoverage === "complete"
+    && !productHasUnknownTierCapacity(product) && !productKnownNotSubscribable(product, now);
+}
+
 /** Find the highest first-tier APR whose quota is not known to be exhausted. */
 export function bestAvailableFirstTierProduct(
   products: readonly Product[],
@@ -57,7 +62,7 @@ export function bestAvailableFirstTierProduct(
 ) {
   let best: Product | null = null;
   for (const product of products) {
-    if (!productFitsOpportunityTerm(product) || product.rateCoverage !== "complete" || productHasUnknownTierCapacity(product) || productKnownNotSubscribable(product, now)) continue;
+    if (!productCanOfferYield(product, now)) continue;
     const firstTier = product.tiers[0];
     if (!firstTier || !Number.isFinite(firstTier.apr)) continue;
 
@@ -82,7 +87,7 @@ export function totalHighYieldRemaining(
   now = Date.now(),
 ) {
   return products.reduce((sum, product) => {
-    if (!productFitsOpportunityTerm(product) || product.rateCoverage !== "complete" || productHasUnknownTierCapacity(product) || productKnownNotSubscribable(product, now)) return sum;
+    if (!productCanOfferYield(product, now)) return sum;
     const hasKnownUnlimitedHighYield = product.tiers.some((tier) => meetsOpportunityApr(tier.apr)
       && tier.max === null && tier.maxStatus === "unlimited");
     if (!isHoldingKnown(product) && !hasKnownUnlimitedHighYield) return sum;

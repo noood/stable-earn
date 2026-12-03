@@ -8,13 +8,15 @@ import { ProductRow, overflowFromFirstTier, formatSyncDateTime, type ManualProdu
 import type { ProductHistoryPage } from "@/app/components/product-history";
 import { ActionButton, Metric, MetricsPanel, ModalFrame } from "@/app/components/ui";
 import { DashboardMetricsSkeleton, ProductTableSkeletonRows, metricDescriptions } from "@/app/components/dashboard/dashboard-skeleton";
-import { DashboardFooter, DashboardPageFrame, DashboardProductTableSection, DashboardSyncNotice, NavigationMoreIcon, NavigationRefreshIcon, ProductTableEmptyState } from "@/app/components/dashboard/dashboard-frame";
+import { DashboardFooter, DashboardPageFrame, DashboardProductTableSection, DashboardSyncNotice, NavigationCalculatorButton, NavigationMoreIcon, NavigationRefreshIcon, ProductTableEmptyState } from "@/app/components/dashboard/dashboard-frame";
+import { YieldCalculator } from "@/app/components/dashboard/yield-calculator";
 import { InfoTooltip } from "@/app/components/info-tooltip";
 import { publishStartupDiagnostics, reportStartupDiagnostic, startupDiagnosticsEnabled, startupDiagnosticTime } from "@/app/components/startup-diagnostics";
 import { formatStartupRequestTiming } from "@/lib/startup-timing-format";
 import { effectiveApr, formatAmount, type Asset, type HoldingMap, type HoldingPosition, type HoldingSyncState, type Product, type ProductChangeEvent, type ProductHistorySummary, type ProductKind } from "@/lib/domain";
 import { mergeProductHistorySummaries } from "@/lib/product-history-state";
 import { startDashboardPolling } from "@/lib/dashboard-polling";
+import { newlyUnreadAttentionProducts, type RefreshAttentionSnapshot } from "@/lib/dashboard-refresh-attention";
 import { applyProductOverride, manualFirstTierIsUnlimited, productOverrideForSave, productTermDays, productTypeSelectionAvailable, type ProductOverride, type ProductOverrideMap } from "@/lib/product-overrides";
 import { productInformationIssues, productParticipatesInInterest } from "@/lib/product-status";
 import { displayProductKind, productKindLabel } from "@/lib/product-kind";
@@ -22,7 +24,7 @@ import type { ApiFieldNotice } from "@/lib/live-rates";
 import { completedDataSummary, dashboardReadState, scheduledRefreshPending, serverReadFailureMessage, syncFailureSummary } from "@/lib/sync-notice";
 import { publicDemoChangeEvents, publicDemoHoldings, publicDemoOverrides, publicDemoProducts } from "@/lib/public-demo";
 import { accounts } from "@/lib/seed-data";
-import { bestAvailableFirstTierProduct, maximumShortTermDays, minimumOpportunityApr, minimumStablecoinCatalogHolding, productHasKnownCapacity, totalHighYieldRemaining } from "@/lib/opportunity-policy";
+import { bestAvailableFirstTierProduct, maximumShortTermDays, minimumOpportunityApr, minimumStablecoinCatalogHolding, productCanOfferYield, productHasKnownCapacity, totalHighYieldRemaining } from "@/lib/opportunity-policy";
 import { buildManualChangeEvents, sameManualProduct } from "@/lib/product-change-events";
 import { createLocalProductHistoryPreviewLoader } from "@/lib/product-history-preview";
 import { userProductInputToProduct } from "@/lib/user-products";
@@ -100,6 +102,8 @@ type PortfolioChanges = {
   source?: ProductChangeEvent["source"];
 };
 type EditConfirmation = ({ kind: "asset"; asset: Asset } | { kind: "refresh" }) & { open: boolean };
+type DashboardMetricTexts = Record<"totalHolding" | "portfolioApr" | "dailyIncome" | "bestApr" | "highYieldLeft" | "tierOneOverflow", string>;
+type DashboardMetricRoll = { id: number; from?: Partial<DashboardMetricTexts>; target?: DashboardMetricTexts };
 const emptyHoldings: HoldingMap = {};
 const holdingSaveErrorMessage = "保存失败，请检查网络后重试；表格中的修改仍然保留。";
 
@@ -152,6 +156,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   const [changeEvents, setChangeEvents] = useState<ProductChangeEvent[]>(() => isDemo ? publicDemoChangeEvents : []);
   const [historySummaries, setHistorySummaries] = useState<ProductHistorySummary[]>();
   const [showApiSettings, setShowApiSettings] = useState(false);
+  const [showCalculator, setShowCalculator] = useState(false);
   const [apiSettingsMounted, setApiSettingsMounted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [hasSyncFailure, setHasSyncFailure] = useState(false);
@@ -176,8 +181,16 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   const manualProductsRef = useRef<Product[]>([]);
   const hiddenProductIdsRef = useRef<string[]>([]);
   const holdingsRef = useRef<HoldingMap>(holdings);
+  const [metricRoll, setMetricRoll] = useState<DashboardMetricRoll | null>(isDemo ? null : { id: 0 });
+  const currentMetricValues = useRef<DashboardMetricTexts | null>(null);
+  const manualMetricRollId = useRef(0);
+  const [attentionFlash, setAttentionFlash] = useState<{ step: number; productIds: Set<string> } | null>(null);
+  const currentAttentionSnapshot = useRef<RefreshAttentionSnapshot | null>(null);
+  const valueViewVersion = useRef(0);
+  const motionPreviewStep = useRef(0);
   const previewScenario = localPreview && typeof window !== "undefined"
     ? new URLSearchParams(window.location.search).get("syncScenario") : null;
+  const valueRefreshPreview = previewScenario === "value-refresh";
   const historyPreviewLoader = useMemo(() => localPreview ? createLocalProductHistoryPreviewLoader() : null, [localPreview]);
   const previewAt = localPreview && typeof window !== "undefined"
     ? new URLSearchParams(window.location.search).get("previewAt") : null;
@@ -196,6 +209,18 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
 
   function openPrivateDashboard() {
     router.push(`/private?asset=${encodeURIComponent(asset)}`);
+  }
+
+  function clearValueMotion() {
+    valueViewVersion.current += 1;
+    currentAttentionSnapshot.current = null;
+    setMetricRoll(null);
+    setAttentionFlash(null);
+  }
+
+  function selectAsset(nextAsset: Asset) {
+    clearValueMotion();
+    setAsset(nextAsset);
   }
 
   function openApiSettings() {
@@ -282,6 +307,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
 
   async function retryPersonalData() {
     if (personalDataLoadingRef.current) return false;
+    clearValueMotion();
     const generation = productRequestGenerationRef.current;
     personalDataLoadingRef.current = true;
     setOpeningLoading(true);
@@ -377,6 +403,11 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     const generation = productRequestGenerationRef.current;
     const startedAt = options?.startedAt ?? performance.now();
     const refreshingDaily = !options?.manual && !options?.cacheOnly && dailyRefreshPendingRef.current;
+    const isLaterRefresh = !refreshingDaily && (options?.manual || options?.silent);
+    const step = valueRefreshPreview && !options?.response && !options?.cacheOnly ? ++motionPreviewStep.current : 0;
+    const before = step && isLaterRefresh ? currentAttentionSnapshot.current : null;
+    const viewVersion = valueViewVersion.current;
+    if (step) setAttentionFlash(null);
     const diagnosticKey = options?.cacheOnly ? "product-cache" : options?.manual ? "manual-refresh" : refreshingDaily ? "daily-refresh" : "product-poll";
     const diagnosticLabel = options?.cacheOnly ? "产品缓存读取" : options?.manual ? "手动刷新" : refreshingDaily ? "每日刷新请求" : "产品缓存轮询";
     let response: Response | null = null;
@@ -415,8 +446,9 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     if (options?.manual || refreshingDaily) setRefreshingExchange(true);
     try {
       const endpoint = options?.cacheOnly ? { url: productsEndpoint, method: "GET" as const } : refreshEndpoint(options?.manual);
+      const url = step ? `${endpoint.url}&motionStep=${step}` : endpoint.url;
       if (!options?.response) lastProductRequestAtRef.current = performance.now();
-      response = await (options?.response ?? fetch(endpoint.url, { method: endpoint.method, cache: "no-store" }));
+      response = await (options?.response ?? fetch(url, { method: endpoint.method, cache: "no-store" }));
       if (generation !== productRequestGenerationRef.current) return false;
       if (!response.ok) {
         const errorData = await response.json().catch(() => null) as Pick<ApiResult, "cache" | "dailyRefreshPending" | "dailyRefreshDiagnostic" | "dailyRefresh" | "historySummaries"> | null;
@@ -456,7 +488,13 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
       setHoldingFallbacks(data.holdingFallbacks ?? {});
       setHoldingSyncStates(data.holdingSyncStates ?? {});
       setHoldingPositions(data.holdingPositions ?? []);
-      setChangeEvents(data.changeEvents ?? []);
+      const incomingEvents = data.changeEvents ?? [];
+      setChangeEvents((current) => {
+        if (!valueRefreshPreview) return incomingEvents;
+        const readEvents = new Map(current.filter((event) => event.readAt).map((event) => [event.id, event.readAt]));
+        return incomingEvents.map((event) => !event.readAt && readEvents.has(event.id)
+          ? { ...event, readAt: readEvents.get(event.id) } : event);
+      });
       setHistorySummaries((current) => data.historySummaries ? mergeProductHistorySummaries(current, data.historySummaries) : undefined);
       // The API response is authoritative. An empty list means this account
       // has no discovered products yet; do not repopulate the old global seed
@@ -481,6 +519,17 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
         const next = { ...baseHoldings, ...acceptedHoldingUpdates };
         setHoldings(next);
         holdingsRef.current = next;
+      }
+      const completedInSameView = viewVersion === valueViewVersion.current && !hardFailure
+        && data.cache?.state !== "syncing" && data.cache?.state !== "cooldown";
+      if (options?.manual && completedInSameView && currentMetricValues.current) {
+        setMetricRoll({ id: ++manualMetricRollId.current, from: currentMetricValues.current });
+      } else if (!options?.cacheOnly) {
+        setMetricRoll((roll) => roll?.target ? null : roll);
+      }
+      if (before && completedInSameView) {
+        const productIds = newlyUnreadAttentionProducts(before, incomingEvents, new Set(nextProducts.map(({ id }) => id)));
+        if (productIds.size) setAttentionFlash({ step, productIds });
       }
       const updatedAt = data.cache?.updatedAt
         ?? data.fetchedAt
@@ -593,6 +642,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
 
   function beginEditing() {
     if (!canEdit) return;
+    clearValueMotion();
     setDraftHoldings({ ...holdings });
     setDraftOverrides(structuredClone(productOverrides));
     setDraftManualProducts(structuredClone(manualProducts));
@@ -755,14 +805,13 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     product.id, applyProductOverride(product, productOverrides[product.id]),
   ])), [products, manualProducts, productOverrides]);
   const holdingIsKnown = (product: Product) => isDemo || product.holdingDataMode === "manual" || apiHoldingProductIds.has(product.id);
-  const assetProducts = useMemo(() => resolvedProducts
-    .filter((product) => product.asset === asset)
-    .sort((left, right) => {
-      const leftIsNew = editing && left.id.startsWith("manual-") && !manualProducts.some((product) => product.id === left.id);
-      const rightIsNew = editing && right.id.startsWith("manual-") && !manualProducts.some((product) => product.id === right.id);
-      if (leftIsNew !== rightIsNew) return leftIsNew ? -1 : 1;
-      return compareTableProducts(editing ? savedSortProducts.get(left.id) ?? left : left, editing ? savedSortProducts.get(right.id) ?? right : right);
-    }), [asset, editing, manualProducts, resolvedProducts, savedSortProducts]);
+  const orderedProducts = useMemo(() => [...resolvedProducts].sort((left, right) => {
+    const leftIsNew = editing && left.id.startsWith("manual-") && !manualProducts.some((product) => product.id === left.id);
+    const rightIsNew = editing && right.id.startsWith("manual-") && !manualProducts.some((product) => product.id === right.id);
+    if (leftIsNew !== rightIsNew) return leftIsNew ? -1 : 1;
+    return compareTableProducts(editing ? savedSortProducts.get(left.id) ?? left : left, editing ? savedSortProducts.get(right.id) ?? right : right);
+  }), [editing, manualProducts, resolvedProducts, savedSortProducts]);
+  const assetProducts = useMemo(() => orderedProducts.filter((product) => product.asset === asset), [asset, orderedProducts]);
   const holdingTimingByProduct = useMemo(() => {
     const grouped = new Map<string, HoldingPosition[]>();
     for (const position of holdingPositions) {
@@ -782,9 +831,10 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   const portfolioApr = calculableHolding ? annualEarn / calculableHolding * 100 : 0;
   const bestProduct = bestAvailableFirstTierProduct(assetProducts, activeHoldings, holdingIsKnown, clock);
   const highYieldLeft = totalHighYieldRemaining(assetProducts, activeHoldings, holdingIsKnown, clock);
-  const tierOneOverflow = assetProducts.reduce((sum, product) => holdingIsKnown(product) && productHasKnownCapacity(product)
+  const sumFirstTierOverflow = (products: readonly Product[]) => products.reduce((sum, product) => holdingIsKnown(product) && productHasKnownCapacity(product)
     ? sum + overflowFromFirstTier(product, activeHoldings[product.id] ?? 0)
     : sum, 0);
+  const tierOneOverflow = sumFirstTierOverflow(assetProducts);
   const missingFieldsByProductType = new Map<string, Set<string>>();
   function addMissingFields(accountId: string, asset: Asset, kind: ProductKind | undefined, fields: string[]) {
     if (fields.length === 0) return;
@@ -821,6 +871,53 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     personalReady: holdingsReady, personalError: personalDataError,
     productReady: productSnapshotReady, productReadFailed: pageReadFailed, lastUpdated,
   });
+  const metricValues: DashboardMetricTexts = {
+    totalHolding: dataBlocked ? "—" : formatAmount(totalHolding),
+    portfolioApr: dataBlocked ? "—" : `${portfolioApr.toFixed(2)}%`,
+    dailyIncome: dataBlocked ? "—" : formatAmount(annualEarn / 365),
+    bestApr: !dataBlocked && bestProduct ? `${bestProduct.tiers[0]!.apr.toFixed(2)}%` : "—",
+    highYieldLeft: dataBlocked ? "—" : highYieldLeft === Number.POSITIVE_INFINITY ? "不限" : formatAmount(highYieldLeft),
+    tierOneOverflow: dataBlocked ? "—" : formatAmount(tierOneOverflow),
+  };
+  // Pin each roll to the first values committed for that response.
+  if (metricRoll && !metricRoll.target && !initialLoading) {
+    if (!historyAvailable || editing) setMetricRoll(null);
+    else {
+      const from = metricRoll.from && { ...metricRoll.from };
+      if (from) {
+        const holdingFromCache = (product: Product) => Boolean(holdingFallbacks[product.id]);
+        const capacityFromCache = (product: Product) => Boolean(rateFallbacks[product.id]) || product.capacitySource === "cache";
+        const rateFromCache = (product: Product) => Boolean(rateFallbacks[product.id]) || product.aprSource === "cache";
+        if (assetProducts.some(holdingFromCache)) delete from.totalHolding;
+        if (calculableProducts.some((product) => holdingFromCache(product) || rateFromCache(product) || capacityFromCache(product))) {
+          delete from.portfolioApr;
+          delete from.dailyIncome;
+        }
+        if (assetProducts.some((product) => productHasKnownCapacity(product) && (holdingFromCache(product) || capacityFromCache(product)))) {
+          delete from.tierOneOverflow;
+        }
+        if (assetProducts.some((product) => productCanOfferYield(product, clock)
+          && (holdingFromCache(product) || rateFromCache(product) || capacityFromCache(product)))) {
+          delete from.bestApr;
+          delete from.highYieldLeft;
+        }
+      }
+      setMetricRoll({ ...metricRoll, from, target: metricValues });
+    }
+  }
+  useLayoutEffect(() => {
+    currentMetricValues.current = historyAvailable && !editing ? metricValues : null;
+  });
+  useLayoutEffect(() => {
+    currentAttentionSnapshot.current = valueRefreshPreview && asset === "USDT" && historyAvailable && !editing
+      ? { productIds: new Set(assetProducts.map(({ id }) => id)), eventIds: new Set(changeEvents.map(({ id }) => id)) }
+      : null;
+  }, [asset, assetProducts, changeEvents, editing, historyAvailable, valueRefreshPreview]);
+  function metricMotion(key: keyof DashboardMetricTexts) {
+    if (metricRoll?.target?.[key] !== metricValues[key]) return;
+    const from = metricRoll.id === 0 ? "0" : metricRoll.from?.[key];
+    if (from !== undefined && from !== metricValues[key]) return { from, id: metricRoll.id };
+  }
   const contentCommitted = useRef(false);
   const openingNoticeEnded = useRef(false);
   useLayoutEffect(() => {
@@ -864,6 +961,8 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   const refreshDisabled = savingHoldings || updating || personalDataLoading || manualRefreshInProgress || refreshCooldownUntil !== null;
   const showSyncFailureRefresh = !updating && (hasTopNotice || scheduledRefreshFailed);
   const refreshAfterSave = editConfirmation?.kind === "refresh";
+  const calculatorDisabledReason = dataBlocked ? "服务器读取失败"
+    : initialLoading ? "数据首次加载中" : savingHoldings ? "正在保存持仓" : undefined;
 
   async function runManualRefresh(baseHoldings = holdingsRef.current) {
     if (refreshDisabled || manualRefreshInFlightRef.current) return;
@@ -884,12 +983,16 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     else void runManualRefresh();
   }
 
+  function openCalculator() {
+    if (!calculatorDisabledReason) setShowCalculator(true);
+  }
+
   async function saveAndContinueEditingAction() {
     if (!editConfirmation?.open || savingHoldings || (refreshAfterSave && refreshDisabled)) return;
     const savedHoldings = await finishEditing();
     if (savedHoldings === null) return;
     closeEditConfirmation();
-    if (editConfirmation.kind === "asset") setAsset(editConfirmation.asset);
+    if (editConfirmation.kind === "asset") selectAsset(editConfirmation.asset);
     else await runManualRefresh(savedHoldings);
   }
 
@@ -899,6 +1002,9 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
 
   const refreshPrompt = <>请<ActionButton variant="text-inline" disabled={refreshDisabled} onClick={handleManualRefresh}>手动刷新</ActionButton>。</>;
   const catalogRuleText = `API 产品仅展示${asset === "BTC" ? "已有持仓" : `持仓 > ${minimumStablecoinCatalogHolding}`}，或 APR ≥ ${minimumOpportunityApr}% 的活期及 ${maximumShortTermDays} 天内定期产品；手动添加产品会始终展示。`;
+  const calculatorButton = <NavigationCalculatorButton editing={editing} disabledReason={calculatorDisabledReason} onOpen={openCalculator} />;
+  const editAction = refreshAfterSave ? "手动刷新" : "切换币种";
+  const editActionLabel = refreshAfterSave ? "保存并刷新" : "保存并离开";
 
   return (
     <DashboardPageFrame
@@ -906,9 +1012,9 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
       onAssetChange={(nextAsset) => {
         if (nextAsset === asset) return;
         if (editing) setEditConfirmation({ kind: "asset", asset: nextAsset, open: true });
-        else setAsset(nextAsset);
+        else selectAsset(nextAsset);
       }}
-      menu={isDemo ? <div className="nav-actions"><ActionButton variant="primary" className="nav-login" onClick={openPrivateDashboard}>登录</ActionButton></div> : <HeaderMenu
+      menu={isDemo ? <div className="nav-actions">{calculatorButton}<ActionButton variant="primary" className="nav-login" onClick={openPrivateDashboard}>登录</ActionButton></div> : <HeaderMenu
         userEmail={userEmail}
         editing={editing}
         refreshDisabled={refreshDisabled}
@@ -917,9 +1023,16 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
         cooldownUntil={refreshCooldownUntil}
         onManualRefresh={handleManualRefresh}
         onApiSettings={openApiSettings}
+        calculatorButton={calculatorButton}
       />}
     >
       <div className="page-width dashboard-content mx-auto">
+        {valueRefreshPreview && asset === "USDT" && <p className="mb-2 text-secondary type-caption">
+          USDT 指标滚动与行高亮预览 · 模拟数据。<ActionButton variant="text-inline" disabled={refreshDisabled} onClick={handleManualRefresh}>模拟刷新</ActionButton>
+        </p>}
+        {previewScenario === "metric-roll" && <p className="mb-2 text-secondary type-caption">
+          首屏指标滚动预览 · 模拟数据。<ActionButton variant="text-inline" onClick={() => window.location.reload()}>重播</ActionButton>
+        </p>}
         {previewScenario === "notice-motion" ? <SyncNoticeMotionPreview /> : <DashboardSyncNotice icon={updating ? "loading" : isDemo || dataBlocked || showSyncFailureRefresh ? "bell" : "clock"}>
           {isDemo
             ? <p className="sync-notice-message text-secondary">以下均为演示数据，<ActionButton variant="text-inline" onClick={openPrivateDashboard}>登录</ActionButton>可同步私人数据。</p>
@@ -936,12 +1049,12 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
         </DashboardSyncNotice>}
         <MetricsPanel aria-busy={initialLoading}>
           {initialLoading ? <DashboardMetricsSkeleton asset={asset} /> : <>
-            <Metric highlight label={`总持仓 · ${asset}`} value={dataBlocked ? "—" : formatAmount(totalHolding)} />
-            <Metric label="组合有效 APR" description={metricDescriptions.portfolioApr} value={dataBlocked ? "—" : `${portfolioApr.toFixed(2)}%`} />
-            <Metric label={`预计每日收益 · ${asset}`} description={metricDescriptions.dailyIncome} value={dataBlocked ? "—" : formatAmount(annualEarn / 365)} />
-            <Metric label={!dataBlocked && bestProduct ? `最佳首档 APR · ${accountName(bestProduct.accountId)}` : "最佳首档 APR"} value={!dataBlocked && bestProduct ? `${bestProduct.tiers[0]!.apr.toFixed(2)}%` : "—"} />
-            <Metric label="高息剩余额度" description={metricDescriptions.highYieldLeft} value={dataBlocked ? "—" : highYieldLeft === Number.POSITIVE_INFINITY ? "不限" : formatAmount(highYieldLeft)} />
-            <Metric label="超出首档" value={dataBlocked ? "—" : formatAmount(tierOneOverflow)} valueTone={!dataBlocked && tierOneOverflow > 0 ? "danger" : "default"} />
+            <Metric highlight label={`总持仓 · ${asset}`} value={metricValues.totalHolding} motion={metricMotion("totalHolding")} />
+            <Metric label="组合有效 APR" description={metricDescriptions.portfolioApr} value={metricValues.portfolioApr} motion={metricMotion("portfolioApr")} />
+            <Metric label={`预计每日收益 · ${asset}`} description={metricDescriptions.dailyIncome} value={metricValues.dailyIncome} motion={metricMotion("dailyIncome")} />
+            <Metric label={!dataBlocked && bestProduct ? `最佳首档 APR · ${accountName(bestProduct.accountId)}` : "最佳首档 APR"} value={metricValues.bestApr} motion={metricMotion("bestApr")} />
+            <Metric label="高息剩余额度" description={metricDescriptions.highYieldLeft} value={metricValues.highYieldLeft} motion={metricMotion("highYieldLeft")} />
+            <Metric label="超出首档" value={metricValues.tierOneOverflow} motion={metricMotion("tierOneOverflow")} valueTone={!dataBlocked && tierOneOverflow > 0 ? "danger" : "default"} />
           </>}
         </MetricsPanel>
 
@@ -1000,7 +1113,8 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
               : isDemo || localPreview ? undefined : (cursor: string | null) => loadProductHistoryPage(listedProduct.id, cursor);
             const historySummary = historySummaries === undefined ? undefined : historySummaries.find((summary) => summary.productId === listedProduct.id)
               ?? { productId: listedProduct.id, eventCount: 0, unreadCount: 0 };
-            return <ProductRow key={listedProduct.id} product={displayProduct} baseProduct={baseProduct} manualSettings={manualSettings} holdingTiming={holdingTimingByProduct.get(listedProduct.id)} holding={activeHoldings[listedProduct.id] ?? 0} holdingAvailable={holdingIsKnown(baseProduct)} holdingSyncState={holdingSyncStates?.[listedProduct.id]} editing={editing} editable={isDemo || (baseProduct.holdingDataMode === "manual" && !apiHoldingSource)} saving={savingHoldings} manualProduct={isManualProduct} typeSelectionAvailable={typeSelectionAvailable} apiDeleteDisabled={apiDeleteBlocked} apiDeleteDisabledReason={apiDeleteDisabledReason} rateFallbackAt={baseProduct.productDataMode === "api" ? rateFallbacks[listedProduct.id] : undefined} holdingFallbackAt={!isDemo && holdingFromApi ? holdingFallbacks[listedProduct.id] : undefined} changeEvents={changeEvents.filter((event) => event.productId === listedProduct.id)} historySummary={historySummary} loadHistoryPage={loadHistoryPage} readOnlyHistoryPreview={isHistoryPreviewProduct} onEventsRead={(readAt, eventIds, summary) => {
+            const highlightStep = attentionFlash?.productIds.has(listedProduct.id) ? attentionFlash.step : undefined;
+            return <ProductRow key={listedProduct.id} highlightStep={highlightStep} product={displayProduct} baseProduct={baseProduct} manualSettings={manualSettings} holdingTiming={holdingTimingByProduct.get(listedProduct.id)} holding={activeHoldings[listedProduct.id] ?? 0} holdingAvailable={holdingIsKnown(baseProduct)} holdingSyncState={holdingSyncStates?.[listedProduct.id]} editing={editing} editable={isDemo || (baseProduct.holdingDataMode === "manual" && !apiHoldingSource)} saving={savingHoldings} manualProduct={isManualProduct} typeSelectionAvailable={typeSelectionAvailable} apiDeleteDisabled={apiDeleteBlocked} apiDeleteDisabledReason={apiDeleteDisabledReason} rateFallbackAt={baseProduct.productDataMode === "api" ? rateFallbacks[listedProduct.id] : undefined} holdingFallbackAt={!isDemo && holdingFromApi ? holdingFallbacks[listedProduct.id] : undefined} changeEvents={changeEvents.filter((event) => event.productId === listedProduct.id)} historySummary={historySummary} loadHistoryPage={loadHistoryPage} readOnlyHistoryPreview={isHistoryPreviewProduct} onEventsRead={(readAt, eventIds, summary) => {
               if (summary) setHistorySummaries((current) => mergeProductHistorySummaries(current, [summary]));
               const readIds = new Set(eventIds);
               setChangeEvents((current) => current.map((event) => event.productId === listedProduct.id
@@ -1032,7 +1146,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
         onClose={closeEditConfirmation}
         busy={savingHoldings}
       >
-        <p className="text-secondary type-body">{refreshAfterSave ? "请先完成当前编辑，再手动刷新。" : "请先完成当前编辑，再切换币种。"}</p>
+        <p className="text-secondary type-body">请先完成当前编辑，再{editAction}。</p>
         {holdingSaveError && <p className="mt-2 text-danger type-caption font-semibold" role="alert">{holdingSaveErrorMessage}</p>}
         <div className="modal-actions">
           <ActionButton variant="secondary" onClick={closeEditConfirmation} disabled={savingHoldings}>取消</ActionButton>
@@ -1040,10 +1154,13 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
             onClick={() => void saveAndContinueEditingAction()}
             disabled={savingHoldings || (refreshAfterSave && refreshDisabled)}
           >
-            {savingHoldings ? "保存中…" : refreshAfterSave ? "保存并刷新" : "保存并离开"}
+            {savingHoldings ? "保存中…" : editActionLabel}
           </ActionButton>
         </div>
       </ModalFrame>
+      {showCalculator && <YieldCalculator initialAsset={asset} products={orderedProducts} holdings={activeHoldings} isHoldingKnown={holdingIsKnown}
+        overrides={activeOverrides} holdingTimingByProduct={holdingTimingByProduct} rateFallbacks={rateFallbacks}
+        sumFirstTierOverflow={sumFirstTierOverflow} now={clock} onClose={() => setShowCalculator(false)} />}
       {pendingDeleteProductId && (() => {
         const isManual = draftManualProducts.some((product) => product.id === pendingDeleteProductId);
         return <ModalFrame
@@ -1090,7 +1207,7 @@ function SyncNoticeMotionPreview() {
   </>;
 }
 
-function HeaderMenu({ userEmail, editing, refreshDisabled, retrySavedData, manualRefreshing, cooldownUntil, onManualRefresh, onApiSettings }: {
+function HeaderMenu({ userEmail, editing, refreshDisabled, retrySavedData, manualRefreshing, cooldownUntil, onManualRefresh, onApiSettings, calculatorButton }: {
   userEmail: string | null;
   editing: boolean;
   refreshDisabled: boolean;
@@ -1099,6 +1216,7 @@ function HeaderMenu({ userEmail, editing, refreshDisabled, retrySavedData, manua
   cooldownUntil: string | null;
   onManualRefresh: () => void;
   onApiSettings: () => void;
+  calculatorButton: React.ReactNode;
 }) {
   const menuRef = useDismissibleDetails();
   const [logoutPending, setLogoutPending] = useState(false);
@@ -1149,6 +1267,7 @@ function HeaderMenu({ userEmail, editing, refreshDisabled, retrySavedData, manua
     >
       {refreshTooltip}
     </InfoTooltip>
+    {calculatorButton}
     <details ref={menuRef} className="action-menu relative">
       <summary className="icon-button nav-icon-button action-menu-trigger list-none" aria-label="更多操作"><NavigationMoreIcon /></summary>
       <div className="surface-popover action-menu-popover popover-motion popover-slide">

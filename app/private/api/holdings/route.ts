@@ -38,7 +38,7 @@ async function getHoldings(request: Request, timing: StartupServerTiming) {
       if (scenario === "both-read-error") await delayLocalPreviewScenario(request, scenario);
       return NextResponse.json({ error: "本地模拟：个人数据读取失败" }, { status: 503, headers: privateResponseHeaders });
     }
-    return NextResponse.json(isLocalSyncStateScenario(scenario)
+    return NextResponse.json(isLocalSyncStateScenario(scenario) || scenario === "value-refresh"
       ? { holdings: {}, overrides: {}, manualProducts: [], hiddenProductIds: [], found: false }
       : localPrivateHoldingsPreview(localPreviewTime(request.url), scenario === "api-dates"), { headers: privateResponseHeaders });
   }

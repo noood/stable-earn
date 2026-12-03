@@ -9,9 +9,13 @@ import { moduleLoader } from "./helpers/load-ts.mjs";
 const source = ts.createSourceFile("dashboard.tsx", readFileSync(new URL("../app/components/dashboard/dashboard.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const parts = {};
 let refreshPromptSource;
+let metricValuesSource;
 function visit(node) {
   if (ts.isVariableDeclaration(node) && node.name.getText(source) === "refreshPrompt") {
     refreshPromptSource = node.initializer.getText(source);
+  }
+  if (ts.isVariableDeclaration(node) && node.name.getText(source) === "metricValues") {
+    metricValuesSource = node.initializer.getText(source);
   }
   if (ts.isJsxElement(node)) {
     if (node.openingElement.tagName.getText(source) === "MetricsPanel") parts.metrics = node.getText(source);
@@ -41,6 +45,7 @@ function render(part, overrides = {}) {
     assetProducts: [],
     DashboardMetricsSkeleton, metricDescriptions, DashboardSyncNotice, ProductTableEmptyState,
     ProductTableSkeletonRows: () => null,
+    metricMotion: () => undefined,
     refreshDisabled: false, handleManualRefresh() {},
     ...overrides,
   };
@@ -49,7 +54,8 @@ function render(part, overrides = {}) {
   props.uniqueMissingApiFieldNotices ??= [];
   props.hasTopNotice ??= props.hasSyncFailure || props.uniqueMissingApiFieldNotices.length > 0;
   props.showSyncFailureRefresh ??= !props.updating && (props.hasTopNotice || props.scheduledRefreshFailed);
-  const code = ts.transpileModule(`const refreshPrompt = ${refreshPromptSource}; return (${parts[part]});`, {
+  const metrics = part === "metrics" ? `const metricValues = ${metricValuesSource};` : "";
+  const code = ts.transpileModule(`const refreshPrompt = ${refreshPromptSource}; ${metrics} return (${parts[part]});`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React },
   }).outputText;
   return renderToStaticMarkup(new Function("React", ...Object.keys(props), code)(React, ...Object.values(props)));

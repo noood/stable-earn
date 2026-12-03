@@ -9,6 +9,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function waitForVisualAssets(page) {
+  await expect(page.locator("[data-value-rolling]")).toHaveCount(0);
   await page.evaluate(() => Promise.all([
     document.fonts.ready,
     ...Array.from(document.images, (image) => image.decode().catch(() => undefined)),
@@ -65,24 +66,26 @@ test("private dashboard reaches a settled table state and switches assets", asyn
   const usdt = page.getByRole("button", { name: "USDT", exact: true });
   const usdc = page.getByRole("button", { name: "USDC", exact: true });
   const brand = page.getByRole("navigation").getByText("Stable Earn", { exact: true });
+  const slider = page.locator(".asset-switch-slider");
   const pill = { pseudo: "before" };
   const filled = "rgb(238, 241, 239)";
   const clear = "rgba(0, 0, 0, 0)";
   await expect(usdt).toHaveAttribute("aria-current", "page");
-  await expect(usdt).toHaveCSS("background-color", filled, pill);
+  await expect(slider).toBeVisible();
+  await expect(slider).toHaveCSS("background-color", filled);
+  await expect(usdt).toHaveCSS("background-color", clear, pill);
   await expect(usdc).toHaveCSS("background-color", clear, pill);
   await usdc.hover();
-  await expect(usdc).toHaveCSS("background-color", filled, pill);
-  await expect(usdt).toHaveAttribute("aria-current", "page");
-  await brand.hover();
   await expect(usdc).toHaveCSS("background-color", clear, pill);
+  await expect(usdt).toHaveAttribute("aria-current", "page");
   await usdc.click();
   await expect(page.getByRole("heading", { name: "USDC 持仓" })).toBeVisible();
   await expect(page).toHaveURL(/asset=USDC/);
   await brand.hover();
   await expect(usdc).toHaveAttribute("aria-current", "page");
   await expect(usdt).toHaveCSS("background-color", clear, pill);
-  await expect(usdc).toHaveCSS("background-color", filled, pill);
+  await expect(usdc).toHaveCSS("background-color", clear, pill);
+  await expect(slider).toBeVisible();
   expect(pageErrors).toEqual([]);
 });
 
@@ -99,6 +102,7 @@ test("navigation shares the canvas and sits four pixels inside the dashboard car
   await expect(brandLabel).toHaveCSS("font-size", "18px");
   const content = page.locator(".dashboard-content");
   const active = nav.getByRole("button", { name: "USDT", exact: true });
+  const slider = nav.locator(".asset-switch-slider");
   for (const [width, gutter] of [
     [375, 20], [502, 20], [639, 20], [640, 20], [1024, 40],
     [1160, 79], [1220, 109], [1280, 139], [1322, 160], [1418, 160], [1920, 370],
@@ -108,8 +112,8 @@ test("navigation shares the canvas and sits four pixels inside the dashboard car
     await expect(nav).toHaveCSS("height", singleRow ? "76px" : "112px");
     await expect(active).toHaveCSS("height", singleRow ? "56px" : "44px");
     await expect(active).toHaveCSS("padding-inline", "12px");
-    await expect(active).toHaveCSS("height", "40px", { pseudo: "before" });
-    await expect(active).toHaveCSS("border-radius", "10px", { pseudo: "before" });
+    await expect(slider).toHaveCSS("height", "40px");
+    await expect(slider).toHaveCSS("border-radius", "10px");
     const navBox = await nav.boundingBox();
     const notice = await page.locator(".sync-notice").boundingBox();
     expect(notice.y - navBox.y - navBox.height).toBeCloseTo(4, 0);
@@ -390,9 +394,10 @@ test("header menu actions align with the account and match the navigation row he
   const nav = page.getByRole("navigation");
   const refresh = nav.getByRole("button", { name: "手动刷新", exact: true });
   await expect(refresh).toBeEnabled();
+  const calculator = nav.getByRole("button", { name: "收益试算", exact: true });
   const trigger = page.locator("summary.action-menu-trigger");
   const active = page.locator('.asset-tab[aria-current="page"]');
-  const activeBackground = await active.evaluate((tab) => getComputedStyle(tab, "::before").backgroundColor);
+  const activeBackground = await nav.locator(".asset-switch-slider").evaluate((slider) => getComputedStyle(slider).backgroundColor);
   await expect(trigger).toHaveCSS("width", "40px");
   await expect(trigger).toHaveCSS("height", "40px");
   await expect(trigger).toHaveCSS("border-width", "0px");
@@ -407,7 +412,9 @@ test("header menu actions align with the account and match the navigation row he
   await expect(refreshTooltip).toHaveCSS("border-color", "rgb(221, 226, 222)");
   await expect(refreshTooltip).toHaveCSS("box-shadow", "rgba(16, 46, 37, 0.08) 0px 4px 12px 0px");
   const refreshBox = await refresh.boundingBox();
-  expect((await trigger.boundingBox()).x - refreshBox.x - refreshBox.width).toBeCloseTo(4, 0);
+  const calculatorBox = await calculator.boundingBox();
+  expect(calculatorBox.x - refreshBox.x - refreshBox.width).toBeCloseTo(4, 0);
+  expect((await trigger.boundingBox()).x - calculatorBox.x - calculatorBox.width).toBeCloseTo(4, 0);
   await trigger.hover();
   await expect(refreshTooltip).toBeHidden();
   await expect(trigger).toHaveCSS("background-color", activeBackground);
@@ -652,7 +659,7 @@ test("unknown product type keeps known APR, quota, and remaining capacity visibl
   await expect(row.locator(".product-meta-danger")).toHaveCount(0);
   await expect(row.locator(".product-fact").filter({ hasText: /期限/ })).toHaveCount(0);
   await expect(row.locator(".holding-summary")).toContainText("持仓 0.00 / 首档 500.00");
-  await expect(row.locator(".holding-summary")).toContainText("首档剩余 500.00 USDT");
+  await expect(row.locator(".holding-summary-note")).toHaveText("首档剩余 500.00");
   await expect(row.getByRole("progressbar", { name: "OKX 首档使用进度" })).toBeVisible();
   await expect(row.locator("td").nth(3)).toHaveText("—");
 
@@ -944,7 +951,7 @@ test("a known first tier stays visible without claiming an unknown later rate", 
   await page.goto("/private");
   const row = page.locator("tr.product-row").filter({ hasText: "阶梯结构未获取" });
   await expect(row.locator(".holding-summary")).toContainText("持仓 650.00 / 首档 300.00");
-  await expect(row.locator(".holding-summary")).toContainText("超出首档 +350.00 USDT · 后续档位待确认");
+  await expect(row.locator(".holding-summary").getByText("超出首档 +350.00 · 后续档位待确认", { exact: true })).toBeVisible();
   await expect(row.locator("td").nth(3)).toHaveText("—");
 });
 

@@ -1,0 +1,312 @@
+import { expect, test } from "@playwright/test";
+
+const previewAt = "2026-10-06T10:00:00.000Z";
+const calculatorButton = (page) => page.getByRole("navigation").getByRole("button", { name: "收益试算", exact: true });
+const calculator = (page) => page.getByRole("dialog", { name: "额度分配", exact: true });
+const amountInput = (dialog) => dialog.getByRole("textbox", { name: /金额/ });
+const allocationRows = (dialog) => dialog.getByRole("table", { name: "分配明细" }).locator("tbody tr");
+const resultSummary = (dialog) => dialog.locator(".yield-result-summary");
+
+const textLeft = (locator) => locator.evaluate((element) => {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  return range.getBoundingClientRect().left;
+});
+
+test("public calculator allocates the demo overflow locally and recalculates both filters", async ({ page }) => {
+  const accountRequests = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/private/api/")) accountRequests.push(request.method());
+  });
+  await page.goto("/");
+  const button = calculatorButton(page);
+  await expect(button).toHaveCSS("width", "40px");
+  await expect(button).toHaveCSS("height", "40px");
+  await expect(button.locator("svg")).toHaveCSS("width", "20px");
+  await button.hover();
+  await expect(page.getByRole("tooltip")).toHaveText("根据剩余额度规划资金分配");
+  await button.click();
+  const dialog = calculator(page);
+  const amount = amountInput(dialog);
+  const results = dialog.getByRole("region", { name: "试算结果", exact: true });
+  const filters = results.getByRole("group", { name: "筛选条件" });
+  const fixed = filters.getByRole("checkbox", { name: "包含定期" });
+  const highYield = filters.getByRole("checkbox", { name: "APR ≥ 6%" });
+  await expect(amount).toHaveValue("");
+  const table = results.getByRole("table", { name: "分配明细" });
+  await expect(table.getByRole("columnheader")).toHaveText(["平台与产品类型", "产品信息", "分配金额"]);
+  const emptyCell = table.getByRole("cell", { name: "输入金额后，按照 APR 从高到低分配金额。" });
+  await expect(emptyCell).toHaveAttribute("colspan", "3");
+  await expect(emptyCell).toHaveCSS("text-align", "center");
+  await expect(emptyCell).toHaveCSS("font-size", "15px");
+  await expect(emptyCell).toHaveCSS("font-weight", "600");
+  await expect(amount).toHaveAccessibleDescription("剩余高息额度 120.00");
+  await expect(results).not.toContainText("剩余高息额度");
+  await expect(resultSummary(dialog)).toHaveCount(0);
+  await expect(dialog.getByText("筛选条件", { exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole("heading", { name: "待投入金额" })).toHaveCSS("font-size", "15px");
+  await expect(results.getByRole("heading", { name: "试算结果" })).toHaveCSS("font-size", "15px");
+  await expect(dialog.getByRole("combobox", { name: "试算币种" })).toHaveCSS("font-size", "14px");
+  await expect(amount).toHaveCSS("font-size", "14px");
+  await expect(amount).toHaveCSS("font-weight", "600");
+  await expect(filters).toHaveCSS("color", "rgb(101, 112, 106)");
+  await expect(fixed).toBeChecked();
+  await expect(fixed).toHaveCSS("width", "14px");
+  await expect(fixed).toHaveCSS("height", "14px");
+  await expect(fixed).toHaveCSS("border-radius", "4px");
+  await expect(filters.getByText("包含定期", { exact: true })).toHaveCSS("column-gap", "4px");
+  await expect(highYield).toBeChecked();
+
+  await amount.fill("100");
+  await expect(allocationRows(dialog).first().getByRole("cell").nth(2).getByText("100.00", { exact: true })).toBeVisible();
+  await expect(resultSummary(results)).toHaveCount(0);
+  await expect(dialog.getByText("目前超出首档 150.00，")).toHaveCSS("color", "rgb(101, 112, 106)");
+  await dialog.getByRole("button", { name: "填入", exact: true }).click();
+  await expect(amount).toHaveValue("150");
+  await expect(allocationRows(dialog)).toHaveCount(1);
+  await expect(allocationRows(dialog)).toContainText("Bitget");
+  const placed = allocationRows(dialog).first().getByRole("cell").nth(2);
+  await expect(placed.getByText("120.00", { exact: true })).toBeVisible();
+  await expect(placed).not.toContainText("USDT");
+  await expect(resultSummary(results)).toHaveText("分配 120.00，剩余 30.00 暂无符合条件的额度");
+  await expect(resultSummary(results)).toHaveCSS("background-color", "rgb(255, 250, 237)");
+  expect(await textLeft(resultSummary(results))).toBeCloseTo(await textLeft(table.getByRole("columnheader").first()), 0);
+  await expect(results.locator(".yield-table-frame")).not.toContainText("分配 120.00");
+  await expect(results).not.toContainText("多赚");
+  await expect(dialog.getByText("加权 APR")).toHaveCount(0);
+
+  await amount.fill("1500.01");
+  await amount.fill("1500.011");
+  await expect(amount).toHaveValue("1500.01");
+  await amount.fill("-10");
+  await expect(amount).toHaveValue("1500.01");
+  await expect(resultSummary(results)).toHaveText("分配 120.00，剩余 1,380.01 暂无符合条件的额度");
+  await highYield.uncheck();
+  await expect(amount).toHaveAccessibleDescription("剩余首档额度 2,020.00");
+  await expect(allocationRows(dialog)).toHaveCount(3);
+  await expect(resultSummary(results)).toHaveCount(0);
+  const fixedRow = allocationRows(dialog).filter({ hasText: "定期理财" });
+  const settledFixedRow = page.locator("tr.product-row").filter({ hasText: "定期理财" });
+  const fixedInfo = fixedRow.getByRole("cell").nth(1);
+  await expect(fixedInfo).toContainText("锁定期限");
+  await expect(fixedInfo).toHaveText(await settledFixedRow.locator("td").nth(1).textContent());
+  await fixed.press("Space");
+  await expect(fixed).not.toBeChecked();
+  await expect(allocationRows(dialog)).toHaveCount(2);
+  await expect(resultSummary(results)).toHaveText("分配 1,120.00，剩余 380.01 暂无符合条件的额度");
+
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await button.click();
+  await expect(amount).toHaveValue("");
+  await expect(highYield).toBeChecked();
+  await expect(fixed).toBeChecked();
+  expect(accountRequests).toEqual([]);
+});
+
+test("private calculator uses unsaved edits and restores keyboard focus on close", async ({ page }) => {
+  const saves = [];
+  await page.route("**/private/api/holdings**", async (route) => {
+    if (route.request().method() !== "PUT") return route.continue();
+    saves.push(route.request().postDataJSON());
+    return route.fulfill({ json: { updatedAt: previewAt } });
+  });
+  await page.goto("/private");
+  await page.getByRole("button", { name: "编辑持仓", exact: true }).click();
+  const platformRows = page.locator("tr.product-row").filter({ hasText: "Binance Global" });
+  const manualRow = platformRows.filter({ hasText: "持仓 40.00" });
+  await manualRow.getByRole("textbox", { name: "APR", exact: true }).fill("600");
+  await manualRow.getByRole("textbox", { name: "USDT 产品持仓" }).fill("41.25");
+  const button = calculatorButton(page);
+  await expect(button).toBeEnabled();
+  await button.hover();
+  await expect(page.getByRole("tooltip")).toHaveText("收益试算 · 使用当前草稿");
+  await button.press("Enter");
+
+  const dialog = calculator(page);
+  await expect(page.getByRole("dialog", { name: "请先完成编辑" })).toHaveCount(0);
+  const close = dialog.getByRole("button", { name: "关闭" });
+  const highYield = dialog.getByRole("checkbox", { name: "APR ≥ 6%" });
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(highYield).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByRole("combobox", { name: "试算币种" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(amountInput(dialog)).toBeFocused();
+  await amountInput(dialog).fill("100");
+  const draftAllocation = allocationRows(dialog).first();
+  await expect(draftAllocation).toContainText("Binance Global");
+  await expect(draftAllocation.getByText("600.00%", { exact: true })).toHaveCSS("white-space", "nowrap");
+  await expect(draftAllocation.getByRole("cell").nth(2).getByText("58.75", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(button).toBeFocused();
+  await expect(page.getByRole("button", { name: "保存持仓" })).toBeVisible();
+  const draftRow = platformRows.filter({ hasText: "持仓 41.25" });
+  await expect(draftRow.getByRole("textbox", { name: "USDT 产品持仓" })).toHaveValue("41.25");
+  await expect(draftRow.getByRole("textbox", { name: "APR", exact: true })).toHaveValue("600");
+  expect(saves).toHaveLength(0);
+});
+
+test("calculator explains initial loading and failed reads, and uses the active asset when available", async ({ page }) => {
+  await page.goto("/private?syncScenario=initial-syncing");
+  const button = calculatorButton(page);
+  await expect(page.locator(".sync-notice")).toContainText("今日数据正在更新中...");
+  await expect(button).toBeDisabled();
+  await button.hover();
+  await expect(page.getByRole("tooltip")).toHaveText("收益试算 · 数据首次加载中");
+
+  await page.goto("/private?syncScenario=personal-error");
+  await expect(page.locator(".sync-notice")).toContainText("服务器读取失败");
+  await expect(button).toBeDisabled();
+  await button.hover();
+  await expect(page.getByRole("tooltip")).toHaveText("收益试算 · 服务器读取失败");
+  await button.press("Enter");
+  await expect(calculator(page)).toHaveCount(0);
+
+  await page.goto("/private?asset=USDGO");
+  await button.click();
+  const dialog = calculator(page);
+  const amount = amountInput(dialog);
+  const emptyCell = dialog.getByRole("cell", { name: "当前币种没有可放入的首档空位" });
+  await expect(dialog.getByRole("heading", { name: "额度分配", exact: true })).toBeVisible();
+  await expect(emptyCell).toBeVisible();
+  await expect(amount).toHaveAccessibleName("待投入金额（USDGO）");
+  await expect(amount).toHaveAccessibleDescription("剩余高息额度 0.00");
+  await amount.fill("12222");
+  await expect(resultSummary(dialog)).toHaveCount(0);
+  await expect(emptyCell).toBeVisible();
+  await dialog.getByRole("checkbox", { name: "APR ≥ 6%" }).uncheck();
+  await expect(resultSummary(dialog)).toHaveText("分配 800.00，剩余 11,422.00 暂无符合条件的额度");
+});
+
+test("calculator switches coins independently and scrolls the whole dialog body on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/private");
+  await expect(calculatorButton(page)).toBeEnabled();
+  await page.evaluate(() => window.scrollTo(0, 120));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(120);
+  await calculatorButton(page).click();
+  const dialog = calculator(page);
+  const root = page.locator("html");
+  await expect(root).toHaveCSS("overflow-y", "hidden");
+  const select = dialog.getByRole("combobox", { name: "试算币种" });
+  const input = amountInput(dialog);
+  const original = await dialog.boundingBox();
+  const resultsTitle = dialog.getByRole("heading", { name: "试算结果" });
+  const resultsY = (await resultsTitle.boundingBox()).y;
+  await expect(dialog.getByRole("button", { name: "填入", exact: true })).toBeVisible();
+  expect((await select.boundingBox()).x).toBeLessThan((await input.boundingBox()).x);
+  await input.fill("999999999");
+  await expect(resultSummary(dialog)).toContainText("暂无符合条件的额度");
+  const scroll = dialog.locator(".modal-body");
+  const disclaimer = scroll.getByText(/^未计入转账手续费/);
+  const table = dialog.getByRole("table", { name: "分配明细" });
+  await expect(table).toHaveCSS("overflow-y", "visible");
+  await expect.poll(() => scroll.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0);
+  expect(await scroll.evaluate((element) => element.scrollWidth)).toBe(await scroll.evaluate((element) => element.clientWidth));
+  await expect(disclaimer).not.toBeInViewport();
+  await table.getByRole("columnheader", { name: "产品信息" }).hover();
+  await page.mouse.wheel(0, 2000);
+  await expect(disclaimer).toBeInViewport();
+  expect(await page.evaluate(() => window.scrollY)).toBe(120);
+  await page.mouse.move(12, 32);
+  await page.mouse.wheel(0, 2000);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  expect(await page.evaluate(() => window.scrollY)).toBe(120);
+  expect(await dialog.boundingBox()).toEqual(original);
+  await expect(input).not.toBeInViewport();
+  await expect(dialog.getByRole("button", { name: "关闭" })).toBeInViewport();
+  await scroll.evaluate((element) => { element.scrollTop = 0; });
+  await expect(input).toBeInViewport();
+
+  await select.press("ArrowDown");
+  const menu = page.getByRole("listbox", { name: "试算币种" });
+  await expect(menu).toBeVisible();
+  expect((await menu.boundingBox()).x).toBeCloseTo((await dialog.locator(".holding-editor").boundingBox()).x, 1);
+  await select.press("Escape");
+  await expect(page.getByRole("listbox", { name: "试算币种" })).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await select.click();
+  await page.getByRole("option", { name: "USDC", exact: true }).click();
+  await expect(select).toBeFocused();
+  await expect(dialog.getByRole("heading", { name: "额度分配", exact: true })).toBeVisible();
+  await expect(input).toHaveAccessibleName("待投入金额（USDC）");
+  await expect(input).toHaveValue("");
+  await expect(dialog.getByRole("button", { name: "填入", exact: true })).toHaveCount(0);
+  expect((await resultsTitle.boundingBox()).y).toBe(resultsY);
+  await input.fill("100");
+  await expect(allocationRows(dialog).first().getByRole("cell").nth(2).getByText("100.00", { exact: true })).toBeVisible();
+  await expect(resultSummary(dialog)).toHaveCount(0);
+  await expect(page.getByRole("navigation").getByRole("button", { name: "USDT", exact: true })).toHaveAttribute("aria-current", "page");
+  expect(await dialog.boundingBox()).toEqual(original);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(root).toHaveCSS("overflow-y", "visible");
+  await page.mouse.move(12, 150);
+  await page.mouse.wheel(0, 250);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(120);
+});
+
+for (const { name, width, height } of [
+  { name: "desktop", width: 1280, height: 900 },
+  { name: "mobile", width: 375, height: 812 },
+]) {
+  test(`yield calculator matches the ${name} visual baseline`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height });
+    await page.clock.setFixedTime(new Date(previewAt));
+    await page.goto("/");
+    await calculatorButton(page).click();
+    const dialog = calculator(page);
+    const table = dialog.getByRole("table", { name: "分配明细" });
+    await page.evaluate(() => document.fonts.ready);
+    const emptyCell = table.getByRole("cell", { name: "输入金额后，按照 APR 从高到低分配金额。" });
+    await expect(emptyCell).toHaveCSS("height", "128px");
+    await expect(emptyCell).toHaveCSS("vertical-align", "middle");
+    if (name === "mobile") {
+      await dialog.getByRole("button", { name: "填入", exact: true }).click();
+      await expect(dialog).toHaveCSS("width", "375px");
+      await expect(dialog).toHaveCSS("border-bottom-left-radius", "0px");
+      const bounds = await dialog.boundingBox();
+      expect(bounds.y + bounds.height).toBeCloseTo(height, 0);
+    } else {
+      await expect(page).toHaveScreenshot("yield-calculator-empty-desktop.png", { animations: "disabled", caret: "hide" });
+      await amountInput(dialog).fill("1500");
+      await dialog.getByRole("checkbox", { name: "APR ≥ 6%" }).uncheck();
+      await expect(allocationRows(dialog)).toHaveCount(3);
+      await expect(dialog).toHaveCSS("width", "672px");
+      await expect(dialog).toHaveCSS("border-bottom-left-radius", "16px");
+    }
+    const row = allocationRows(dialog).first();
+    const narrow = name === "mobile";
+    const headers = table.getByRole("columnheader");
+    if (narrow) {
+      await expect(resultSummary(dialog)).toHaveCSS("background-color", "rgb(255, 250, 237)");
+      expect(await textLeft(resultSummary(dialog))).toBeCloseTo(await textLeft(headers.first()), 0);
+    } else {
+      await expect(resultSummary(dialog)).toHaveCount(0);
+    }
+    await expect(headers.first()).toHaveCSS("left", narrow ? "12px" : "20px", { pseudo: "after" });
+    await expect(headers.first()).toHaveCSS("border-bottom-color", "rgb(221, 226, 222)", { pseudo: "after" });
+    const columnWidths = await headers.evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().width));
+    expect(columnWidths[1]).toBeGreaterThan(Math.max(columnWidths[0], columnWidths[2]));
+    expect(columnWidths.reduce((sum, width) => sum + width, 0)).toBeCloseTo((await table.boundingBox()).width, 0);
+    await expect(row.locator("img.account-badge")).toHaveCSS("width", narrow ? "24px" : "32px");
+    await expect(table.getByRole("columnheader").first()).toHaveCSS("padding-inline-start", narrow ? "12px" : "20px");
+    await expect(row.getByRole("cell").nth(1)).toHaveCSS("padding-block-start", narrow ? "16px" : "20px");
+    if (!narrow) {
+      await expect(row.getByRole("cell").first()).toHaveCSS("left", "20px", { pseudo: "after" });
+      await expect(allocationRows(dialog).last().getByRole("cell").first()).toHaveCSS("content", "none", { pseudo: "after" });
+    }
+    await page.evaluate(() => Promise.all([
+      document.fonts.ready,
+      ...Array.from(document.images, (image) => image.decode().catch(() => undefined)),
+    ]));
+    await expect(page).toHaveScreenshot(`yield-calculator-${name}.png`, { animations: "disabled", caret: "hide" });
+  });
+}

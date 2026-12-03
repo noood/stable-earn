@@ -13,6 +13,8 @@
 | 公开演示页 | <http://localhost:3000> |
 | 私人页模拟体验 | <http://localhost:3000/private> |
 | 提示条文案和换行动效 | <http://localhost:3000/private?syncScenario=notice-motion> |
+| USDT 手动刷新动效，点击「模拟刷新」查看指标滚动和新增红点整行高亮 | <http://localhost:3000/private?syncScenario=value-refresh> |
+| 首屏指标滚动，点击「重播」再次查看 | <http://localhost:3000/private?syncScenario=metric-roll> |
 | USDC 持仓（含 BGW 产品与 APR 编辑） | <http://localhost:3000/private?asset=USDC> |
 | 页面模块加载失败 | <http://localhost:3000/private?moduleScenario=error> |
 | 产品与持仓读取失败 | <http://localhost:3000/private?syncScenario=both-read-error> |

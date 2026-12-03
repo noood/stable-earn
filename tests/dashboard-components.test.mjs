@@ -37,14 +37,13 @@ test("extracted holding controls preserve empty zero, decimal amounts and disabl
   assert.match(held, /disabled=""/);
 });
 
-test("extracted manual controls retain field labels, units and valid zero APR", () => {
+test("extracted manual controls retain field labels, APR and term units, and valid zero APR", () => {
   const apr = render(ManualAprInput, { value: 0, disabled: false, onChange: noop });
   assert.match(apr, /aria-label="APR"/);
   assert.match(apr, /value="0"/);
   assert.match(apr, /<span>%<\/span>/);
-  const limit = render(ManualLimitInput, { value: null, asset: "USDC", disabled: true, onChange: noop });
+  const limit = render(ManualLimitInput, { value: null, unlimited: false, disabled: true, onChange: noop });
   assert.match(limit, /aria-label="首档额度"/);
-  assert.match(limit, /<span>USDC<\/span>/);
   assert.match(limit, /manual-field-control-disabled/);
   assert.match(limit, /value=""/);
   const term = render(ManualTermInput, { label: "活动期限", value: null, disabled: false, onChange: noop });
@@ -110,7 +109,7 @@ test("extracted product row retains known, zero and unknown holding presentation
   assert.equal((known.match(/<td/g) ?? []).length, 5);
   assert.match(known, /持仓 20\.00/);
   assert.match(known, /首档 100\.00/);
-  assert.match(known, /还可放 80\.00 USDT/);
+  assert.match(known, /还可放 80\.00<\/p>/);
   const zero = renderRow({}, { holding: 0 });
   assert.match(zero, /product-row-empty/);
   const unknown = renderRow({}, { holding: 0, holdingAvailable: false, holdingSyncState: "error" });
@@ -219,11 +218,12 @@ test("an API-managed purchase date does not fall back to a hidden manual backup"
 
 test("missing API terms keep known APR and holdings visible and read-only", () => {
   for (const editing of [false, true]) {
-    const html = renderRow({ exchange: "binance", productType: "fixed", productTypeStatus: "known" }, { editing });
+    const html = renderRow({ exchange: "binance", productType: "fixed", productTypeStatus: "known", minimumAmount: 0.005 }, { editing });
     assert.match(html, /锁定期限未获取，不参与收益计算/);
     assert.match(html, /8\.00%|8%/);
     assert.match(html, /持仓 20\.00/);
-    assert.match(html, /还可申购 80\.00 USDT/);
+    assert.match(html, /还可申购 80\.00<\/p>/);
+    assert.match(html, /最低申购.*?&lt;0\.01<\/span>/);
     assert.doesNotMatch(html, /aria-label="锁定期限"|aria-label="买入日"/);
   }
   const manualTerm = renderRow({ productType: "fixed", productTypeStatus: "manual", manualKind: "fixed" }, { editing: true });

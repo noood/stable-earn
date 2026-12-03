@@ -140,6 +140,7 @@ for (const width of [1280, 375]) {
       strip.scrollLeft = strip.scrollWidth;
     });
     await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(page.locator("[data-value-rolling]")).toHaveCount(0);
     await expect(page).toHaveScreenshot(`bgw-reference-${width}.png`, { fullPage: true, animations: "disabled" });
 
     await expect(row.getByRole("button", { name: "APR说明", exact: true })).toHaveCount(0);
@@ -403,6 +404,7 @@ for (const width of [1280, 375]) {
     await expect(walletRow.getByText("未配置", { exact: true })).toHaveCSS("font-weight", "400");
     await expect(walletRow).not.toContainText("整体 APR");
     await expect(dialog).not.toContainText("无需私钥");
+    await expect(dialog).toHaveCSS("transform", "none");
     await expect(dialog).toHaveScreenshot(`bgw-wallet-settings-${width}.png`, { animations: "disabled" });
     await walletRow.getByRole("button", { name: "添加", exact: true }).click();
     const input = walletRow.getByRole("textbox", { name: "钱包地址", exact: true });
@@ -659,6 +661,7 @@ for (const width of [1280, 375]) {
     await input.scrollIntoViewIfNeeded();
     await expect(input).toHaveValue("不限额");
     await expect(control).toHaveCSS("border-radius", "8px");
+    await expect(control).toHaveCSS("column-gap", "8px");
     await input.focus();
     await expect(input).toHaveCSS("outline-style", "none");
     await expect(input).toHaveCSS("box-shadow", "none");
@@ -690,6 +693,8 @@ for (const width of [1280, 375]) {
     await expect(input).toHaveValue("0.01");
     await input.fill("500");
     await expect(row).not.toContainText("首档额度待填写");
+    await expect(control).toHaveCSS("column-gap", "8px");
+    await expect(control).not.toContainText("USDC");
     await expect(field).toHaveScreenshot(`quota-limited-field-${width}.png`, { animations: "disabled" });
     await page.getByRole("button", { name: "取消", exact: true }).click();
     await expect(row.locator(".product-rate-headline")).toContainText("首档 不限额");
@@ -774,10 +779,14 @@ test("existing OKX manual quota uses the same menu without adding it to API-owne
   await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");
   await page.getByRole("button", { name: "编辑持仓", exact: true }).click();
   const okx = page.locator("tr.product-row").filter({ hasText: "OKX" });
-  await expect(okx.getByRole("textbox", { name: "首档额度", exact: true })).toHaveValue("500");
+  const quotaInput = okx.getByRole("textbox", { name: "首档额度", exact: true });
+  const quotaControl = okx.locator(".manual-field-control").filter({ has: page.getByRole("textbox", { name: "首档额度", exact: true }) });
+  await expect(quotaInput).toHaveValue("500");
+  await expect(quotaControl).not.toContainText("USDC");
   await okx.getByRole("combobox", { name: "首档额度类型", exact: true }).click();
   await page.getByRole("option", { name: "不限额", exact: true }).click();
-  await expect(okx.getByRole("textbox", { name: "首档额度", exact: true })).toHaveValue("不限额");
+  await expect(quotaInput).toHaveValue("不限额");
+  await expect(quotaControl).not.toContainText("USDC");
   const binance = page.locator("tr.product-row").filter({ hasText: "Binance" }).first();
   await expect(binance.getByRole("combobox", { name: "首档额度类型", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "保存持仓", exact: true }).click();

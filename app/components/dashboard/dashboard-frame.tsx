@@ -1,11 +1,10 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { LoadingIcon } from "../loading-icon";
-import type { Asset } from "@/lib/domain";
-
-const assets: Asset[] = ["USDT", "USDC", "USDGO", "BTC"];
+import { InfoTooltip } from "../info-tooltip";
+import { assets, type Asset } from "@/lib/domain";
 
 export function DashboardPageFrame({
   asset,
@@ -60,11 +59,28 @@ export function NavigationMoreIcon() {
   );
 }
 
-export function NavigationMenuPlaceholder() {
+export function NavigationMenuPlaceholder({ calculatorUnavailable = "数据首次加载中" }: { calculatorUnavailable?: string } = {}) {
   return <div className="nav-actions">
     <button type="button" className="icon-button nav-icon-button" aria-label="手动刷新" disabled><NavigationRefreshIcon /></button>
+    <NavigationCalculatorButton disabledReason={calculatorUnavailable} />
     <button type="button" className="icon-button nav-icon-button action-menu-trigger" aria-label="更多操作，页面功能加载中" disabled><NavigationMoreIcon /></button>
   </div>;
+}
+
+export function NavigationCalculatorButton({ disabledReason, editing, onOpen }: {
+  disabledReason?: string; editing?: boolean; onOpen?: () => void;
+}) {
+  return <InfoTooltip
+    trigger="action"
+    label="收益试算"
+    className="icon-button nav-icon-button"
+    disabled={Boolean(disabledReason)}
+    onActivate={onOpen}
+    icon={<svg className="nav-calculator-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="5" y="3" width="14" height="18" rx="2" />
+      <path d="M8.5 7.5h7m-7 4.5h1m5 0h1m-7 4.5h1m5 0h1" />
+    </svg>}
+  >{disabledReason ? `收益试算 · ${disabledReason}` : editing ? "收益试算 · 使用当前草稿" : "根据剩余额度规划资金分配"}</InfoTooltip>;
 }
 
 export function NavigationRefreshIcon({ loading = false }: { loading?: boolean }) {
@@ -182,32 +198,57 @@ export function ProductTableEmptyState({ message = "吸引人的稳定理财尚�
 }
 
 function AssetSwitch({ asset, onChange }: { asset: Asset | null; onChange?: (asset: Asset) => void }) {
+  const stripRef = useRef<HTMLDivElement>(null);
+  const sliderRef = useRef<HTMLSpanElement>(null);
   const selectedTab = useRef<HTMLButtonElement>(null);
+  const previousAsset = useRef<Asset | null>(null);
+
+  const positionSlider = useCallback((animate: boolean) => {
+    const strip = stripRef.current;
+    const slider = sliderRef.current;
+    const tab = selectedTab.current;
+    if (!strip || !slider) return;
+    if (!tab) {
+      strip.removeAttribute("data-slider-ready");
+      return;
+    }
+
+    const bounds = strip.getBoundingClientRect();
+    const current = tab.getBoundingClientRect();
+    // Measure within the scrolling strip so the slider follows it without a scroll listener.
+    const left = current.left - bounds.left + strip.scrollLeft;
+    slider.dataset.animate = String(animate);
+    slider.style.transform = `translateX(${left}px)`;
+    slider.style.width = `${current.width}px`;
+    strip.dataset.sliderReady = "true";
+
+    if (current.left < bounds.left) strip.scrollLeft += current.left - bounds.left;
+    else if (current.right > bounds.right) strip.scrollLeft += current.right - bounds.right;
+  }, []);
 
   useLayoutEffect(() => {
-    const tab = selectedTab.current;
-    const strip = tab?.parentElement;
-    if (!tab || !strip) return;
+    positionSlider(previousAsset.current !== null && previousAsset.current !== asset);
+    previousAsset.current = asset;
+  }, [asset, positionSlider]);
 
-    const revealTab = () => {
-      const bounds = strip.getBoundingClientRect();
-      const current = tab.getBoundingClientRect();
-      if (current.left < bounds.left) strip.scrollLeft += current.left - bounds.left;
-      else if (current.right > bounds.right) strip.scrollLeft += current.right - bounds.right;
-    };
-
-    revealTab();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(revealTab);
+  useLayoutEffect(() => {
+    const strip = stripRef.current;
+    if (!strip) return;
+    const snapToSelected = () => positionSlider(false);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(snapToSelected);
     observer?.observe(strip);
-    observer?.observe(tab);
-    window.addEventListener("pageshow", revealTab);
+    strip.querySelectorAll(".asset-tab").forEach((tab) => observer?.observe(tab));
+    window.addEventListener("resize", snapToSelected);
+    window.addEventListener("pageshow", snapToSelected);
     return () => {
       observer?.disconnect();
-      window.removeEventListener("pageshow", revealTab);
+      window.removeEventListener("resize", snapToSelected);
+      window.removeEventListener("pageshow", snapToSelected);
     };
-  }, [asset]);
+  }, [positionSlider]);
 
-  return <div className="asset-switch inline-flex h-full w-fit max-w-full flex-nowrap items-stretch gap-1">
+  return <div ref={stripRef} className="asset-switch inline-flex h-full w-fit max-w-full flex-nowrap items-stretch gap-1">
+    <span ref={sliderRef} className="asset-switch-slider" aria-hidden="true" />
     {assets.map((item) => <button key={item} ref={asset === item ? selectedTab : undefined} type="button" disabled={!onChange} onClick={() => onChange?.(item)} aria-current={asset === item ? "page" : undefined} className="asset-tab type-label flex shrink-0 items-center gap-2 font-semibold"><AssetIcon asset={item} /><span>{item}</span></button>)}
   </div>;
 }

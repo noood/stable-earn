@@ -22,6 +22,7 @@ test("daily opening and manual refresh use POST; ordinary cache polling stays GE
   const requests = [], methods = [];
   const deps = {
     productsEndpoint: "/products", isDemo: false,
+    valueRefreshPreview: false, valueViewVersion: { current: 0 },
     lastProductRequestAtRef: { current: null },
     reportStartupDiagnostic: () => {},
     formatStartupRequestTiming,
@@ -53,6 +54,7 @@ test("startup diagnostics distinguish a daily refresh request from a later cache
   let requests = 0;
   const deps = {
     productsEndpoint: "/products?diagnostics=1", isDemo: false,
+    valueRefreshPreview: false, valueViewVersion: { current: 0 },
     lastProductRequestAtRef: { current: null },
     reportStartupDiagnostic: (...entry) => diagnostics.push(entry),
     formatStartupRequestTiming,
@@ -90,6 +92,7 @@ for (const scenario of [
     const requests = [], diagnostics = [];
     const deps = {
       productsEndpoint: "/products", isDemo: false,
+      valueRefreshPreview: false, valueViewVersion: { current: 0 },
       lastProductRequestAtRef: { current: null },
       reportStartupDiagnostic: (...entry) => diagnostics.push(entry), formatStartupRequestTiming,
       dailyRefreshPendingRef: { current: true }, refreshInFlightRef: { current: false }, productRequestGenerationRef: { current: 0 },
@@ -133,6 +136,7 @@ for (const scenario of [
     };
     const deps = {
       isDemo: false, productsEndpoint: "/products", holdingsEndpoint: "/holdings",
+      valueRefreshPreview: false, valueViewVersion: { current: 0 },
       lastProductRequestAtRef: { current: null },
       reportStartupDiagnostic: () => {},
       formatStartupRequestTiming,

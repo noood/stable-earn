@@ -9,11 +9,11 @@ const { formatStartupRequestTiming } = moduleLoader()("@/lib/startup-timing-form
 const source = ts.createSourceFile("dashboard.tsx", readFileSync(new URL("../app/components/dashboard/dashboard.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const functions = [];
 function visit(node) {
-  if (ts.isFunctionDeclaration(node) && ["loadPersonalData", "retryPersonalData", "initialize"].includes(node.name?.text)) functions.push(node.getText(source));
+  if (ts.isFunctionDeclaration(node) && ["clearValueMotion", "loadPersonalData", "retryPersonalData", "initialize"].includes(node.name?.text)) functions.push(node.getText(source));
   ts.forEachChild(node, visit);
 }
 visit(source);
-assert.equal(functions.length, 3);
+assert.equal(functions.length, 4);
 const code = ts.transpileModule(functions.join("\n"), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 
 function harness(fetch) {
@@ -30,6 +30,7 @@ function harness(fetch) {
     manualProductsRef: { current: [{ id: "manual" }] }, hiddenProductIdsRef: { current: ["hidden"] },
     personalDataReadyRef: { current: false }, personalDataLoadingRef: { current: false },
     productRequestGenerationRef: { current: 0 },
+    valueViewVersion: { current: 0 }, currentAttentionSnapshot: { current: null },
     dailyRefreshPendingRef: { current: false },
     refreshRates: async (...args) => { reads.push(args); return true; },
     refreshEndpoint: () => "/products?visit=1",

@@ -67,7 +67,7 @@ export function DashboardModuleFailure({ asset = null, onAssetChange }: { asset?
   );
 
   return (
-    <DashboardPageFrame asset={asset} onAssetChange={onAssetChange} menu={<NavigationMenuPlaceholder />}>
+    <DashboardPageFrame asset={asset} onAssetChange={onAssetChange} menu={<NavigationMenuPlaceholder calculatorUnavailable="页面加载失败" />}>
       <div className="page-width dashboard-content mx-auto">
         <DashboardSyncNotice alert icon="bell">
           <p className="text-danger">页面加载失败，数据无法显示。请{reloadAction}。</p>

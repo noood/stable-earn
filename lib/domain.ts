@@ -1,4 +1,5 @@
-export type Asset = "USDT" | "USDC" | "USDGO" | "BTC";
+export const assets = ["USDT", "USDC", "USDGO", "BTC"] as const;
+export type Asset = typeof assets[number];
 type Exchange = "binance" | "bybit" | "bitget" | "bitget-wallet" | "okx" | "mexc";
 type Region = "global" | "bahrain" | "eu" | "philippines" | "uk" | "morph";
 
