@@ -146,7 +146,7 @@ input:focus-visible,
 .button-text-inline-action { min-height: var(--leading-caption); padding: 0; font-size: var(--type-caption); line-height: var(--leading-caption); vertical-align: baseline; }
 .button.nav-login { font-size: var(--type-label); line-height: var(--leading-label); }
 
-.top-nav { --nav-item-inset: var(--space-3); background: var(--canvas); }
+.top-nav { --nav-item-inset: var(--space-3); padding-block-start: var(--space-1); background: var(--canvas); }
 .nav-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-1); margin-left: auto; padding-block: var(--space-2); }
 .asset-icon { width: 1.25rem; height: 1.25rem; flex: 0 0 auto; overflow: visible; }
 .asset-icon-image { display: block; overflow: hidden; border-radius: 50%; clip-path: circle(50% at 50% 50%); object-fit: cover; }
@@ -758,6 +758,10 @@ details[open] > .popover-motion { opacity: 1; pointer-events: auto; }
     transition-property: background-color, border-color, color, opacity;
     transition-duration: var(--motion-short);
   }
+  .table-toolbar-actions > .button { transition-duration: var(--motion-panel); }
+  @starting-style {
+    .card-editing .table-toolbar-actions > .button-secondary { opacity: 0; }
+  }
   .product-row-empty { transition: opacity var(--motion-short) ease; }
 }
 .product-history-popover {
@@ -842,12 +846,24 @@ details[open] > .popover-motion { opacity: 1; pointer-events: auto; }
   box-shadow: var(--shadow-popover);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .modal-backdrop-enter { animation: modal-backdrop-in var(--motion-panel) ease-out; }
-  .modal-backdrop-enter > .modal-panel { animation: modal-panel-in var(--motion-panel) ease-out; }
-}
-@keyframes modal-backdrop-in { from { background-color: transparent; } }
-@keyframes modal-panel-in {
-  from { opacity: 0; transform: translateY(var(--space-1)); }
+  .modal-backdrop-motion { transition: background-color var(--motion-panel) ease-in; }
+  .modal-backdrop-motion > .modal-panel {
+    transition: opacity var(--motion-panel) ease-in, transform var(--motion-panel) ease-in;
+  }
+  .modal-backdrop-motion[data-open="true"],
+  .modal-backdrop-motion[data-open="true"] > .modal-panel { transition-timing-function: ease-out; }
+  .modal-backdrop-motion[data-open="false"] { background-color: transparent; }
+  .modal-backdrop-motion[data-open="false"] > .modal-panel {
+    opacity: 0;
+    transform: translateY(var(--space-1));
+  }
+  @starting-style {
+    .modal-backdrop-motion[data-open="true"] { background-color: transparent; }
+    .modal-backdrop-motion[data-open="true"] > .modal-panel {
+      opacity: 0;
+      transform: translateY(var(--space-1));
+    }
+  }
 }
 .modal-header { display: flex; align-items: center; justify-content: space-between; border-bottom: var(--hairline) solid var(--border); padding: var(--space-4) var(--space-5); background: var(--surface); }
 .modal-close {

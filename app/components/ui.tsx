@@ -3,6 +3,7 @@
 import { useEffect, useRef, type ButtonHTMLAttributes, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import type { Account } from "@/lib/domain";
 import { InfoTooltip } from "./info-tooltip";
+import { useTransitionPresence } from "./use-transition-presence";
 
 type ActionButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: "primary" | "secondary" | "danger" | "text" | "text-inline";
@@ -92,34 +93,38 @@ function modalFocusableElements(panel: HTMLElement) {
   });
 }
 
-export function ModalFrame({ ariaLabel, title, description, onClose, busy = false, bodyClassName = "", animateEntrance = false, compact = false, children }: {
+export function ModalFrame({ ariaLabel, title, description, onClose, busy = false, bodyClassName = "", animate = false, open = true, compact = false, children }: {
   ariaLabel: string;
   title: string;
   description?: string;
   onClose: () => void;
   busy?: boolean;
   bodyClassName?: string;
-  animateEntrance?: boolean;
+  animate?: boolean;
+  open?: boolean;
   compact?: boolean;
   children: ReactNode;
 }) {
+  const backdropRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLElement>(null);
+  const [present] = useTransitionPresence(open, backdropRef);
 
   useEffect(() => {
+    if (!open) return;
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     return () => {
       if (previousFocus?.isConnected) previousFocus.focus();
     };
-  }, []);
+  }, [open]);
 
   useEffect(() => {
     const panel = panelRef.current;
-    if (panel) (modalFocusableElements(panel)[0] ?? panel).focus();
-  }, [ariaLabel]);
+    if (open && panel) (modalFocusableElements(panel)[0] ?? panel).focus();
+  }, [ariaLabel, open]);
 
   useEffect(() => {
     const dialog = panelRef.current;
-    if (!dialog) return;
+    if (!open || !dialog) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       if (event.key === "Escape") {
@@ -150,11 +155,15 @@ export function ModalFrame({ ariaLabel, title, description, onClose, busy = fals
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [busy, onClose]);
+  }, [busy, onClose, open]);
 
+  if (!present) return null;
   return (
     <div
-      className={`modal-backdrop${animateEntrance ? " modal-backdrop-enter" : ""}`}
+      ref={backdropRef}
+      className={`modal-backdrop${animate ? " modal-backdrop-motion" : ""}`}
+      data-open={open}
+      inert={!open}
       role="presentation"
       onMouseDown={(event) => { if (!busy && event.currentTarget === event.target) onClose(); }}
     >

@@ -99,7 +99,9 @@ type PortfolioChanges = {
   hiddenProductIds?: string[];
   source?: ProductChangeEvent["source"];
 };
+type EditConfirmation = ({ kind: "asset"; asset: Asset } | { kind: "refresh" }) & { open: boolean };
 const emptyHoldings: HoldingMap = {};
+const holdingSaveErrorMessage = "保存失败，请检查网络后重试；表格中的修改仍然保留。";
 
 export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: "demo" | "private"; localPreview?: boolean; initialAsset?: Asset }) {
   const [firstRenderAt] = useState(() => performance.now());
@@ -138,8 +140,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   const [deletedManualProductIds, setDeletedManualProductIds] = useState<string[]>([]);
   const [hiddenProductIds, setHiddenProductIds] = useState<string[]>([]);
   const [draftHiddenProductIds, setDraftHiddenProductIds] = useState<string[]>([]);
-  const [showAssetSwitchWarning, setShowAssetSwitchWarning] = useState(false);
-  const [pendingAsset, setPendingAsset] = useState<Asset | null>(null);
+  const [editConfirmation, setEditConfirmation] = useState<EditConfirmation | null>(null);
   const [pendingDeleteProductId, setPendingDeleteProductId] = useState<string | null>(null);
   const [savingHoldings, setSavingHoldings] = useState(false);
   const [holdingSaveError, setHoldingSaveError] = useState(false);
@@ -675,7 +676,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     setPendingDeleteProductId(null);
   }
 
-  async function finishEditing() {
+  async function finishEditing(): Promise<HoldingMap | null> {
     const hiddenProductIdSet = new Set(draftHiddenProductIds);
     const savedManualProducts = draftManualProducts.map((product) => ({ ...product, termDays: productTermDays(product) ?? undefined }));
     const workingProducts = [...products.filter((product) => !hiddenProductIdSet.has(product.id)), ...savedManualProducts];
@@ -694,8 +695,9 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     ));
     const hiddenProductsChanged = !sameIdSet(draftHiddenProductIds, hiddenProductIds);
     if (holdingProductIds.length === 0 && overrideProductIds.length === 0 && manualProductIds.length === 0 && deletedManualProductIds.length === 0 && !hiddenProductsChanged) {
+      setHoldingSaveError(false);
       setEditing(false);
-      return true;
+      return holdingsRef.current;
     }
     if (isDemo) {
       setHoldings(draftHoldings);
@@ -711,7 +713,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
       }), ...current]);
       setDeletedManualProductIds([]);
       setEditing(false);
-      return true;
+      return draftHoldings;
     }
     setSavingHoldings(true);
     setHoldingSaveError(false);
@@ -736,17 +738,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
       setEditing(false);
     }
     else setHoldingSaveError(true);
-    return saved;
-  }
-
-  async function saveAndLeaveAssetSwitch() {
-    if (!pendingAsset || savingHoldings) return;
-    const nextAsset = pendingAsset;
-    const saved = await finishEditing();
-    if (!saved) return;
-    setPendingAsset(null);
-    setShowAssetSwitchWarning(false);
-    setAsset(nextAsset);
+    return saved ? draftHoldings : null;
   }
 
   const activeHoldings = editing ? draftHoldings : holdings;
@@ -869,20 +861,40 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   const retrySavedData = dataBlocked || !holdingsReady;
   const refreshCooldownUntil = !retrySavedData && manualRefreshAvailableAt && Date.parse(manualRefreshAvailableAt) > clock
     ? manualRefreshAvailableAt : null;
-  const refreshDisabled = editing || updating || personalDataLoading || manualRefreshInProgress || refreshCooldownUntil !== null;
+  const refreshDisabled = savingHoldings || updating || personalDataLoading || manualRefreshInProgress || refreshCooldownUntil !== null;
   const showSyncFailureRefresh = !updating && (hasTopNotice || scheduledRefreshFailed);
+  const refreshAfterSave = editConfirmation?.kind === "refresh";
 
-  async function handleManualRefresh() {
+  async function runManualRefresh(baseHoldings = holdingsRef.current) {
     if (refreshDisabled || manualRefreshInFlightRef.current) return;
     manualRefreshInFlightRef.current = true;
     setManualRefreshInProgress(true);
     try {
       if (retrySavedData) await retryPersonalData();
-      else await refreshRates(holdingsRef.current, { manual: true });
+      else await refreshRates(baseHoldings, { manual: true });
     } finally {
       manualRefreshInFlightRef.current = false;
       setManualRefreshInProgress(false);
     }
+  }
+
+  function handleManualRefresh() {
+    if (refreshDisabled) return;
+    if (editing) setEditConfirmation({ kind: "refresh", open: true });
+    else void runManualRefresh();
+  }
+
+  async function saveAndContinueEditingAction() {
+    if (!editConfirmation?.open || savingHoldings || (refreshAfterSave && refreshDisabled)) return;
+    const savedHoldings = await finishEditing();
+    if (savedHoldings === null) return;
+    closeEditConfirmation();
+    if (editConfirmation.kind === "asset") setAsset(editConfirmation.asset);
+    else await runManualRefresh(savedHoldings);
+  }
+
+  function closeEditConfirmation() {
+    if (!savingHoldings && editConfirmation?.open) setEditConfirmation({ ...editConfirmation, open: false });
   }
 
   const refreshPrompt = <>请<ActionButton variant="text-inline" disabled={refreshDisabled} onClick={handleManualRefresh}>手动刷新</ActionButton>。</>;
@@ -891,7 +903,11 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   return (
     <DashboardPageFrame
       asset={asset}
-      onAssetChange={(nextAsset) => { if (nextAsset === asset) return; if (editing) { setPendingAsset(nextAsset); setShowAssetSwitchWarning(true); } else setAsset(nextAsset); }}
+      onAssetChange={(nextAsset) => {
+        if (nextAsset === asset) return;
+        if (editing) setEditConfirmation({ kind: "asset", asset: nextAsset, open: true });
+        else setAsset(nextAsset);
+      }}
       menu={isDemo ? <div className="nav-actions"><ActionButton variant="primary" className="nav-login" onClick={openPrivateDashboard}>登录</ActionButton></div> : <HeaderMenu
         userEmail={userEmail}
         editing={editing}
@@ -904,7 +920,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
       />}
     >
       <div className="page-width dashboard-content mx-auto">
-        <DashboardSyncNotice icon={updating ? "loading" : isDemo || dataBlocked || showSyncFailureRefresh ? "bell" : "clock"}>
+        {previewScenario === "notice-motion" ? <SyncNoticeMotionPreview /> : <DashboardSyncNotice icon={updating ? "loading" : isDemo || dataBlocked || showSyncFailureRefresh ? "bell" : "clock"}>
           {isDemo
             ? <p className="sync-notice-message text-secondary">以下均为演示数据，<ActionButton variant="text-inline" onClick={openPrivateDashboard}>登录</ActionButton>可同步私人数据。</p>
             : dataBlocked
@@ -917,7 +933,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
               {!updating && uniqueMissingApiFieldNotices.length > 0 && <span className="text-danger">{(hasSyncFailure || scheduledRefreshFailed) && "，"}{uniqueMissingApiFieldNotices.join("，")}</span>}
               {showSyncFailureRefresh && <>。{refreshPrompt}</>}
             </p>}
-        </DashboardSyncNotice>
+        </DashboardSyncNotice>}
         <MetricsPanel aria-busy={initialLoading}>
           {initialLoading ? <DashboardMetricsSkeleton asset={asset} /> : <>
             <Metric highlight label={`总持仓 · ${asset}`} value={dataBlocked ? "—" : formatAmount(totalHolding)} />
@@ -951,7 +967,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
               </ActionButton>
             </>
           }
-          notice={holdingSaveError && <div className="table-error-panel error-panel type-caption font-normal">保存失败，请检查网络后重试；表格中的修改仍然保留。</div>}
+          notice={holdingSaveError && !editConfirmation?.open && <div className="table-error-panel error-panel type-caption font-normal">{holdingSaveErrorMessage}</div>}
         >
           {dataBlocked ? <tr><td colSpan={5}><ProductTableEmptyState message={serverReadFailureMessage} /></td></tr> : initialLoading ? <ProductTableSkeletonRows /> : assetProducts.length > 0 ? assetProducts.map((listedProduct) => {
             const baseProduct = activeBaseProducts.find((product) => product.id === listedProduct.id) ?? listedProduct;
@@ -1007,7 +1023,27 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
         setProductSnapshotReady(false);
         return retryPersonalData();
       }} />}
-      {showAssetSwitchWarning && <ModalFrame compact ariaLabel="请先完成编辑" title="请先完成编辑" onClose={() => { if (!savingHoldings) { setPendingAsset(null); setShowAssetSwitchWarning(false); } }}><p className="text-secondary type-body">请先完成当前编辑，再切换币种。</p><div className="modal-actions"><ActionButton variant="secondary" onClick={() => { if (savingHoldings) return; setPendingAsset(null); setShowAssetSwitchWarning(false); }} disabled={savingHoldings}>取消</ActionButton><ActionButton onClick={() => void saveAndLeaveAssetSwitch()} disabled={savingHoldings || !pendingAsset}>{savingHoldings ? "保存中…" : "保存并离开"}</ActionButton></div></ModalFrame>}
+      <ModalFrame
+        animate
+        compact
+        open={editConfirmation?.open === true}
+        ariaLabel="请先完成编辑"
+        title="请先完成编辑"
+        onClose={closeEditConfirmation}
+        busy={savingHoldings}
+      >
+        <p className="text-secondary type-body">{refreshAfterSave ? "请先完成当前编辑，再手动刷新。" : "请先完成当前编辑，再切换币种。"}</p>
+        {holdingSaveError && <p className="mt-2 text-danger type-caption font-semibold" role="alert">{holdingSaveErrorMessage}</p>}
+        <div className="modal-actions">
+          <ActionButton variant="secondary" onClick={closeEditConfirmation} disabled={savingHoldings}>取消</ActionButton>
+          <ActionButton
+            onClick={() => void saveAndContinueEditingAction()}
+            disabled={savingHoldings || (refreshAfterSave && refreshDisabled)}
+          >
+            {savingHoldings ? "保存中…" : refreshAfterSave ? "保存并刷新" : "保存并离开"}
+          </ActionButton>
+        </div>
+      </ModalFrame>
       {pendingDeleteProductId && (() => {
         const isManual = draftManualProducts.some((product) => product.id === pendingDeleteProductId);
         return <ModalFrame
@@ -1029,6 +1065,31 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   );
 }
 
+const syncNoticeSamples = [
+  { label: "单行短文案", copy: "产品和持仓已更新。" },
+  { label: "单行长文案", copy: "当前数据截至 10:30，产品和持仓已更新。" },
+  { label: "两行文案", copy: <>当前数据截至 10:30，部分产品尚未更新。<br />已沿用上次保存的持仓与额度。</> },
+];
+
+function SyncNoticeMotionPreview() {
+  const [sample, setSample] = useState(0);
+  return <>
+    <fieldset className="mb-2 flex flex-wrap gap-2">
+      <legend className="mb-2 text-secondary type-caption">提示条动效预览 · 假数据</legend>
+      {syncNoticeSamples.map(({ label }, index) => <ActionButton
+        key={label}
+        size="small"
+        variant={sample === index ? "primary" : "secondary"}
+        aria-pressed={sample === index}
+        onClick={() => setSample(index)}
+      >{label}</ActionButton>)}
+    </fieldset>
+    <DashboardSyncNotice icon={sample === 2 ? "bell" : "clock"}>
+      <p className="sync-notice-message text-secondary">{syncNoticeSamples[sample]!.copy}</p>
+    </DashboardSyncNotice>
+  </>;
+}
+
 function HeaderMenu({ userEmail, editing, refreshDisabled, retrySavedData, manualRefreshing, cooldownUntil, onManualRefresh, onApiSettings }: {
   userEmail: string | null;
   editing: boolean;
@@ -1044,8 +1105,8 @@ function HeaderMenu({ userEmail, editing, refreshDisabled, retrySavedData, manua
   const [logoutFailed, setLogoutFailed] = useState(false);
   const cooldownTime = cooldownUntil ? new Date(cooldownUntil).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }) : null;
   const refreshTooltip = manualRefreshing ? "正在刷新…"
-    : editing ? "结束持仓编辑后可刷新"
     : cooldownTime ? `手动刷新 · 冷却至 ${cooldownTime}`
+    : editing ? "保存当前编辑后手动刷新"
     : retrySavedData ? "重新读取已保存的持仓和产品缓存" : "从各平台数据源同步最新产品、额度和持仓等信息";
 
   function closeMenu(event: React.MouseEvent<HTMLButtonElement>, action: () => void) {
