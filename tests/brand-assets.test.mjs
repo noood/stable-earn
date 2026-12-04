@@ -60,8 +60,12 @@ test("light and dark variants differ only in color", () => {
 test("brand colors in the SVG sources come from the project tokens", () => {
   const css = read("app/globals.css");
   const token = (name) => css.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, "i"))[1].toLowerCase();
+  const canvasChannels = css.match(/--canvas-rgb:\s*([\d,\s]+);/)[1].split(",").map(Number);
+  const canvas = `#${canvasChannels.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+  assert.ok(read("public/brand/apple-touch-icon.svg").includes(`<rect width="180" height="180" fill="${canvas}"/>`));
   const allowed = new Set([
     token("brand"), token("brand-line"), token("brand-mark-accent"), token("text-primary"), token("surface-highlight-strong"),
+    canvas,
     "#eef3ef", // 深色底上的字标文字色，对应 docs/BRAND.md 的“深色底”
     "#ffffff", "#000000", // 蒙版的显示与掏空，不是可见颜色
   ]);

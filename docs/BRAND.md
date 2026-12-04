@@ -20,7 +20,7 @@ Stable Earn 的标志、字标和图标统一维护在这里。需要品牌图�
 | `brand/wordmark.svg`、`wordmark-on-dark.svg` | 纯文字 | 页脚、文档、已有图形的场景 |
 | `brand/lockup.svg`、`lockup-on-dark.svg` | 图形加文字 | 对外介绍、README、分享图 |
 | `favicon.svg` | 浏览器标签图标 | 页面 `<link rel="icon">`，随浏览器深浅色切换 |
-| `apple-touch-icon.png`（源 `brand/apple-touch-icon.svg`） | 180×180，品牌深绿满铺底 | iOS 主屏幕图标 |
+| `apple-touch-icon.png`（源 `brand/apple-touch-icon.svg`） | 180×180，页面浅灰底（`--canvas`）配浅色底品牌图形 | iOS 主屏幕图标，也可用于 iPhone Chrome 标签缩略图 |
 
 `on-dark` 版本只换颜色，用于深色背景。应用目前没有深色模式，这些文件供对外材料使用。
 
