@@ -2,7 +2,8 @@
 
 :root {
   --surface: #ffffff;
-  --canvas: #f8f9f8;
+  --canvas-rgb: 248, 249, 248;
+  --canvas: rgb(var(--canvas-rgb));
   --surface-subtle: #f7f8f7;
   --surface-muted: #eef1ef;
   --surface-highlight: #eef7e8;
@@ -185,20 +186,28 @@ input:focus-visible,
 
 .top-nav { --nav-item-inset: var(--space-3); padding-block-start: var(--space-1); background-color: var(--canvas); }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  @media not (prefers-reduced-transparency: reduce) {
+  .top-nav[data-scrolled] {
+    --nav-selected-asset-surface: #ebeeeb;
+    background-color: rgba(var(--canvas-rgb), var(--nav-frosted-opacity, .72));
+    -webkit-backdrop-filter: blur(10px) saturate(1.35);
+    backdrop-filter: blur(10px) saturate(1.35);
+  }
+  @media (prefers-reduced-transparency: reduce) {
     .top-nav[data-scrolled] {
-      --nav-selected-asset-surface: #ebeeeb;
-      background-color: color-mix(in srgb, var(--canvas) 72%, transparent);
-      -webkit-backdrop-filter: blur(10px) saturate(1.35);
-      backdrop-filter: blur(10px) saturate(1.35);
+      --nav-selected-asset-surface: var(--surface-muted);
+      background-color: var(--canvas);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
     }
-    @media (prefers-reduced-motion: no-preference) {
-      .top-nav { transition: background-color var(--motion-short) ease-out; }
-    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .top-nav { transition: background-color var(--motion-short) ease-out; }
   }
 }
 .nav-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-1); margin-left: auto; padding-block: var(--space-2); }
 .nav-actions-public { gap: var(--space-2); }
+/* The centered 20px icon leaves 12px from its last dot to the 40px button edge. */
+.nav-actions-private { margin-inline-end: calc(-1 * var(--space-3)); }
 .asset-icon { width: 1.25rem; height: 1.25rem; flex: 0 0 auto; overflow: visible; }
 .asset-icon-image { display: block; overflow: hidden; border-radius: 50%; clip-path: circle(50% at 50% 50%); object-fit: cover; }
 .bitcoin-icon-fallback { display: grid; place-items: center; color: var(--text-secondary); font-size: var(--type-label); font-weight: 700; line-height: 1; }
@@ -1131,8 +1140,15 @@ html:has(.modal-backdrop) { overflow: hidden; scrollbar-gutter: stable; }
 .api-settings-skeleton-action { width: var(--settings-action-width); height: var(--button-default-height); flex: 0 0 auto; margin-inline-start: auto; border-radius: var(--radius-control); }
 
 @media (width < 640px) {
-  .top-nav { padding-block-end: var(--space-2); }
+  .top-nav { --nav-frosted-opacity: .65; padding-block-end: var(--space-2); }
   .metrics-panel .metric-item:nth-child(n + 2)::after { content: ""; }
+  .modal-backdrop:has(> .modal-panel > .api-settings-body) {
+    height: 100dvh;
+    padding-block-start: max(var(--space-4), env(safe-area-inset-top));
+  }
+  .modal-panel:has(> .api-settings-body) { display: flex; flex-direction: column; max-height: 100%; }
+  .modal-panel:has(> .api-settings-body) > .modal-header { flex: none; }
+  .api-settings-body { height: min(40rem, calc(90dvh - 5rem)); min-height: 0; }
   .api-settings-split-row { gap: var(--space-4); }
 }
 

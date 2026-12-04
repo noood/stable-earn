@@ -89,7 +89,7 @@ test("private dashboard reaches a settled table state and switches assets", asyn
   expect(pageErrors).toEqual([]);
 });
 
-test("navigation shares the canvas and sits four pixels inside the dashboard cards", async ({ page }) => {
+test("navigation shares the canvas and aligns the brand and last dot with the dashboard cards", async ({ page }) => {
   await page.goto("/private");
   await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");
   const nav = page.getByRole("navigation", { name: "主导航" });
@@ -132,9 +132,9 @@ test("navigation shares the canvas and sits four pixels inside the dashboard car
     const card = await page.locator(".metrics-panel").boundingBox();
     expect(width - card.x - card.width).toBeCloseTo(card.x, 0);
     expect(card.x, `${width}px viewport`).toBe(gutter);
-    const more = await nav.locator(".action-menu-trigger").boundingBox();
-    expect(brand.x - card.x).toBeCloseTo(4, 0);
-    expect(card.x + card.width - more.x - more.width).toBeCloseTo(4, 0);
+    const lastDot = await nav.locator(".action-menu-trigger circle").last().boundingBox();
+    expect(brand.x - card.x).toBeCloseTo(8, 0);
+    expect(card.x + card.width - lastDot.x - lastDot.width).toBeCloseTo(8, 0);
   }
 });
 
@@ -153,7 +153,7 @@ test("sticky navigation shows frosted content only after the page scrolls", asyn
     await expect(slider).toHaveCSS("background-color", "rgb(238, 241, 239)");
     await page.evaluate(() => window.scrollTo(0, 160));
     await expect(nav).toHaveCSS("backdrop-filter", "blur(10px) saturate(1.35)");
-    await expect(nav).not.toHaveCSS("background-color", "rgb(248, 249, 248)");
+    await expect(nav).toHaveCSS("background-color", width < 640 ? "rgba(248, 249, 248, 0.65)" : "rgba(248, 249, 248, 0.72)");
     await expect(slider).toHaveCSS("background-color", "rgb(235, 238, 235)");
     await expect(slider).toHaveCSS("transition-duration", "0s");
     expect((await nav.boundingBox()).y).toBe(0);
@@ -2378,7 +2378,6 @@ for (const viewport of [
   test(`private settings and history match the ${viewport.name} visual baselines`, async ({ page }) => {
     await openFixedPrivatePreview(page, viewport);
     await page.locator(".action-menu-trigger").click();
-    await expect(page.locator(".action-menu-popover")).toHaveCSS("opacity", "1");
     await page.getByRole("button", { name: "数据源设置" }).click();
     const dialog = page.getByRole("dialog", { name: "数据源设置" });
     await expect(dialog).toHaveCSS("transition-duration", "0.16s, 0.16s");
@@ -2391,13 +2390,18 @@ for (const viewport of [
     await waitForVisualAssets(page);
     const platformLogos = dialog.locator(".account-badge");
     await expect(dialog).toHaveCSS("width", viewport.name === "desktop" ? "672px" : "375px");
+    await expect(dialog).toHaveCSS("transform", "none");
+    if (viewport.name === "mobile") {
+      const bounds = await dialog.boundingBox();
+      expect(bounds.y).toBeGreaterThanOrEqual(16);
+      expect(bounds.y + bounds.height).toBeCloseTo(viewport.height, 0);
+    }
     await expect(dialog.getByText("Binance Global", { exact: true })).toHaveCSS("font-size", "14px");
     await expect(dialog.getByText("Bitget Wallet", { exact: true })).toHaveCSS("font-size", "14px");
     await expect(dialog.locator(".api-connection-row").first()).toHaveCSS("padding-block", "20px");
     await expect(platformLogos.first()).toHaveCSS("width", "40px");
     await expect(platformLogos).toHaveCount(9);
     await expect(platformLogos.first()).toHaveCSS("border-radius", "12px");
-    await expect(dialog).toHaveCSS("transform", "none");
     await page.evaluate(() => window.scrollTo(0, 0));
     await expect(page.locator(".modal-backdrop")).toHaveCSS("background-color", "rgba(0, 0, 0, 0.44)");
     expect(await platformLogos.evaluateAll((images) => images.every((image) => image.complete

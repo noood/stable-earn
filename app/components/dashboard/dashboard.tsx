@@ -1257,7 +1257,7 @@ function HeaderMenu({ userEmail, editing, refreshDisabled, retrySavedData, manua
     setLogoutFailed(true);
   }
 
-  return <div className="nav-actions">
+  return <div className="nav-actions nav-actions-private">
     <InfoTooltip
       trigger="action"
       label="手动刷新"

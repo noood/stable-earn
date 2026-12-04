@@ -56,7 +56,7 @@ export function DashboardNavigation({
   return (
     <nav ref={navRef} className="top-nav sticky top-0 z-20" aria-label="主导航">
       <div className="page-width mx-auto">
-        <div className="flex min-h-14 flex-wrap items-center gap-x-4 px-1 sm:min-h-18 sm:flex-nowrap sm:gap-x-8">
+        <div className="flex min-h-14 flex-wrap items-center gap-x-4 px-(--space-2) sm:min-h-18 sm:flex-nowrap sm:gap-x-8">
           <div className="flex shrink-0 items-center py-2"><BrandLockup /></div>
           <div className="order-3 h-11 w-full min-w-0 self-stretch sm:order-none sm:h-14 sm:w-auto sm:self-center">
             <AssetSwitch asset={asset} onChange={onAssetChange} />
@@ -79,7 +79,7 @@ export function NavigationMoreIcon() {
 }
 
 export function NavigationMenuPlaceholder({ calculatorUnavailable = "数据首次加载中" }: { calculatorUnavailable?: string } = {}) {
-  return <div className="nav-actions">
+  return <div className="nav-actions nav-actions-private">
     <button type="button" className="icon-button nav-icon-button" aria-label="手动刷新" disabled><NavigationRefreshIcon /></button>
     <NavigationCalculatorButton disabledReason={calculatorUnavailable} />
     <button type="button" className="icon-button nav-icon-button action-menu-trigger" aria-label="更多操作，页面功能加载中" disabled><NavigationMoreIcon /></button>
