@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { LoadingIcon } from "../loading-icon";
 import { BrandLockup } from "../brand";
+import { readMotionDuration } from "../css-time";
 import { InfoTooltip } from "../info-tooltip";
 import { assets, type Asset } from "@/lib/domain";
 
@@ -145,7 +146,7 @@ export function DashboardSyncNotice({ children, busy, alert = false, icon }: {
         { height: `${startHeight}px`, overflow: "clip" },
         { height: `${naturalHeight}px`, overflow: "clip" },
       ], {
-        duration: parseFloat(getComputedStyle(notice).getPropertyValue("--motion-panel")),
+        duration: readMotionDuration(getComputedStyle(notice), "--motion-panel"),
         easing: "ease-out",
       });
     });
