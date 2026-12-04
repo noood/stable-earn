@@ -63,7 +63,7 @@ npm run dev
 | 开发、预览、测试与了解模块分工 | [开发与贡献](CONTRIBUTING.md) |
 | 理解缓存、刷新、收益和目录行为 | [数据规则](docs/DATA-STATES.md) |
 | 实现字段解析或产品身份 | [APR 与额度规则](docs/API-APR-CAPACITY-RULES.md)、[产品身份](docs/PRODUCT-IDENTITY.md) |
-| 修改界面或排查问题 | [设计规范](docs/DESIGN-SYSTEM.md)、[诊断说明](docs/DIAGNOSTICS.md) |
+| 修改界面或排查问题 | [设计规范](docs/DESIGN-SYSTEM.md)、[品牌资源](docs/BRAND.md)、[诊断说明](docs/DIAGNOSTICS.md) |
 | 核对交易所 API 或准备发布 | [平台能力与核验依据](docs/PLATFORM-CAPABILITIES.md)、[发布清单](docs/RELEASE-CHECKLIST.md) |
 
 ## 安全与许可证

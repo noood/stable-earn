@@ -8,7 +8,7 @@ import { ProductRow, overflowFromFirstTier, formatSyncDateTime, type ManualProdu
 import type { ProductHistoryPage } from "@/app/components/product-history";
 import { ActionButton, Metric, MetricsPanel, ModalFrame } from "@/app/components/ui";
 import { DashboardMetricsSkeleton, ProductTableSkeletonRows, metricDescriptions } from "@/app/components/dashboard/dashboard-skeleton";
-import { DashboardFooter, DashboardPageFrame, DashboardProductTableSection, DashboardSyncNotice, NavigationCalculatorButton, NavigationMoreIcon, NavigationRefreshIcon, ProductTableEmptyState } from "@/app/components/dashboard/dashboard-frame";
+import { DashboardFooter, DashboardPageFrame, DashboardProductTableSection, DashboardSyncNotice, NavigationCalculatorButton, NavigationMoreIcon, NavigationRefreshIcon, ProductTableEmptyState, remainingHighYieldLabel } from "@/app/components/dashboard/dashboard-frame";
 import { YieldCalculator } from "@/app/components/dashboard/yield-calculator";
 import { InfoTooltip } from "@/app/components/info-tooltip";
 import { publishStartupDiagnostics, reportStartupDiagnostic, startupDiagnosticsEnabled, startupDiagnosticTime } from "@/app/components/startup-diagnostics";
@@ -156,7 +156,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   const [changeEvents, setChangeEvents] = useState<ProductChangeEvent[]>(() => isDemo ? publicDemoChangeEvents : []);
   const [historySummaries, setHistorySummaries] = useState<ProductHistorySummary[]>();
   const [showApiSettings, setShowApiSettings] = useState(false);
-  const [showCalculator, setShowCalculator] = useState(false);
+  const [calculator, setCalculator] = useState({ open: false, openingId: 0 });
   const [apiSettingsMounted, setApiSettingsMounted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [hasSyncFailure, setHasSyncFailure] = useState(false);
@@ -181,7 +181,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   const manualProductsRef = useRef<Product[]>([]);
   const hiddenProductIdsRef = useRef<string[]>([]);
   const holdingsRef = useRef<HoldingMap>(holdings);
-  const [metricRoll, setMetricRoll] = useState<DashboardMetricRoll | null>(isDemo ? null : { id: 0 });
+  const [metricRoll, setMetricRoll] = useState<DashboardMetricRoll | null>({ id: 0 });
   const currentMetricValues = useRef<DashboardMetricTexts | null>(null);
   const manualMetricRollId = useRef(0);
   const [attentionFlash, setAttentionFlash] = useState<{ step: number; productIds: Set<string> } | null>(null);
@@ -879,9 +879,9 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     highYieldLeft: dataBlocked ? "—" : highYieldLeft === Number.POSITIVE_INFINITY ? "不限" : formatAmount(highYieldLeft),
     tierOneOverflow: dataBlocked ? "—" : formatAmount(tierOneOverflow),
   };
-  // Pin each roll to the first values committed for that response.
+  // Keep the initial demo values or the completed response as the roll target.
   if (metricRoll && !metricRoll.target && !initialLoading) {
-    if (!historyAvailable || editing) setMetricRoll(null);
+    if (editing || (!isDemo && !historyAvailable)) setMetricRoll(null);
     else {
       const from = metricRoll.from && { ...metricRoll.from };
       if (from) {
@@ -984,7 +984,8 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   }
 
   function openCalculator() {
-    if (!calculatorDisabledReason) setShowCalculator(true);
+    if (calculatorDisabledReason) return;
+    setCalculator((current) => current.open ? current : { open: true, openingId: current.openingId + 1 });
   }
 
   async function saveAndContinueEditingAction() {
@@ -1014,7 +1015,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
         if (editing) setEditConfirmation({ kind: "asset", asset: nextAsset, open: true });
         else selectAsset(nextAsset);
       }}
-      menu={isDemo ? <div className="nav-actions">{calculatorButton}<ActionButton variant="primary" className="nav-login" onClick={openPrivateDashboard}>登录</ActionButton></div> : <HeaderMenu
+      menu={isDemo ? <div className="nav-actions nav-actions-public">{calculatorButton}<ActionButton variant="primary" onClick={openPrivateDashboard}>登录</ActionButton></div> : <HeaderMenu
         userEmail={userEmail}
         editing={editing}
         refreshDisabled={refreshDisabled}
@@ -1053,7 +1054,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
             <Metric label="组合有效 APR" description={metricDescriptions.portfolioApr} value={metricValues.portfolioApr} motion={metricMotion("portfolioApr")} />
             <Metric label={`预计每日收益 · ${asset}`} description={metricDescriptions.dailyIncome} value={metricValues.dailyIncome} motion={metricMotion("dailyIncome")} />
             <Metric label={!dataBlocked && bestProduct ? `最佳首档 APR · ${accountName(bestProduct.accountId)}` : "最佳首档 APR"} value={metricValues.bestApr} motion={metricMotion("bestApr")} />
-            <Metric label="高息剩余额度" description={metricDescriptions.highYieldLeft} value={metricValues.highYieldLeft} motion={metricMotion("highYieldLeft")} />
+            <Metric label={remainingHighYieldLabel} description={metricDescriptions.highYieldLeft} value={metricValues.highYieldLeft} motion={metricMotion("highYieldLeft")} />
             <Metric label="超出首档" value={metricValues.tierOneOverflow} motion={metricMotion("tierOneOverflow")} valueTone={!dataBlocked && tierOneOverflow > 0 ? "danger" : "default"} />
           </>}
         </MetricsPanel>
@@ -1158,9 +1159,10 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
           </ActionButton>
         </div>
       </ModalFrame>
-      {showCalculator && <YieldCalculator initialAsset={asset} products={orderedProducts} holdings={activeHoldings} isHoldingKnown={holdingIsKnown}
+      <YieldCalculator open={calculator.open} openingId={calculator.openingId} initialAsset={asset} products={orderedProducts} holdings={activeHoldings} isHoldingKnown={holdingIsKnown}
         overrides={activeOverrides} holdingTimingByProduct={holdingTimingByProduct} rateFallbacks={rateFallbacks}
-        sumFirstTierOverflow={sumFirstTierOverflow} now={clock} onClose={() => setShowCalculator(false)} />}
+        sumFirstTierOverflow={sumFirstTierOverflow} now={clock}
+        onClose={() => setCalculator((current) => ({ ...current, open: false }))} />
       {pendingDeleteProductId && (() => {
         const isManual = draftManualProducts.some((product) => product.id === pendingDeleteProductId);
         return <ModalFrame

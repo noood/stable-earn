@@ -11,6 +11,7 @@
   --brand-hover: #0f342b;
   --brand-muted: #315c50;
   --brand-line: #79a16f;
+  --brand-mark-accent: #4f7f4a;
   --text-primary: #18201d;
   --text-secondary: #65706a;
   --text-subtle: #929b96;
@@ -69,11 +70,11 @@
   --account-badge-size: 2.5rem;
   --page-max-width: 93.75rem;
 
-  /* Typography scale: 11 / 12 / 14 / 15 / 20 / 24px */
+  /* Typography scale: 11 / 12 / 14 / 16 / 20 / 24px */
   --type-micro: .6875rem;
   --type-caption: .75rem;
   --type-body: .875rem;
-  --type-label: .9375rem;
+  --type-label: 1rem;
   --type-title: 1.25rem;
   --type-metric: 1.5rem;
   --leading-micro: 1rem;
@@ -181,10 +182,23 @@ input:focus-visible,
 }
 .button-text:hover:not(:disabled) { background: transparent; color: var(--brand-hover); text-decoration: none; }
 .button-text-inline-action { min-height: var(--leading-caption); padding: 0; font-size: var(--type-caption); line-height: var(--leading-caption); vertical-align: baseline; }
-.button.nav-login { font-size: var(--type-label); line-height: var(--leading-label); }
 
-.top-nav { --nav-item-inset: var(--space-3); padding-block-start: var(--space-1); background: var(--canvas); }
+.top-nav { --nav-item-inset: var(--space-3); padding-block-start: var(--space-1); background-color: var(--canvas); }
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  @media not (prefers-reduced-transparency: reduce) {
+    .top-nav[data-scrolled] {
+      --nav-selected-asset-surface: #ebeeeb;
+      background-color: color-mix(in srgb, var(--canvas) 72%, transparent);
+      -webkit-backdrop-filter: blur(10px) saturate(1.35);
+      backdrop-filter: blur(10px) saturate(1.35);
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .top-nav { transition: background-color var(--motion-short) ease-out; }
+    }
+  }
+}
 .nav-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-1); margin-left: auto; padding-block: var(--space-2); }
+.nav-actions-public { gap: var(--space-2); }
 .asset-icon { width: 1.25rem; height: 1.25rem; flex: 0 0 auto; overflow: visible; }
 .asset-icon-image { display: block; overflow: hidden; border-radius: 50%; clip-path: circle(50% at 50% 50%); object-fit: cover; }
 .bitcoin-icon-fallback { display: grid; place-items: center; color: var(--text-secondary); font-size: var(--type-label); font-weight: 700; line-height: 1; }
@@ -409,13 +423,16 @@ details[open] > .popover-motion { opacity: 1; pointer-events: auto; }
 }
 .asset-switch-slider {
   right: auto;
-  background: var(--surface-muted);
+  background: var(--nav-selected-asset-surface, var(--surface-muted));
   pointer-events: none;
   visibility: hidden;
 }
 .asset-switch[data-slider-ready] .asset-switch-slider { visibility: visible; }
 @media (prefers-reduced-motion: no-preference) {
-  .asset-switch-slider[data-animate="true"] { transition: transform var(--motion-panel) ease-out, width var(--motion-panel) ease-out; }
+  .asset-switch-slider { transition: background-color var(--motion-short) ease-out; }
+  .asset-switch-slider[data-animate="true"] {
+    transition: background-color var(--motion-short) ease-out, transform var(--motion-panel) ease-out, width var(--motion-panel) ease-out;
+  }
 }
 .asset-tab { position: relative; isolation: isolate; z-index: 1; padding-inline: var(--nav-item-inset); color: var(--text-secondary); }
 .asset-tab::before {
@@ -424,7 +441,7 @@ details[open] > .popover-motion { opacity: 1; pointer-events: auto; }
 }
 .asset-tab[aria-current="page"] { color: var(--brand); }
 /* Paint the selected tab while the server-rendered navigation has no slider coordinates. */
-.asset-switch:not([data-slider-ready]) .asset-tab[aria-current="page"]::before { background: var(--surface-muted); }
+.asset-switch:not([data-slider-ready]) .asset-tab[aria-current="page"]::before { background: var(--nav-selected-asset-surface, var(--surface-muted)); }
 .asset-tab:focus-visible { outline-offset: calc(-1 * var(--focus-ring-width)); border-radius: var(--radius-control); }
 
 .product-table-scroll { container-type: inline-size; overflow-x: auto; }
@@ -680,7 +697,7 @@ details[open] > .popover-motion { opacity: 1; pointer-events: auto; }
   height: var(--button-small-height);
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
-  font-size: 1.25rem;
+  font-size: var(--type-title);
 }
 .calendar-header-button:hover { background: var(--surface-subtle); color: var(--text-primary); }
 .calendar-weekdays,
@@ -895,9 +912,14 @@ html:has(.modal-backdrop) { overflow: hidden; scrollbar-gutter: stable; }
   box-shadow: var(--shadow-popover);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .modal-backdrop-motion { transition: background-color var(--motion-panel) ease-in; }
+  .modal-backdrop-motion {
+    --modal-duration: var(--motion-panel);
+    transition: background-color var(--modal-duration) ease-in;
+  }
+  .modal-backdrop-motion-quick { --modal-duration: 80ms; }
+  .modal-backdrop-motion-quick[data-open="true"] { --modal-duration: var(--motion-short); }
   .modal-backdrop-motion > .modal-panel {
-    transition: opacity var(--motion-panel) ease-in, transform var(--motion-panel) ease-in;
+    transition: opacity var(--modal-duration) ease-in, transform var(--modal-duration) ease-in;
   }
   .modal-backdrop-motion[data-open="true"],
   .modal-backdrop-motion[data-open="true"] > .modal-panel { transition-timing-function: ease-out; }
@@ -983,7 +1005,7 @@ html:has(.modal-backdrop) { overflow: hidden; scrollbar-gutter: stable; }
 .yield-allocation-table th:nth-child(2) { width: 46%; }
 .yield-allocation-table td { padding-block: var(--table-cell-y); }
 .yield-allocation-table .yield-table-empty {
-  height: var(--table-row-min-height);
+  height: calc(var(--table-row-min-height) + var(--space-8));
   padding-block: var(--space-8);
   text-align: center;
   vertical-align: middle;
@@ -1142,3 +1164,11 @@ html:has(.modal-backdrop) { overflow: hidden; scrollbar-gutter: stable; }
   .metrics-panel { --metric-columns: 6; }
   .metrics-panel .metric-item:nth-child(n + 2)::before { content: ""; }
 }
+
+/* 品牌图形：颜色只引用 token，详见 docs/BRAND.md */
+.brand-lockup { display: inline-flex; align-items: center; color: var(--text-primary); }
+.brand-lockup svg { display: block; flex: none; }
+.brand-mark-coin { fill: var(--brand); }
+.brand-mark-ring { stroke: var(--brand-mark-accent); }
+.brand-wordmark-ink { fill: currentColor; }
+.brand-wordmark-accent { fill: var(--brand-mark-accent); }

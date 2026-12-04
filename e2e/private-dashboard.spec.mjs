@@ -65,7 +65,7 @@ test("private dashboard reaches a settled table state and switches assets", asyn
   await expect(table.getByRole("columnheader", { name: "有效 APR" })).toBeVisible();
   const usdt = page.getByRole("button", { name: "USDT", exact: true });
   const usdc = page.getByRole("button", { name: "USDC", exact: true });
-  const brand = page.getByRole("navigation").getByText("Stable Earn", { exact: true });
+  const brand = page.getByRole("navigation").locator(".brand-lockup");
   const slider = page.locator(".asset-switch-slider");
   const pill = { pseudo: "before" };
   const filled = "rgb(238, 241, 239)";
@@ -98,10 +98,12 @@ test("navigation shares the canvas and sits four pixels inside the dashboard car
   await expect(nav).toHaveCSS("background-color", canvas);
   await expect(nav).toHaveCSS("border-bottom-width", "0px");
   await expect(nav).toHaveCSS("padding-top", "4px");
-  const brandLabel = nav.getByText("Stable Earn", { exact: true });
-  await expect(brandLabel).toHaveCSS("font-size", "18px");
+  const brandLabel = nav.locator(".brand-lockup");
+  await expect(brandLabel).toContainText("Stable Earn");
+  await expect(brandLabel).toHaveCSS("height", "18px");
   const content = page.locator(".dashboard-content");
   const active = nav.getByRole("button", { name: "USDT", exact: true });
+  await expect(active).toHaveCSS("font-size", "16px");
   const slider = nav.locator(".asset-switch-slider");
   for (const [width, gutter] of [
     [375, 20], [502, 20], [639, 20], [640, 20], [1024, 40],
@@ -134,6 +136,31 @@ test("navigation shares the canvas and sits four pixels inside the dashboard car
     expect(brand.x - card.x).toBeCloseTo(4, 0);
     expect(card.x + card.width - more.x - more.width).toBeCloseTo(4, 0);
   }
+});
+
+test("sticky navigation shows frosted content only after the page scrolls", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/private");
+  await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");
+  const nav = page.getByRole("navigation", { name: "主导航" });
+  const slider = nav.locator(".asset-switch-slider");
+  const atTop = () => page.evaluate(() => window.scrollTo(0, 0));
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 900 });
+    await atTop();
+    await expect(nav).toHaveCSS("background-color", "rgb(248, 249, 248)");
+    await expect(nav).toHaveCSS("backdrop-filter", "none");
+    await expect(slider).toHaveCSS("background-color", "rgb(238, 241, 239)");
+    await page.evaluate(() => window.scrollTo(0, 160));
+    await expect(nav).toHaveCSS("backdrop-filter", "blur(10px) saturate(1.35)");
+    await expect(nav).not.toHaveCSS("background-color", "rgb(248, 249, 248)");
+    await expect(slider).toHaveCSS("background-color", "rgb(235, 238, 235)");
+    await expect(slider).toHaveCSS("transition-duration", "0s");
+    expect((await nav.boundingBox()).y).toBe(0);
+  }
+  await atTop();
+  await expect(nav).toHaveCSS("backdrop-filter", "none");
+  await expect(slider).toHaveCSS("background-color", "rgb(238, 241, 239)");
 });
 
 test("metric values align with the longest title in each row and reclaim space when it fits", async ({ page }) => {
@@ -196,7 +223,7 @@ test("metric titles show their explanations only on hover and do not pin them on
   for (const [label, description] of [
     ["组合有效 APR", "按各阶梯实际占用加权"],
     ["预计每日收益 · USDT", "按可用 APR 和实际档位计算"],
-    ["高息剩余额度", "APR ≥ 6% 各档已知剩余额度"],
+    ["剩余高息额度", "APR ≥ 6% 各档已知剩余额度"],
   ]) {
     const title = metrics.getByText(label, { exact: true });
     await expect(title).toHaveCSS("text-decoration-line", "underline");
@@ -453,7 +480,7 @@ test("header menu actions align with the account and match the navigation row he
   await expect(apiSettings).toHaveCSS("outline-offset", "0px");
 });
 
-test("signed-out navigation replaces the menu with a navigation-sized login action", async ({ page }) => {
+test("signed-out navigation replaces the menu with a standard primary login button", async ({ page }) => {
   const pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
   await page.goto("/?asset=USDC");
@@ -461,7 +488,9 @@ test("signed-out navigation replaces the menu with a navigation-sized login acti
   const login = nav.getByRole("button", { name: "登录", exact: true });
   await expect(nav.locator(".action-menu-trigger")).toHaveCount(0);
   await expect(login).toHaveClass(/button-primary/);
-  await expect(login).toHaveCSS("font-size", "15px");
+  await expect(login).toHaveCSS("font-size", "14px");
+  await expect(login).toHaveCSS("line-height", "20px");
+  await expect(login).toHaveCSS("height", "40px");
   await expect(login).toHaveCSS("text-decoration-line", "none");
   await login.click();
   await expect(page).toHaveURL(/\/private\?asset=USDC/);
@@ -1210,8 +1239,11 @@ test("API settings modal keeps its three sections, truthful account copy, and re
     await page.goto("/private?settings=api");
     const dialog = page.getByRole("dialog", { name: "数据源设置" });
     await expect(dialog).toBeVisible();
-    const sectionHeadings = await dialog.locator(".api-settings-body h3").allTextContents();
-    expect(sectionHeadings).toEqual(["配置 API", "钱包地址", "API 检测"]);
+    const sectionHeadings = dialog.getByRole("heading", { level: 3 });
+    await expect(sectionHeadings).toHaveText(["配置 API", "钱包地址", "API 检测"]);
+    for (const heading of await sectionHeadings.all()) {
+      await expect(heading).toHaveCSS("font-size", "14px");
+    }
     const modalBody = dialog.locator(".api-settings-body");
     const modalBodyBox = await modalBody.boundingBox();
     expect(modalBodyBox).not.toBeNull();
@@ -2233,6 +2265,10 @@ for (const viewport of [
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "USDT 持仓" })).toBeVisible();
+    const nav = page.getByRole("navigation", { name: "主导航" });
+    const calculator = await nav.getByRole("button", { name: "收益试算", exact: true }).boundingBox();
+    const login = await nav.getByRole("button", { name: "登录", exact: true }).boundingBox();
+    expect(login.x - calculator.x - calculator.width).toBeCloseTo(8, 0);
     const notice = page.locator(".sync-notice");
     await expect(notice.locator("p")).toHaveText(publicNoticeText);
     await expect(notice.locator('[data-icon="bell"]')).toBeVisible();
@@ -2355,6 +2391,8 @@ for (const viewport of [
     await waitForVisualAssets(page);
     const platformLogos = dialog.locator(".account-badge");
     await expect(dialog).toHaveCSS("width", viewport.name === "desktop" ? "672px" : "375px");
+    await expect(dialog.getByText("Binance Global", { exact: true })).toHaveCSS("font-size", "14px");
+    await expect(dialog.getByText("Bitget Wallet", { exact: true })).toHaveCSS("font-size", "14px");
     await expect(dialog.locator(".api-connection-row").first()).toHaveCSS("padding-block", "20px");
     await expect(platformLogos.first()).toHaveCSS("width", "40px");
     await expect(platformLogos).toHaveCount(9);

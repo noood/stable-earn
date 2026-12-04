@@ -221,7 +221,7 @@ test("local-only module failure preview shows the failure style and reload actio
   await expect(emptyState.locator("p")).toHaveText("页面加载失败，数据无法显示，请刷新页面。");
   const reload = emptyState.getByRole("button", { name: "刷新页面" });
   await expect(reload).toHaveClass(/button-text/);
-  await expect(reload).toHaveCSS("font-size", "15px");
+  await expect(reload).toHaveCSS("font-size", "16px");
   const scrollArea = page.locator(".product-table-scroll");
   const scrollBounds = await scrollArea.boundingBox();
   const reloadBounds = await reload.boundingBox();

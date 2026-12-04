@@ -507,7 +507,7 @@ function SourceEditor({ open, children }: { open: boolean; children: ReactNode }
 }
 
 function SourceSummary({ account, label, statusLabel, statusClass, description }: SourceSummaryProps) {
-  return <div className="flex min-w-0 items-center gap-3">{account && <AccountBadge account={account} />}<div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="type-label font-semibold">{label}</span><span className={`status-chip status-chip-compact ${statusClass}`}>{statusLabel}</span></div><p className="text-secondary type-caption mt-1">{description}</p></div></div>;
+  return <div className="flex min-w-0 items-center gap-3">{account && <AccountBadge account={account} />}<div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="type-body font-semibold">{label}</span><span className={`status-chip status-chip-compact ${statusClass}`}>{statusLabel}</span></div><p className="text-secondary type-caption mt-1">{description}</p></div></div>;
 }
 
 function SourceListSkeleton({ label, rows, showAction = false }: { label: string; rows: number; showAction?: boolean }) {

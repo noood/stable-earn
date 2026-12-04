@@ -33,7 +33,7 @@ visit(dashboard);
 assert.deepEqual(Object.keys(parts).sort(), ["body", "metrics", "notice"]);
 const load = moduleLoader();
 const ui = load("@/app/components/ui");
-const { DashboardSyncNotice, ProductTableEmptyState } = load("@/app/components/dashboard/dashboard-frame");
+const { DashboardSyncNotice, ProductTableEmptyState, remainingHighYieldLabel } = load("@/app/components/dashboard/dashboard-frame");
 const { DashboardMetricsSkeleton, metricDescriptions } = load("@/app/components/dashboard/dashboard-skeleton");
 const { dashboardReadState, serverReadFailureMessage } = load("@/lib/sync-notice");
 function render(part, overrides = {}) {
@@ -43,7 +43,7 @@ function render(part, overrides = {}) {
     bestProduct: { accountId: "test", rateCoverage: "complete", tiers: [{ min: 0, max: 100, apr: 10 }] }, highYieldLeft: 50, tierOneOverflow: 20,
     formatAmount: (value) => value.toFixed(2), highestProductApr: () => 10, accountName: () => "Test Exchange",
     assetProducts: [],
-    DashboardMetricsSkeleton, metricDescriptions, DashboardSyncNotice, ProductTableEmptyState,
+    DashboardMetricsSkeleton, metricDescriptions, DashboardSyncNotice, ProductTableEmptyState, remainingHighYieldLabel,
     ProductTableSkeletonRows: () => null,
     metricMotion: () => undefined,
     refreshDisabled: false, handleManualRefresh() {},
@@ -65,7 +65,7 @@ test("personal read failure keeps six metric cards with missing values instead o
   const html = render("metrics");
   assert.equal((html.match(/class="metric-value[^\"]*">—<\/p>/g) ?? []).length, 6);
   assert.match(html, /metric-item-highlight/);
-  for (const label of ["总持仓", "组合有效 APR", "预计每日收益", "最佳首档 APR", "高息剩余额度", "超出首档"]) assert.ok(html.includes(label));
+  for (const label of ["总持仓", "组合有效 APR", "预计每日收益", "最佳首档 APR", "剩余高息额度", "超出首档"]) assert.ok(html.includes(label));
   assert.doesNotMatch(html, /个持仓产品|暂无产品|未超出首档|已进入次档|Test Exchange|text-danger|尚未加载|skeleton/);
 });
 

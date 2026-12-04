@@ -75,44 +75,59 @@ test("USDT polling and manual refresh mark rows with newly unread attention even
   await expect(page.locator("[data-attention-highlight], [data-value-rolling]")).toHaveCount(0);
 });
 
-test("opening metrics display final values directly with reduced motion", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto(openingPreview);
-  const total = page.locator(".metric-item-highlight .metric-value");
-  await expect(total).toHaveText("2,660.00");
-  await expect(page.locator("[data-value-rolling]")).toHaveCount(0);
-  await expect(total.locator("output")).toHaveAttribute("aria-label", "2,660.00");
-});
-
-test("opening metrics roll once and expose the final value while counting", async ({ page }) => {
-  await pauseMetricRolls(page);
-  await page.goto(openingPreview);
-  const metric = page.locator(".metric-item-highlight");
-  const total = metric.locator(".metric-value");
-  await expect(metric).toHaveAttribute("data-value-rolling", "0");
-  await expect(total).toHaveText("0.00");
-  await expect(total.locator("output")).toHaveAttribute("aria-label", "2,660.00");
-  const durations = await page.evaluate(() => window.metricClocks.map((clock) => clock.effect.getTiming().duration));
-  expect(durations.length).toBeGreaterThan(0);
-  expect(durations.every((duration) => duration === 400)).toBe(true);
-  const samples = await total.evaluate(async (element) => {
-    const displayed = [];
-    for (const time of [49, 51, 99, 101, 199, 201, 349, 351, 399]) {
-      window.metricClocks.forEach((clock) => { clock.currentTime = time; });
-      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      displayed.push(element.textContent);
-    }
-    return displayed;
+for (const preview of [
+  {
+    pageName: "private",
+    path: openingPreview,
+    finalTotal: "2,660.00",
+    samples: ["0.00", "332.50", "332.50", "665.00", "997.50", "1,330.00", "1,995.00", "2,327.50", "2,327.50"],
+  },
+  {
+    pageName: "signed-out",
+    path: "/",
+    finalTotal: "930.00",
+    samples: ["0.00", "116.25", "116.25", "232.50", "348.75", "465.00", "697.50", "813.75", "813.75"],
+  },
+]) {
+  test(`${preview.pageName} opening metrics display final values directly with reduced motion`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(preview.path);
+    const total = page.locator(".metric-item-highlight .metric-value");
+    await expect(total).toHaveText(preview.finalTotal);
+    await expect(page.locator("[data-value-rolling]")).toHaveCount(0);
+    await expect(total.locator("output")).toHaveAttribute("aria-label", preview.finalTotal);
   });
-  expect(samples).toEqual(["0.00", "332.50", "332.50", "665.00", "997.50", "1,330.00", "1,995.00", "2,327.50", "2,327.50"]);
-  await page.evaluate(() => window.metricClocks.forEach((clock) => clock.finish()));
-  await expect(total).toHaveText("2,660.00");
-  await expect(page.locator("[data-value-rolling]")).toHaveCount(0);
-  await page.getByRole("button", { name: "USDC", exact: true }).click();
-  await expect(metric).toContainText("总持仓 · USDC");
-  await expect(page.locator("[data-value-rolling]")).toHaveCount(0);
-  expect(await page.evaluate(() => window.metricClocks.length)).toBe(durations.length);
-});
+
+  test(`${preview.pageName} opening metrics roll once and expose the final value while counting`, async ({ page }) => {
+    await pauseMetricRolls(page);
+    await page.goto(preview.path);
+    const metric = page.locator(".metric-item-highlight");
+    const total = metric.locator(".metric-value");
+    await expect(metric).toHaveAttribute("data-value-rolling", "0");
+    await expect(total).toHaveText("0.00");
+    await expect(total.locator("output")).toHaveAttribute("aria-label", preview.finalTotal);
+    const durations = await page.evaluate(() => window.metricClocks.map((clock) => clock.effect.getTiming().duration));
+    expect(durations.length).toBeGreaterThan(0);
+    expect(durations.every((duration) => duration === 400)).toBe(true);
+    const samples = await total.evaluate(async (element) => {
+      const displayed = [];
+      for (const time of [49, 51, 99, 101, 199, 201, 349, 351, 399]) {
+        window.metricClocks.forEach((clock) => { clock.currentTime = time; });
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        displayed.push(element.textContent);
+      }
+      return displayed;
+    });
+    expect(samples).toEqual(preview.samples);
+    await page.evaluate(() => window.metricClocks.forEach((clock) => clock.finish()));
+    await expect(total).toHaveText(preview.finalTotal);
+    await expect(page.locator("[data-value-rolling]")).toHaveCount(0);
+    await page.getByRole("button", { name: "USDC", exact: true }).click();
+    await expect(metric).toContainText("总持仓 · USDC");
+    await expect(page.locator("[data-value-rolling]")).toHaveCount(0);
+    expect(await page.evaluate(() => window.metricClocks.length)).toBe(durations.length);
+  });
+}
 
 test("manual refresh rolls changed metrics steadily and flashes the entire attention row in pale red", async ({ page }) => {
   await pauseMetricRolls(page);
