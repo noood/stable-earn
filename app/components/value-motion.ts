@@ -10,7 +10,7 @@ function numericValue(text: string) {
   return Number.isFinite(value) ? value : null;
 }
 
-function flashAttention(element: HTMLElement, step: number) {
+export function flashAttention(element: HTMLElement, step: number) {
   element.dataset.attentionHighlight = String(step);
   const preference = matchMedia("(prefers-reduced-motion: no-preference)");
   const style = getComputedStyle(element);
@@ -29,13 +29,6 @@ function flashAttention(element: HTMLElement, step: number) {
     cancel();
     delete element.dataset.attentionHighlight;
   };
-}
-
-export function useAttentionHighlight(ref: RefObject<HTMLElement | null>, step?: number) {
-  useLayoutEffect(() => {
-    const element = ref.current;
-    if (element && step !== undefined) return flashAttention(element, step);
-  }, [ref, step]);
 }
 
 export function useMetricMotion(

@@ -16,7 +16,6 @@ import { formatStartupRequestTiming } from "@/lib/startup-timing-format";
 import { effectiveApr, formatAmount, type Asset, type HoldingMap, type HoldingPosition, type HoldingSyncState, type Product, type ProductChangeEvent, type ProductHistorySummary, type ProductKind } from "@/lib/domain";
 import { mergeProductHistorySummaries } from "@/lib/product-history-state";
 import { startDashboardPolling } from "@/lib/dashboard-polling";
-import { newlyUnreadAttentionProducts, type RefreshAttentionSnapshot } from "@/lib/dashboard-refresh-attention";
 import { applyProductOverride, manualFirstTierIsUnlimited, productOverrideForSave, productTermDays, productTypeSelectionAvailable, type ProductOverride, type ProductOverrideMap } from "@/lib/product-overrides";
 import { productInformationIssues, productParticipatesInInterest } from "@/lib/product-status";
 import { displayProductKind, productKindLabel } from "@/lib/product-kind";
@@ -184,8 +183,8 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   const [metricRoll, setMetricRoll] = useState<DashboardMetricRoll | null>({ id: 0 });
   const currentMetricValues = useRef<DashboardMetricTexts | null>(null);
   const manualMetricRollId = useRef(0);
-  const [attentionFlash, setAttentionFlash] = useState<{ step: number; productIds: Set<string> } | null>(null);
-  const currentAttentionSnapshot = useRef<RefreshAttentionSnapshot | null>(null);
+  const [attentionFlash, setAttentionFlash] = useState<number>();
+  const attentionFlashId = useRef(0);
   const valueViewVersion = useRef(0);
   const motionPreviewStep = useRef(0);
   const previewScenario = localPreview && typeof window !== "undefined"
@@ -213,9 +212,8 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
 
   function clearValueMotion() {
     valueViewVersion.current += 1;
-    currentAttentionSnapshot.current = null;
     setMetricRoll(null);
-    setAttentionFlash(null);
+    setAttentionFlash(undefined);
   }
 
   function selectAsset(nextAsset: Asset) {
@@ -403,11 +401,10 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     const generation = productRequestGenerationRef.current;
     const startedAt = options?.startedAt ?? performance.now();
     const refreshingDaily = !options?.manual && !options?.cacheOnly && dailyRefreshPendingRef.current;
-    const isLaterRefresh = !refreshingDaily && (options?.manual || options?.silent);
-    const step = valueRefreshPreview && !options?.response && !options?.cacheOnly ? ++motionPreviewStep.current : 0;
-    const before = step && isLaterRefresh ? currentAttentionSnapshot.current : null;
+    const isLaterRefresh = options?.manual || options?.silent;
+    const previewStep = valueRefreshPreview && !options?.response && !options?.cacheOnly ? ++motionPreviewStep.current : 0;
     const viewVersion = valueViewVersion.current;
-    if (step) setAttentionFlash(null);
+    if (isLaterRefresh) setAttentionFlash(undefined);
     const diagnosticKey = options?.cacheOnly ? "product-cache" : options?.manual ? "manual-refresh" : refreshingDaily ? "daily-refresh" : "product-poll";
     const diagnosticLabel = options?.cacheOnly ? "产品缓存读取" : options?.manual ? "手动刷新" : refreshingDaily ? "每日刷新请求" : "产品缓存轮询";
     let response: Response | null = null;
@@ -446,7 +443,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     if (options?.manual || refreshingDaily) setRefreshingExchange(true);
     try {
       const endpoint = options?.cacheOnly ? { url: productsEndpoint, method: "GET" as const } : refreshEndpoint(options?.manual);
-      const url = step ? `${endpoint.url}&motionStep=${step}` : endpoint.url;
+      const url = previewStep ? `${endpoint.url}&motionStep=${previewStep}` : endpoint.url;
       if (!options?.response) lastProductRequestAtRef.current = performance.now();
       response = await (options?.response ?? fetch(url, { method: endpoint.method, cache: "no-store" }));
       if (generation !== productRequestGenerationRef.current) return false;
@@ -527,10 +524,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
       } else if (!options?.cacheOnly) {
         setMetricRoll((roll) => roll?.target ? null : roll);
       }
-      if (before && completedInSameView) {
-        const productIds = newlyUnreadAttentionProducts(before, incomingEvents, new Set(nextProducts.map(({ id }) => id)));
-        if (productIds.size) setAttentionFlash({ step, productIds });
-      }
+      if (isLaterRefresh && completedInSameView) setAttentionFlash(++attentionFlashId.current);
       const updatedAt = data.cache?.updatedAt
         ?? data.fetchedAt
         ?? data.rates.reduce<string | null>((latest, rate) => !latest || rate.fetchedAt > latest ? rate.fetchedAt : latest, null);
@@ -908,11 +902,6 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   useLayoutEffect(() => {
     currentMetricValues.current = historyAvailable && !editing ? metricValues : null;
   });
-  useLayoutEffect(() => {
-    currentAttentionSnapshot.current = valueRefreshPreview && asset === "USDT" && historyAvailable && !editing
-      ? { productIds: new Set(assetProducts.map(({ id }) => id)), eventIds: new Set(changeEvents.map(({ id }) => id)) }
-      : null;
-  }, [asset, assetProducts, changeEvents, editing, historyAvailable, valueRefreshPreview]);
   function metricMotion(key: keyof DashboardMetricTexts) {
     if (metricRoll?.target?.[key] !== metricValues[key]) return;
     const from = metricRoll.id === 0 ? "0" : metricRoll.from?.[key];
@@ -1114,7 +1103,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
               : isDemo || localPreview ? undefined : (cursor: string | null) => loadProductHistoryPage(listedProduct.id, cursor);
             const historySummary = historySummaries === undefined ? undefined : historySummaries.find((summary) => summary.productId === listedProduct.id)
               ?? { productId: listedProduct.id, eventCount: 0, unreadCount: 0 };
-            const highlightStep = attentionFlash?.productIds.has(listedProduct.id) ? attentionFlash.step : undefined;
+            const highlightStep = editing ? undefined : attentionFlash;
             return <ProductRow key={listedProduct.id} highlightStep={highlightStep} product={displayProduct} baseProduct={baseProduct} manualSettings={manualSettings} holdingTiming={holdingTimingByProduct.get(listedProduct.id)} holding={activeHoldings[listedProduct.id] ?? 0} holdingAvailable={holdingIsKnown(baseProduct)} holdingSyncState={holdingSyncStates?.[listedProduct.id]} editing={editing} editable={isDemo || (baseProduct.holdingDataMode === "manual" && !apiHoldingSource)} saving={savingHoldings} manualProduct={isManualProduct} typeSelectionAvailable={typeSelectionAvailable} apiDeleteDisabled={apiDeleteBlocked} apiDeleteDisabledReason={apiDeleteDisabledReason} rateFallbackAt={baseProduct.productDataMode === "api" ? rateFallbacks[listedProduct.id] : undefined} holdingFallbackAt={!isDemo && holdingFromApi ? holdingFallbacks[listedProduct.id] : undefined} changeEvents={changeEvents.filter((event) => event.productId === listedProduct.id)} historySummary={historySummary} loadHistoryPage={loadHistoryPage} readOnlyHistoryPreview={isHistoryPreviewProduct} onEventsRead={(readAt, eventIds, summary) => {
               if (summary) setHistorySummaries((current) => mergeProductHistorySummaries(current, [summary]));
               const readIds = new Set(eventIds);

@@ -18,6 +18,16 @@ visit(source);
 assert.equal(functions.length, 3);
 const code = ts.transpileModule(functions.join("\n"), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 
+function createRefresh(deps) {
+  const bindings = {
+    currentMetricValues: { current: null },
+    attentionFlashId: { current: 0 },
+    ...deps,
+  };
+  for (const [, name] of code.matchAll(/\b(set[A-Z]\w*)\(/g)) bindings[name] ??= () => {};
+  return new Function(...Object.keys(bindings), `${code}; return refreshRates;`)(...Object.values(bindings));
+}
+
 test("daily opening and manual refresh use POST; ordinary cache polling stays GET", async () => {
   const requests = [], methods = [];
   const deps = {
@@ -38,12 +48,11 @@ test("daily opening and manual refresh use POST; ordinary cache polling stays GE
       }) };
     },
   };
-  for (const [, name] of code.matchAll(/\b(set[A-Z]\w*)\(/g)) deps[name] = () => {};
-  const refresh = new Function(...Object.keys(deps), `${code}; return refreshRates;`)(...Object.values(deps));
-  await refresh({});
-  await refresh({}, { silent: true });
-  await refresh({}, { silent: true });
-  await refresh({}, { manual: true });
+  const refresh = createRefresh(deps);
+  assert.equal(await refresh({}), true);
+  assert.equal(await refresh({}, { silent: true }), true);
+  assert.equal(await refresh({}, { silent: true }), true);
+  assert.equal(await refresh({}, { manual: true }), true);
   assert.deepEqual(requests, ["/products?visit=1", "/products?visit=1", "/products", "/products?refresh=1"]);
   assert.deepEqual(methods, ["POST", "POST", "GET", "POST"]);
   assert.equal(deps.dailyRefreshPendingRef.current, false);
@@ -69,8 +78,7 @@ test("startup diagnostics distinguish a daily refresh request from a later cache
       }) };
     },
   };
-  for (const [, name] of code.matchAll(/\b(set[A-Z]\w*)\(/g)) deps[name] = () => {};
-  const refresh = new Function(...Object.keys(deps), `${code}; return refreshRates;`)(...Object.values(deps));
+  const refresh = createRefresh(deps);
   await refresh({});
   await refresh({}, { silent: true });
 
@@ -106,8 +114,7 @@ for (const scenario of [
         }) };
       },
     };
-    for (const [, name] of code.matchAll(/\b(set[A-Z]\w*)\(/g)) deps[name] = () => {};
-    const refresh = new Function(...Object.keys(deps), `${code}; return refreshRates;`)(...Object.values(deps));
+    const refresh = createRefresh(deps);
     await refresh({}, { cacheOnly: true });
     assert.equal(deps.dailyRefreshPendingRef.current, scenario.pending);
     assert.equal(diagnostics.some(([key, , message]) => key === "daily-refresh" && message.includes("无需请求")), !scenario.pending);
@@ -128,6 +135,7 @@ for (const scenario of [
 ]) {
   test(`dashboard displays API holdings without a second browser save: ${scenario.name}`, async () => {
     const writes = [];
+    const flashSteps = [];
     let displayed;
     const data = {
       products: ["bitget", "binance"].map((id) => ({ id, holdingDataMode: "api" })),
@@ -145,18 +153,19 @@ for (const scenario of [
       holdingsRef: { current: {} },
       refreshInFlightRef: { current: false }, productRequestGenerationRef: { current: 0 }, dailyRefreshPendingRef: { current: Boolean(scenario.daily) },
       manualProductPayload: (product) => product,
+      setHoldings: (value) => { displayed = value; },
+      setAttentionFlash: (step) => { flashSteps.push(step); },
       fetch: async (_url, options) => {
         if (options?.method === "PUT") writes.push(JSON.parse(options.body));
         return { ok: true, json: async () => options?.method === "PUT" ? {} : data };
       },
     };
-    for (const [, name] of code.matchAll(/\b(set[A-Z]\w*)\(/g)) deps[name] = () => {};
-    deps.setHoldings = (value) => { displayed = value; };
-    const refresh = new Function(...Object.keys(deps), `${code}; return refreshRates;`)(...Object.values(deps));
+    const refresh = createRefresh(deps);
     const read = await refresh({}, { silent: scenario.silent, cacheOnly: scenario.cacheOnly });
     assert.equal(read, true);
     if (scenario.cacheOnly) assert.equal(deps.dailyRefreshPendingRef.current, true);
     assert.deepEqual(displayed, data.holdingUpdates);
+    assert.deepEqual(flashSteps, scenario.silent ? [undefined, 1] : []);
     assert.deepEqual(writes, []);
   });
 }

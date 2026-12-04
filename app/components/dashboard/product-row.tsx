@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { ProductHistory, type ProductHistoryPage } from "@/app/components/product-history";
 import { AccountBadge, HoldingSummary, ProductAprChip, TableCell } from "@/app/components/ui";
 import { HoldingInput, InlineSelect, ManualAprInput, ManualLimitInput, ManualTermInput } from "@/app/components/dashboard/product-inputs";
@@ -10,7 +10,6 @@ import { dateOnlyFromTimestamp, formatShortDate, manualFirstTierIsUnlimited, pro
 import { holdingSyncNote, productCapacityIsIncomplete, productInformationIssues, productInformationNote, type ProductInformationIssue } from "@/lib/product-status";
 import { apiFieldCapability } from "@/lib/api-capabilities";
 import { effectiveAprText, rateHeadlineFor } from "@/lib/product-rate-presentation";
-import { useAttentionHighlight } from "@/app/components/value-motion";
 import { accounts } from "@/lib/seed-data";
 import { hasCompletePurchaseTiming, type HoldingTiming } from "@/lib/holding-timing";
 import { displayProductKind, productKindLabel } from "@/lib/product-kind";
@@ -20,15 +19,13 @@ const productKindOptions = (["flexible", "fixed", "limited"] as const)
   .map((value) => ({ value, label: productKindLabel(value) }));
 
 export function ProductRow({ product, baseProduct, manualSettings, holdingTiming, holding, holdingAvailable, holdingSyncState, editing, editable, saving, manualProduct, typeSelectionAvailable = false, apiDeleteDisabled, apiDeleteDisabledReason, rateFallbackAt, holdingFallbackAt, highlightStep, changeEvents, historySummary, loadHistoryPage, readOnlyHistoryPreview = false, onEventsRead, onHoldingChange, onOverrideChange, onManualProductChange, onDelete }: { product: Product; baseProduct: Product; manualSettings?: ProductOverride; holdingTiming?: HoldingTiming; holding: number; holdingAvailable: boolean; holdingSyncState?: HoldingSyncState; editing: boolean; editable: boolean; saving: boolean; manualProduct: boolean; typeSelectionAvailable?: boolean; apiDeleteDisabled: boolean; apiDeleteDisabledReason?: string; rateFallbackAt?: string; holdingFallbackAt?: string; highlightStep?: number; changeEvents: ProductChangeEvent[]; historySummary?: ProductHistorySummary; loadHistoryPage?: (cursor: string | null) => Promise<ProductHistoryPage>; readOnlyHistoryPreview?: boolean; onEventsRead: (readAt: string, eventIds: string[], summary?: ProductHistorySummary) => void; onHoldingChange: (value: number) => void; onOverrideChange: (patch: Partial<ProductOverride>) => void; onManualProductChange: (patch: ManualProductPatch) => void; onDelete: () => void }) {
-  const rowRef = useRef<HTMLTableRowElement>(null);
-  useAttentionHighlight(rowRef, highlightStep);
   const account = accounts.find((item) => item.id === product.accountId)!;
   const hasApiTiming = hasCompletePurchaseTiming(holdingTiming, holding);
   const productInfoIssues = productInformationIssues(product, manualSettings, hasApiTiming, holdingAvailable && holding > 0);
   const effectiveApr = effectiveAprText(product, holding, holdingAvailable && productInfoIssues.length === 0);
   const selectedKind = displayProductKind(product);
   return (
-    <tr ref={rowRef} className={`product-row ${!editing && holdingAvailable && holding <= 0 ? "product-row-empty" : ""}`}>
+    <tr className={`product-row ${!editing && holdingAvailable && holding <= 0 ? "product-row-empty" : ""}`}>
       <TableCell>
         {editing && manualProduct
           ? <ManualProductIdentityEditor product={baseProduct} account={account} disabled={saving} onChange={onManualProductChange} onDelete={onDelete} />
@@ -39,7 +36,7 @@ export function ProductRow({ product, baseProduct, manualSettings, holdingTiming
       <TableCell><ProductTierSummary product={product} baseProduct={baseProduct} manualSettings={manualSettings} holdingTiming={holdingTiming} holding={holding} rateFallbackAt={rateFallbackAt} editor={editing ? { saving, manualProduct, onOverrideChange, onManualProductChange } : undefined} /></TableCell>
       <TableCell><ProductHolding product={product} account={account} holding={holding} holdingAvailable={holdingAvailable} holdingSyncState={holdingSyncState} editing={editing} editable={editable} saving={saving} holdingFallbackAt={holdingFallbackAt} productInfoIssues={productInfoIssues} onHoldingChange={onHoldingChange} /></TableCell>
       <TableCell className="type-body font-semibold tabular-nums">{effectiveApr ?? <span className="text-subtle font-normal">—</span>}</TableCell>
-      <TableCell className="product-history-cell"><ProductHistory productId={product.id} events={changeEvents} summary={historySummary} loadPage={loadHistoryPage} onEventsRead={onEventsRead} readOnlyPreview={readOnlyHistoryPreview} /></TableCell>
+      <TableCell className="product-history-cell"><ProductHistory productId={product.id} events={changeEvents} summary={historySummary} loadPage={loadHistoryPage} onEventsRead={onEventsRead} readOnlyPreview={readOnlyHistoryPreview} highlightStep={highlightStep} /></TableCell>
     </tr>
   );
 }
