@@ -1,5 +1,6 @@
 import { useLayoutEffect, type RefObject } from "react";
 import { formatAmount } from "@/lib/domain";
+import { readMotionDuration } from "./css-time";
 
 export type MetricMotion = { from: string; id: number };
 
@@ -17,7 +18,7 @@ function flashAttention(element: HTMLElement, step: number) {
     { backgroundColor: "color-mix(in srgb, var(--danger-surface) 25%, var(--surface))" },
     { backgroundColor: style.backgroundColor },
   ], {
-    duration: parseFloat(style.getPropertyValue("--motion-value-highlight")),
+    duration: readMotionDuration(style, "--motion-value-highlight"),
     easing: "ease-out",
   }) : null;
 
@@ -58,7 +59,7 @@ export function useMetricMotion(
     }
 
     const format = value.endsWith("%") ? (amount: number) => `${amount.toFixed(2)}%` : formatAmount;
-    const duration = parseFloat(getComputedStyle(metric).getPropertyValue("--motion-value-roll"));
+    const duration = readMotionDuration(getComputedStyle(metric), "--motion-value-roll");
     const clock = displayedValue.animate([], { duration, easing: "steps(8, end)", fill: "both" });
     let progress = 0;
     let frameId: number | undefined;
