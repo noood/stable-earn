@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import { remainingHighYieldLabel } from "@/app/components/dashboard/dashboard-frame";
 import { HoldingInput, InlineSelect } from "@/app/components/dashboard/product-inputs";
 import { ProductTierSummary } from "@/app/components/dashboard/product-row";
 import { AccountBadge, ActionButton, Checkbox, ModalFrame, SectionIntro } from "@/app/components/ui";
@@ -13,9 +14,9 @@ import { accounts } from "@/lib/seed-data";
 import { calculateFirstTierYield } from "@/lib/yield-calculator";
 
 const assetOptions = assets.map((asset) => ({ value: asset, label: asset }));
-const title = "额度分配";
+const title = "新资金分配";
 
-export function YieldCalculator({ initialAsset, products, holdings, isHoldingKnown, overrides, holdingTimingByProduct, rateFallbacks, sumFirstTierOverflow, now, onClose }: {
+type YieldCalculatorInput = {
   initialAsset: Asset;
   products: readonly Product[];
   holdings: HoldingMap;
@@ -25,8 +26,19 @@ export function YieldCalculator({ initialAsset, products, holdings, isHoldingKno
   rateFallbacks: Readonly<Record<string, string>>;
   sumFirstTierOverflow: (products: readonly Product[]) => number;
   now: number;
+};
+
+export function YieldCalculator({ open, openingId, onClose, ...input }: YieldCalculatorInput & {
+  open: boolean;
+  openingId: number;
   onClose: () => void;
 }) {
+  return <ModalFrame ariaLabel={title} title={title} open={open} onClose={onClose} animate="quick" bodyClassName="yield-calculator">
+    <YieldCalculatorContents key={openingId} {...input} />
+  </ModalFrame>;
+}
+
+function YieldCalculatorContents({ initialAsset, products, holdings, isHoldingKnown, overrides, holdingTimingByProduct, rateFallbacks, sumFirstTierOverflow, now }: YieldCalculatorInput) {
   const inputId = useId();
   const availableId = useId();
   const resultsTitleId = useId();
@@ -54,7 +66,7 @@ export function YieldCalculator({ initialAsset, products, holdings, isHoldingKno
   }
 
   return (
-    <ModalFrame ariaLabel={title} title={title} onClose={onClose} animate bodyClassName="yield-calculator">
+    <>
       <div className="yield-input">
         <SectionIntro title={<label htmlFor={inputId}>待投入金额</label>} />
         <HoldingInput id={inputId} ariaLabel={`待投入金额（${asset}）`} describedBy={availableId} maxDecimals={2} asset={asset} disabled={false}
@@ -62,7 +74,7 @@ export function YieldCalculator({ initialAsset, products, holdings, isHoldingKno
             className="yield-asset-select inline-select-trigger-primary" onChange={selectAsset} />}
           trailingContent={<span id={availableId} className="yield-available type-caption text-muted">
             <span aria-hidden="true">/</span>
-            <span>{highYieldOnly ? "剩余高息额度" : "剩余首档额度"} <strong className="font-semibold tabular-nums">{totalAvailable}</strong></span>
+            <span>{highYieldOnly ? remainingHighYieldLabel : "剩余首档额度"} <strong className="font-semibold tabular-nums">{totalAvailable}</strong></span>
           </span>}
           value={filledFromOverflow ? Number(prefilledAmount) || 0 : amount}
           valueLabel={amount < 0.01 ? prefilledAmount : undefined}
@@ -87,7 +99,7 @@ export function YieldCalculator({ initialAsset, products, holdings, isHoldingKno
           <table className="yield-allocation-table" aria-label="分配明细">
             <thead><tr><th scope="col">平台与产品类型</th><th scope="col">产品信息</th><th scope="col">分配金额</th></tr></thead>
             <tbody>
-              {result.allocations.length === 0 && <tr><td colSpan={3} className="yield-table-empty type-label font-semibold text-muted">{emptyMessage}</td></tr>}
+              {result.allocations.length === 0 && <tr><td colSpan={3} className="yield-table-empty type-body font-semibold text-muted">{emptyMessage}</td></tr>}
               {result.allocations.map(({ product, amount: placed, dailyIncome }) => {
                 const account = accounts.find((account) => account.id === product.accountId);
                 return <tr key={product.id}>
@@ -114,6 +126,6 @@ export function YieldCalculator({ initialAsset, products, holdings, isHoldingKno
         </div>
         <p className="mt-2 type-caption text-muted">未计入转账手续费、锁定期以及产品资格等，仅作计算，不构成投资建议。</p>
       </section>
-    </ModalFrame>
+    </>
   );
 }

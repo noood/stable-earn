@@ -32,6 +32,8 @@ yarn-error.log*
 .env*
 !.env.example
 .dev.vars*
+/.agents/skills/oil-ui
+/.claude/skills/oil-ui
 
 # deployment and generated files
 .vercel

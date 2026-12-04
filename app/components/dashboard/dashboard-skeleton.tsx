@@ -1,7 +1,7 @@
 "use client";
 
 import { ActionButton, Metric, MetricsPanel, MetricSkeleton, TableCell } from "@/app/components/ui";
-import { DashboardFooter, DashboardPageFrame, DashboardProductTableSection, DashboardSyncNotice, NavigationMenuPlaceholder, ProductTableEmptyState } from "@/app/components/dashboard/dashboard-frame";
+import { DashboardFooter, DashboardPageFrame, DashboardProductTableSection, DashboardSyncNotice, NavigationMenuPlaceholder, ProductTableEmptyState, remainingHighYieldLabel } from "@/app/components/dashboard/dashboard-frame";
 import type { Asset } from "@/lib/domain";
 import { minimumOpportunityApr } from "@/lib/opportunity-policy";
 
@@ -17,7 +17,7 @@ export function DashboardMetricsSkeleton({ asset = null }: { asset?: Asset | nul
     { label: "组合有效 APR", description: metricDescriptions.portfolioApr },
     { label: asset ? `预计每日收益 · ${asset}` : undefined, description: metricDescriptions.dailyIncome },
     { label: "最佳首档 APR" },
-    { label: "高息剩余额度", description: metricDescriptions.highYieldLeft },
+    { label: remainingHighYieldLabel, description: metricDescriptions.highYieldLeft },
     { label: "超出首档" },
   ];
   return <>{metrics.map((metric, index) => <MetricSkeleton key={metric.label ?? index} highlight={index === 0} {...metric} />)}</>;
@@ -78,7 +78,7 @@ export function DashboardModuleFailure({ asset = null, onAssetChange }: { asset?
           <Metric label="组合有效 APR" description={metricDescriptions.portfolioApr} value="—" />
           <Metric label={asset ? `预计每日收益 · ${asset}` : "预计每日收益"} description={metricDescriptions.dailyIncome} value="—" />
           <Metric label="最佳首档 APR" value="—" />
-          <Metric label="高息剩余额度" description={metricDescriptions.highYieldLeft} value="—" />
+          <Metric label={remainingHighYieldLabel} description={metricDescriptions.highYieldLeft} value="—" />
           <Metric label="超出首档" value="—" />
         </MetricsPanel>
 

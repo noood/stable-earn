@@ -7,6 +7,8 @@ const previewAt = "2026-10-06T10:00:00.000Z";
 const sourceAt = "2026-10-05T04:34:00.000Z";
 const identityKey = "bitget-wallet-morph:2818:0x9131eb40bd0bdce73c72755f1bb2cf39a9453341";
 const referenceApr = 6.73;
+// Isolate dialog screenshots from dashboard content visible around rounded corners.
+const sourceDialogScreenshotStyle = "main > :not(.modal-backdrop) { opacity: 0; }";
 
 function bgwProduct(patch = {}) {
   return {
@@ -192,7 +194,7 @@ test("BGW direct APR is consistent in the row, portfolio and daily estimate", as
   await expect(metric("组合有效 APR")).toHaveText("6.72%");
   await expect(metric("预计每日收益 · USDC")).toHaveText("1.84");
   await expect(metric("最佳首档 APR · Bitget Wallet")).toHaveText("6.72%");
-  await expect(metric("高息剩余额度")).toHaveText("不限");
+  await expect(metric("剩余高息额度")).toHaveText("不限");
   await expect(page.locator(".metrics-panel")).not.toContainText("APY");
 });
 
@@ -405,7 +407,7 @@ for (const width of [1280, 375]) {
     await expect(walletRow).not.toContainText("整体 APR");
     await expect(dialog).not.toContainText("无需私钥");
     await expect(dialog).toHaveCSS("transform", "none");
-    await expect(dialog).toHaveScreenshot(`bgw-wallet-settings-${width}.png`, { animations: "disabled" });
+    await expect(dialog).toHaveScreenshot(`bgw-wallet-settings-${width}.png`, { animations: "disabled", style: sourceDialogScreenshotStyle });
     await walletRow.getByRole("button", { name: "添加", exact: true }).click();
     const input = walletRow.getByRole("textbox", { name: "钱包地址", exact: true });
     await input.scrollIntoViewIfNeeded();
@@ -456,8 +458,7 @@ for (const width of [1280, 375]) {
     await expect(walletMenu).toHaveCSS("opacity", "1");
     const screenshot = await dialog.screenshot({
       animations: "disabled",
-      // The notice behind the rounded dialog corners is covered by its own viewport snapshots.
-      style: ".sync-notice { visibility: hidden; }",
+      style: sourceDialogScreenshotStyle,
     });
     expect(screenshot).toMatchSnapshot(`bgw-configured-source-menu-${width}.png`);
     const removeWallet = dialog.getByRole("button", { name: "移除钱包", exact: true });

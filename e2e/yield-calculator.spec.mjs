@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 const previewAt = "2026-10-06T10:00:00.000Z";
 const calculatorButton = (page) => page.getByRole("navigation").getByRole("button", { name: "收益试算", exact: true });
-const calculator = (page) => page.getByRole("dialog", { name: "额度分配", exact: true });
+const calculator = (page) => page.getByRole("dialog", { name: "新资金分配", exact: true });
 const amountInput = (dialog) => dialog.getByRole("textbox", { name: /金额/ });
 const allocationRows = (dialog) => dialog.getByRole("table", { name: "分配明细" }).locator("tbody tr");
 const resultSummary = (dialog) => dialog.locator(".yield-result-summary");
@@ -11,6 +11,43 @@ const textLeft = (locator) => locator.evaluate((element) => {
   const range = document.createRange();
   range.selectNodeContents(element);
   return range.getBoundingClientRect().left;
+});
+
+test("calculator eases out and resets its inputs if reopened during the exit", async ({ page }) => {
+  // Pause the real backdrop transition so assertions do not race the short exit.
+  await page.addInitScript(() => {
+    document.addEventListener("transitionrun", (event) => {
+      const backdrop = event.target;
+      if (event.propertyName !== "background-color" || !backdrop.matches('.modal-backdrop[data-open="false"]')
+        || !backdrop.querySelector(".yield-calculator")) return;
+      backdrop.getAnimations().forEach((animation) => animation.pause());
+    });
+  });
+  await page.goto("/");
+  const button = calculatorButton(page);
+  const dialog = calculator(page);
+  const backdrop = page.locator(".modal-backdrop").filter({ has: page.locator(".yield-calculator") });
+  await button.click();
+  await expect(dialog).toHaveCSS("transition-duration", "0.12s, 0.12s");
+  await expect(dialog).toHaveCSS("opacity", "1");
+  await amountInput(dialog).fill("100");
+  await page.keyboard.press("Escape");
+  await expect(backdrop).toHaveAttribute("inert", "");
+  await expect(backdrop).toHaveCSS("transition-timing-function", "ease-in");
+  const exitDuration = await backdrop.evaluate((element) => element.getAnimations()[0]?.effect.getTiming().duration);
+  expect(exitDuration).toBe(80);
+  await expect(button).toBeFocused();
+  await button.press("Enter");
+  await expect(dialog).toBeVisible();
+  await expect(amountInput(dialog)).toHaveValue("");
+  await expect(dialog.getByRole("button", { name: "关闭" })).toBeFocused();
+  await expect(dialog).toHaveCSS("opacity", "1");
+
+  await dialog.getByRole("button", { name: "关闭" }).click();
+  await expect(backdrop).toHaveAttribute("inert", "");
+  await backdrop.evaluate((element) => element.getAnimations().forEach((animation) => animation.finish()));
+  await expect(backdrop).toHaveCount(0);
+  await expect(button).toBeFocused();
 });
 
 test("public calculator allocates the demo overflow locally and recalculates both filters", async ({ page }) => {
@@ -24,7 +61,7 @@ test("public calculator allocates the demo overflow locally and recalculates bot
   await expect(button).toHaveCSS("height", "40px");
   await expect(button.locator("svg")).toHaveCSS("width", "20px");
   await button.hover();
-  await expect(page.getByRole("tooltip")).toHaveText("根据剩余额度规划资金分配");
+  await expect(page.getByRole("tooltip")).toHaveText("根据剩余额度规划新资金分配");
   await button.click();
   const dialog = calculator(page);
   const amount = amountInput(dialog);
@@ -38,14 +75,14 @@ test("public calculator allocates the demo overflow locally and recalculates bot
   const emptyCell = table.getByRole("cell", { name: "输入金额后，按照 APR 从高到低分配金额。" });
   await expect(emptyCell).toHaveAttribute("colspan", "3");
   await expect(emptyCell).toHaveCSS("text-align", "center");
-  await expect(emptyCell).toHaveCSS("font-size", "15px");
+  await expect(emptyCell).toHaveCSS("font-size", "14px");
   await expect(emptyCell).toHaveCSS("font-weight", "600");
   await expect(amount).toHaveAccessibleDescription("剩余高息额度 120.00");
   await expect(results).not.toContainText("剩余高息额度");
   await expect(resultSummary(dialog)).toHaveCount(0);
   await expect(dialog.getByText("筛选条件", { exact: true })).toHaveCount(0);
-  await expect(dialog.getByRole("heading", { name: "待投入金额" })).toHaveCSS("font-size", "15px");
-  await expect(results.getByRole("heading", { name: "试算结果" })).toHaveCSS("font-size", "15px");
+  await expect(dialog.getByRole("heading", { name: "待投入金额" })).toHaveCSS("font-size", "14px");
+  await expect(results.getByRole("heading", { name: "试算结果" })).toHaveCSS("font-size", "14px");
   await expect(dialog.getByRole("combobox", { name: "试算币种" })).toHaveCSS("font-size", "14px");
   await expect(amount).toHaveCSS("font-size", "14px");
   await expect(amount).toHaveCSS("font-weight", "600");
@@ -172,7 +209,7 @@ test("calculator explains initial loading and failed reads, and uses the active 
   const dialog = calculator(page);
   const amount = amountInput(dialog);
   const emptyCell = dialog.getByRole("cell", { name: "当前币种没有可放入的首档空位" });
-  await expect(dialog.getByRole("heading", { name: "额度分配", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "新资金分配", exact: true })).toBeVisible();
   await expect(emptyCell).toBeVisible();
   await expect(amount).toHaveAccessibleName("待投入金额（USDGO）");
   await expect(amount).toHaveAccessibleDescription("剩余高息额度 0.00");
@@ -234,7 +271,7 @@ test("calculator switches coins independently and scrolls the whole dialog body 
   await select.click();
   await page.getByRole("option", { name: "USDC", exact: true }).click();
   await expect(select).toBeFocused();
-  await expect(dialog.getByRole("heading", { name: "额度分配", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "新资金分配", exact: true })).toBeVisible();
   await expect(input).toHaveAccessibleName("待投入金额（USDC）");
   await expect(input).toHaveValue("");
   await expect(dialog.getByRole("button", { name: "填入", exact: true })).toHaveCount(0);
@@ -266,7 +303,8 @@ for (const { name, width, height } of [
     const table = dialog.getByRole("table", { name: "分配明细" });
     await page.evaluate(() => document.fonts.ready);
     const emptyCell = table.getByRole("cell", { name: "输入金额后，按照 APR 从高到低分配金额。" });
-    await expect(emptyCell).toHaveCSS("height", "128px");
+    await expect(emptyCell).toHaveCSS("height", "160px");
+    await expect(emptyCell).toHaveCSS("font-size", "14px");
     await expect(emptyCell).toHaveCSS("vertical-align", "middle");
     if (name === "mobile") {
       await dialog.getByRole("button", { name: "填入", exact: true }).click();

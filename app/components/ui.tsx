@@ -101,7 +101,7 @@ export function HoldingSummary({ label, value, note, cacheNote, progress, progre
 }
 
 export function SectionIntro({ title, description, titleId, actions }: { title: ReactNode; description?: string; titleId?: string; actions?: ReactNode }) {
-  const heading = <h3 id={titleId} className="type-label font-semibold">{title}</h3>;
+  const heading = <h3 id={titleId} className="type-body font-semibold">{title}</h3>;
   return <div className="mb-3">
     {actions ? <div className="section-intro-actions">{heading}{actions}</div> : heading}
     {description && <p className="text-muted type-caption mt-1">{description}</p>}
@@ -134,7 +134,7 @@ export function ModalFrame({ ariaLabel, title, description, onClose, busy = fals
   onClose: () => void;
   busy?: boolean;
   bodyClassName?: string;
-  animate?: boolean;
+  animate?: boolean | "quick";
   open?: boolean;
   compact?: boolean;
   children: ReactNode;
@@ -195,7 +195,7 @@ export function ModalFrame({ ariaLabel, title, description, onClose, busy = fals
   return (
     <div
       ref={backdropRef}
-      className={`modal-backdrop${animate ? " modal-backdrop-motion" : ""}`}
+      className={`modal-backdrop${animate ? " modal-backdrop-motion" : ""}${animate === "quick" ? " modal-backdrop-motion-quick" : ""}`}
       data-open={open}
       inert={!open}
       role="presentation"

@@ -3,8 +3,11 @@
 import Image from "next/image";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { LoadingIcon } from "../loading-icon";
+import { BrandLockup } from "../brand";
 import { InfoTooltip } from "../info-tooltip";
 import { assets, type Asset } from "@/lib/domain";
+
+export const remainingHighYieldLabel = "剩余高息额度";
 
 export function DashboardPageFrame({
   asset,
@@ -34,11 +37,26 @@ export function DashboardNavigation({
   onAssetChange?: (asset: Asset) => void;
   menu?: ReactNode;
 }) {
+  const navRef = useRef<HTMLElement>(null);
+
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const updateSurface = () => nav.toggleAttribute("data-scrolled", window.scrollY > 0);
+    updateSurface();
+    window.addEventListener("scroll", updateSurface, { passive: true });
+    window.addEventListener("pageshow", updateSurface);
+    return () => {
+      window.removeEventListener("scroll", updateSurface);
+      window.removeEventListener("pageshow", updateSurface);
+    };
+  }, []);
+
   return (
-    <nav className="top-nav sticky top-0 z-20" aria-label="主导航">
+    <nav ref={navRef} className="top-nav sticky top-0 z-20" aria-label="主导航">
       <div className="page-width mx-auto">
         <div className="flex min-h-14 flex-wrap items-center gap-x-4 px-1 sm:min-h-18 sm:flex-nowrap sm:gap-x-8">
-          <div className="flex shrink-0 items-center py-2"><p className="text-lg/6 font-semibold tracking-[-0.025em]">Stable Earn</p></div>
+          <div className="flex shrink-0 items-center py-2"><BrandLockup /></div>
           <div className="order-3 h-11 w-full min-w-0 self-stretch sm:order-none sm:h-14 sm:w-auto sm:self-center">
             <AssetSwitch asset={asset} onChange={onAssetChange} />
           </div>
@@ -80,7 +98,7 @@ export function NavigationCalculatorButton({ disabledReason, editing, onOpen }: 
       <rect x="5" y="3" width="14" height="18" rx="2" />
       <path d="M8.5 7.5h7m-7 4.5h1m5 0h1m-7 4.5h1m5 0h1" />
     </svg>}
-  >{disabledReason ? `收益试算 · ${disabledReason}` : editing ? "收益试算 · 使用当前草稿" : "根据剩余额度规划资金分配"}</InfoTooltip>;
+  >{disabledReason ? `收益试算 · ${disabledReason}` : editing ? "收益试算 · 使用当前草稿" : "根据剩余额度规划新资金分配"}</InfoTooltip>;
 }
 
 export function NavigationRefreshIcon({ loading = false }: { loading?: boolean }) {

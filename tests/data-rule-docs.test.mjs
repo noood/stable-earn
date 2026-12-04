@@ -42,7 +42,7 @@ test("incomplete schedules remain excluded as whole products and empty editing r
   const document = readDoc("DATA-STATES");
   const metrics = document.split("| 顶部指标 | 计算范围 |")[1]?.split("### 产品移除与 API 断开")[0] ?? "";
   assert.match(metrics, /最佳首档 APR.*方案不完整时整款排除/);
-  assert.match(metrics, /高息剩余额度.*方案不完整时整款排除，不只排除未知档/);
+  assert.match(metrics, /剩余高息额度.*方案不完整时整款排除，不只排除未知档/);
   assert.match(document, /展示已知字段不等于参与计算/);
   assert.match(readDoc("DESIGN-SYSTEM"), /没有任何输入项时，不生成外层分隔线、内边距或空白容器/);
 });

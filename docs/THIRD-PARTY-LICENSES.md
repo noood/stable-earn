@@ -62,6 +62,8 @@ Vite 原生许可报告依据构建产物中的模块来源列出实际打包的
 
 Google Fonts 的 [Geist OFL](https://github.com/google/fonts/blob/main/ofl/geist/OFL.txt) 与 [Geist Mono OFL](https://github.com/google/fonts/blob/main/ofl/geistmono/OFL.txt)均为 SIL OFL 1.1，版权主体与字体内部记录相符。[OFL 第 2 条](https://openfontlicense.org/open-font-license-official-text/)要求分发时附带版权与许可，可使用单独文件或易于读取的嵌入元数据。现有字体已含版权与链接，但不能把链接视为已附带许可全文；已在 `licenses/geist-OFL.txt` 保留两者相同的版权及 OFL 全文，并自动合入上述可访问的许可文件。没有修改字体或将应用代码改为 OFL；未来更换字体时需复核并更新这份补充材料。
 
+品牌字标（`public/brand/` 的 SVG 与 `app/components/brand-geometry.ts`）的字母轮廓取自 Geist 半粗体并转为矢量路径，渲染时不加载字体文件。OFL 允许用字体制作图形，字标不单独分发字体，上述版权与许可材料沿用；更换字标字体时一并复核。
+
 ## Lockfile 许可证分布
 
 | 许可证元数据 | 包数 | 初步处理 |

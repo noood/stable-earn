@@ -6,10 +6,13 @@ async function recordSliderTransitions(page) {
     document.addEventListener("transitionrun", (event) => {
       if (!event.target.matches(".asset-switch-slider")) return;
       const transition = event.target.getAnimations().find((animation) => animation.transitionProperty === event.propertyName);
+      const style = getComputedStyle(event.target);
+      const propertyIndex = style.transitionProperty.split(", ").indexOf(event.propertyName);
+      const easings = style.transitionTimingFunction.split(", ");
       window.sliderTransitions.push({
         property: event.propertyName,
         duration: transition?.effect.getTiming().duration,
-        easing: getComputedStyle(event.target).transitionTimingFunction,
+        easing: easings[propertyIndex % easings.length],
       });
     });
   });
@@ -49,9 +52,26 @@ test("currency selection slides and resizes the shared background", async ({ pag
   await expect.poll(transitions).toEqual(expect.arrayContaining(["transform", "width"].map((property) => ({
     property,
     duration: 160,
-    easing: "ease-out, ease-out",
+    easing: "ease-out",
   }))));
   await expect.poll(() => sliderAlignment(slider)).toBeLessThan(0.5);
+});
+
+test("currency background eases into and out of frosted navigation", async ({ page }) => {
+  const transitions = await recordSliderTransitions(page);
+  await page.goto("/private?syncScenario=metric-roll");
+  await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");
+  const nav = page.getByRole("navigation", { name: "主导航" });
+  const slider = nav.locator(".asset-switch-slider");
+  const colorTransition = { property: "background-color", duration: 120, easing: "ease-out" };
+  await expect(slider).toBeVisible();
+  await expect(slider).toHaveCSS("background-color", "rgb(238, 241, 239)");
+  await page.evaluate(() => window.scrollTo(0, 160));
+  await expect(nav).toHaveAttribute("data-scrolled", "");
+  await expect(slider).toHaveCSS("background-color", "rgb(235, 238, 235)");
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(slider).toHaveCSS("background-color", "rgb(238, 241, 239)");
+  expect(await transitions()).toEqual([colorTransition, colorTransition]);
 });
 
 test("currency background stays in the scroll strip and snaps on resize or reduced motion", async ({ page }) => {
