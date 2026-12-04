@@ -23,7 +23,7 @@ async function pauseMetricRolls(page) {
   });
 }
 
-test("USDT polling and manual refresh mark rows with newly unread attention events", async ({ page }) => {
+test("polling and manual refresh highlight all USDT rows with an unread red dot", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.clock.install({ time: new Date(previewAt) });
   const requests = [];
@@ -56,7 +56,9 @@ test("USDT polling and manual refresh mark rows with newly unread attention even
   await expect(ordinaryRow).toContainText("持仓 150.00");
   await expect(ordinaryRow.locator(".product-history-dot")).toBeVisible();
   await expect(cachedRow).toContainText("5.95%");
-  await expect(page.locator("[data-attention-highlight]")).toHaveCount(1);
+  await expect(ordinaryRow).toHaveAttribute("data-attention-highlight", "1");
+  await expect(cachedRow).not.toHaveAttribute("data-attention-highlight");
+  await expect(page.locator("[data-attention-highlight]")).toHaveCount(2);
   await expect(page.locator("[data-value-rolling]")).toHaveCount(0);
   await page.evaluate(() => Promise.all([
     document.fonts.ready,
@@ -68,11 +70,62 @@ test("USDT polling and manual refresh mark rows with newly unread attention even
   await expect(total).toHaveText("325.00");
   expect(requests.at(-1)).toEqual(["POST", "2"]);
   await expect(changedRow).toHaveAttribute("data-attention-highlight", "2");
+  await expect(ordinaryRow).toHaveAttribute("data-attention-highlight", "2");
+  const ordinaryHistory = ordinaryRow.getByRole("button", { name: /查看变更记录/ });
+  await ordinaryHistory.click();
+  await expect(ordinaryRow.locator(".product-history-dot")).toHaveCount(0);
+  await ordinaryHistory.press("Escape");
+
+  await page.getByRole("button", { name: "模拟刷新" }).click();
+  await expect(total).toHaveText("770.00");
+  await expect(changedRow).toHaveAttribute("data-attention-highlight", "3");
+  await expect(ordinaryRow).not.toHaveAttribute("data-attention-highlight");
   await page.getByRole("button", { name: "USDC", exact: true }).click();
   await expect(page.locator("[data-attention-highlight], [data-value-rolling]")).toHaveCount(0);
   await page.getByRole("button", { name: "USDT", exact: true }).click();
-  await expect(total).toHaveText("325.00");
+  await expect(total).toHaveText("770.00");
+  await expect(ordinaryRow.locator(".product-history-dot")).toHaveCount(0);
   await expect(page.locator("[data-attention-highlight], [data-value-rolling]")).toHaveCount(0);
+});
+
+test("normal refresh uses the displayed red dot from history summaries in USDC", async ({ page }) => {
+  const productId = "preview-bgw-morph-usdc";
+  let unreadCount = 1;
+  let refreshFailed = false;
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.route("**/private/api/products?**", async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    if (refreshFailed) data.cache.state = "stale";
+    await route.fulfill({ response, json: {
+      ...data,
+      changeEvents: [],
+      historySummaries: [{ productId, eventCount: 1, unreadCount }],
+    } });
+  });
+  await page.goto(`/private?asset=USDC&previewAt=${encodeURIComponent(previewAt)}`);
+  const row = page.getByRole("row").filter({ hasText: "Bitget Wallet" });
+  const dot = row.locator(".product-history-dot");
+  const refresh = page.getByRole("navigation").getByRole("button", { name: "手动刷新", exact: true });
+  await expect(dot).toBeVisible();
+  await expect(row).not.toHaveAttribute("data-attention-highlight");
+
+  await refresh.click();
+  await expect(row).toHaveAttribute("data-attention-highlight", "1");
+  await refresh.click();
+  await expect(row).toHaveAttribute("data-attention-highlight", "2");
+
+  refreshFailed = true;
+  await refresh.click();
+  await expect(refresh).toBeEnabled();
+  await expect(dot).toBeVisible();
+  await expect(row).not.toHaveAttribute("data-attention-highlight");
+
+  refreshFailed = false;
+  unreadCount = 0;
+  await refresh.click();
+  await expect(dot).toHaveCount(0);
+  await expect(row).not.toHaveAttribute("data-attention-highlight");
 });
 
 for (const preview of [
@@ -151,10 +204,12 @@ test("manual refresh rolls changed metrics steadily and flashes the entire atten
   await page.evaluate(() => window.metricClocks.forEach((clock) => clock.finish()));
   await expect(total).toHaveText("770.00");
   await expect(page.locator("[data-value-rolling]")).toHaveCount(0);
-  await expect.poll(() => page.evaluate(() => window.valueFlashes)).toEqual([{
+  const flash = {
     target: "TR", duration: 1200, color: "color-mix(in srgb, var(--danger-surface) 25%, var(--surface))",
-  }]);
-  const paintedColor = await page.locator("tr[data-attention-highlight]").evaluate((row) => {
+  };
+  await expect.poll(() => page.evaluate(() => window.valueFlashes)).toEqual([flash, flash]);
+  const changedRow = page.locator("tr[data-attention-highlight]").filter({ hasText: "Binance Bahrain" });
+  const paintedColor = await changedRow.evaluate((row) => {
     const canvas = document.createElement("canvas");
     const context = canvas.getContext("2d");
     context.fillStyle = getComputedStyle(row).backgroundColor;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import type { ProductChangeEvent, ProductHistorySummary } from "@/lib/domain";
 import { POPOVER_HOVER_OPEN_DELAY_MS } from "@/app/components/popover-timing";
@@ -8,18 +8,20 @@ import { useAnchoredPopover } from "@/app/components/use-anchored-popover";
 import { useDismissiblePopover } from "@/app/components/use-dismissible-popover";
 import { usePopoverPresence } from "@/app/components/use-transition-presence";
 import { ActionButton } from "@/app/components/ui";
+import { flashAttention } from "@/app/components/value-motion";
 import { mergeNewProductHistoryEvents, mergeProductHistoryEvents, mergeProductHistorySummaries, productHistoryRevision } from "@/lib/product-history-state";
 
 export type ProductHistoryPage = { events: ProductChangeEvent[]; nextCursor: string | null };
 const PRODUCT_HISTORY_OPEN_EVENT = "stable-earn:product-history-open";
 
-export function ProductHistory({ productId, events, summary, loadPage, onEventsRead, readOnlyPreview = false }: {
+export function ProductHistory({ productId, events, summary, loadPage, onEventsRead, readOnlyPreview = false, highlightStep }: {
   productId: string;
   events: ProductChangeEvent[];
   summary?: ProductHistorySummary;
   loadPage?: (cursor: string | null) => Promise<ProductHistoryPage>;
   onEventsRead?: (readAt: string, eventIds: string[], summary?: ProductHistorySummary) => void;
   readOnlyPreview?: boolean;
+  highlightStep?: number;
 }) {
   const instanceId = useId();
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -57,6 +59,14 @@ export function ProductHistory({ productId, events, summary, loadPage, onEventsR
     : events.some((event) => event.attention && !event.readAt && !acknowledgedEventIds.includes(event.id))
       || historyEvents.some((event) => event.attention && !event.readAt && !acknowledgedEventIds.includes(event.id));
   const sortedEvents = historyEvents;
+
+  const highlightUnreadRow = useEffectEvent((step: number) => {
+    const row = attention ? buttonRef.current?.closest("tr") : null;
+    if (row) return flashAttention(row, step);
+  });
+  useLayoutEffect(() => {
+    if (highlightStep !== undefined) return highlightUnreadRow(highlightStep);
+  }, [highlightStep]);
 
   useDismissiblePopover(open, setOpen, buttonRef, popoverRef, { closeOnScroll: false });
 
@@ -191,11 +201,11 @@ export function ProductHistory({ productId, events, summary, loadPage, onEventsR
     if (unreadIds.length === 0) return;
     if (!loadPage || readOnlyPreview) {
       setAcknowledgedEventIds((current) => [...new Set([...current, ...unreadIds])]);
-      if (effectiveSummary) {
-        const nextSummary = { ...effectiveSummary, unreadCount: Math.max(0, effectiveSummary.unreadCount - unreadIds.length) };
-        setConfirmedSummary(nextSummary);
-        onEventsRead?.(new Date().toISOString(), unreadIds, nextSummary);
-      }
+      const nextSummary = effectiveSummary
+        ? { ...effectiveSummary, unreadCount: Math.max(0, effectiveSummary.unreadCount - unreadIds.length) }
+        : undefined;
+      if (nextSummary) setConfirmedSummary(nextSummary);
+      onEventsRead?.(new Date().toISOString(), unreadIds, nextSummary);
       return;
     }
     unreadIds.forEach((id) => pendingReadIdsRef.current.add(id));
