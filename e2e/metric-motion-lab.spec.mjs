@@ -58,7 +58,7 @@ test("duration, easing and count frequency reach the real animation renderer", a
     const { duration, easing } = animation.effect.getTiming(); return { duration, easing };
   }));
   expect(defaults.length).toBeGreaterThan(0);
-  expect(defaults.every((timing) => timing.duration === 400 && timing.easing === "cubic-bezier(0.1, 0.6, 0.4, 0.1)")).toBe(true);
+  expect(defaults.every((timing) => timing.duration === 400 && timing.easing === "cubic-bezier(0.1, 0.6, 0.4, 1)")).toBe(true);
   await page.evaluate(() => { window.labAnimations.forEach((animation) => animation.finish()); window.labAnimations = []; });
   await lab.getByRole("slider", { name: "总时长" }).press("End");
   await lab.getByLabel("缓动节奏").selectOption("1");

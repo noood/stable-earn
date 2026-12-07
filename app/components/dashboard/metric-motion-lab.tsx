@@ -10,7 +10,7 @@ export type MetricLabRun = { scope: string; from: number; to: number; motion: Om
 type Props = { scope: string; total: string; disabled: boolean; children: (run?: MetricLabRun, suppressAutomaticMotion?: boolean) => ReactNode };
 
 const defaults: Record<"wheel" | "count", Settings> = {
-  wheel: { duration: 400, curve: [.1, .6, .4, .1], frequency: 30 },
+  wheel: { duration: 400, curve: [.1, .6, .4, 1], frequency: 30 },
   count: { duration: 480, curve: [.22, .65, .24, 1], frequency: 30 },
 };
 const curvePresets = [

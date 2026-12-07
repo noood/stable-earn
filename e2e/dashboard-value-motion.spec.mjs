@@ -162,7 +162,7 @@ for (const preview of [
     }));
     const durations = timings.map((timing) => timing.duration);
     expect(durations.length).toBeGreaterThan(0);
-    expect(timings.every((timing) => timing.duration === 400 && timing.easing === "cubic-bezier(0.1, 0.6, 0.4, 0.1)")).toBe(true);
+    expect(timings.every((timing) => timing.duration === 400 && timing.easing === "cubic-bezier(0.1, 0.6, 0.4, 1)")).toBe(true);
     const samples = await total.evaluate((element) => {
       const strips = [...element.querySelectorAll(".metric-digit-strip")];
       const initial = strips.map((strip) => new DOMMatrix(getComputedStyle(strip).transform).m42);

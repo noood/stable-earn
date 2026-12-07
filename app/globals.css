@@ -32,7 +32,7 @@
   --motion-menu-distance: 2px;
   --motion-form-expand: 200ms;
   --motion-value-roll: 400ms;
-  --motion-value-roll-easing: cubic-bezier(.1, .6, .4, .1);
+  --motion-value-roll-easing: cubic-bezier(.1, .6, .4, 1);
   --motion-value-count: 480ms;
   --motion-value-count-easing: cubic-bezier(.22, .65, .24, 1);
   --motion-value-highlight: 1200ms;
