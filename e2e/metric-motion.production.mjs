@@ -25,7 +25,7 @@ for (const width of [1280, 375]) {
       return { duration, easing };
     }));
     expect(timings.length).toBeGreaterThan(0);
-    expect(timings.every(({ duration, easing }) => duration === 400 && easing === "cubic-bezier(0.1, 0.6, 0.4, 0.1)")).toBe(true);
+    expect(timings.every(({ duration, easing }) => duration === 400 && easing === "cubic-bezier(0.1, 0.6, 0.4, 1)")).toBe(true);
     await expect(page.locator(".metric-lab")).toHaveCount(0);
     await page.evaluate(() => window.productionMetricClocks.forEach((animation) => animation.finish()));
     await expect(total.locator(".metric-value")).toHaveText("930.00");
