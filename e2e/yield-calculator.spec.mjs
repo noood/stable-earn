@@ -269,7 +269,7 @@ test("calculator explains initial loading and failed reads, and uses the active 
   await button.click();
   const dialog = calculator(page);
   const amount = amountInput(dialog);
-  const emptyCell = dialog.getByRole("cell", { name: "当前币种没有符合条件的高息额度" });
+  const emptyCell = dialog.getByRole("cell", { name: "USDGO 没有符合条件的高息额度" });
   await expect(dialog.getByRole("heading", { name: calculatorTitle, exact: true })).toBeVisible();
   await expect(emptyCell).toBeVisible();
   await expect(amount).toHaveAccessibleName("待投入金额（USDGO）");
@@ -279,6 +279,22 @@ test("calculator explains initial loading and failed reads, and uses the active 
   await expect(emptyCell).toBeVisible();
   await dialog.getByRole("checkbox", { name: "APR ≥ 6%" }).uncheck();
   await expect(resultSummary(dialog)).toHaveText("分配 800.00，剩余 11,422.00 暂无符合条件的额度");
+});
+
+test("empty allocation names the selected asset with either APR filter", async ({ page }) => {
+  await page.goto("/private?syncScenario=empty");
+  await calculatorButton(page).click();
+  const dialog = calculator(page);
+  const select = dialog.getByRole("combobox", { name: "试算币种" });
+  const emptyCell = dialog.locator(".yield-table-empty");
+  await expect(emptyCell).toHaveText("USDT 没有符合条件的高息额度");
+  await dialog.getByRole("checkbox", { name: "APR ≥ 6%" }).uncheck();
+  await expect(emptyCell).toHaveText("USDT 没有符合条件的可分配额度");
+  await select.click();
+  await page.getByRole("option", { name: "BTC", exact: true }).click();
+  await expect(emptyCell).toHaveText("BTC 没有符合条件的可分配额度");
+  await dialog.getByRole("checkbox", { name: "APR ≥ 6%" }).check();
+  await expect(emptyCell).toHaveText("BTC 没有符合条件的高息额度");
 });
 
 test("calculator switches coins independently and scrolls the whole dialog body on mobile", async ({ page }) => {

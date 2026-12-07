@@ -52,7 +52,7 @@ function YieldCalculatorContents({ initialAsset, products, holdings, isHoldingKn
   const result = calculateFirstTierYield({ asset, products: assetProducts, holdings, isHoldingKnown, amount, includeFixed, highYieldOnly, now });
   const hasAvailableCapacity = result.available > 0;
   const totalAvailable = result.available === Infinity ? "不限额" : formatAmount(result.available);
-  const emptyMessage = !hasAvailableCapacity ? highYieldOnly ? "当前币种没有符合条件的高息额度" : "当前币种没有符合条件的可分配额度"
+  const emptyMessage = !hasAvailableCapacity ? `${asset} 没有符合条件的${highYieldOnly ? "高息额度" : "可分配额度"}`
     : amount <= 0 ? "输入金额后，按照 APR 从高到低分配金额。"
     : "待投入金额低于最低申购额";
   const prefilledAmount = filledFromOverflow ? formatAmount(amount).replaceAll(",", "") : undefined;
