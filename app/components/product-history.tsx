@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import type { ProductChangeEvent, ProductHistorySummary } from "@/lib/domain";
-import { POPOVER_HOVER_OPEN_DELAY_MS } from "@/app/components/popover-timing";
+import { POPOVER_HOVER_CLOSE_DELAY_MS, POPOVER_HOVER_OPEN_DELAY_MS } from "@/app/components/popover-timing";
 import { useAnchoredPopover } from "@/app/components/use-anchored-popover";
 import { useDismissiblePopover } from "@/app/components/use-dismissible-popover";
 import { usePopoverPresence } from "@/app/components/use-transition-presence";
@@ -136,7 +136,7 @@ export function ProductHistory({ productId, events, summary, loadPage, onEventsR
         && (buttonRef.current?.contains(focused) || popoverRef.current?.contains(focused));
       const keyboardLoadingLostFocus = focused === document.body && restorePopoverFocusAfterLoadRef.current;
       if (!keyboardFocusWithin && !keyboardLoadingLostFocus && !popoverRef.current?.matches(":hover")) setOpen(false);
-    }, 180);
+    }, POPOVER_HOVER_CLOSE_DELAY_MS);
   }
 
   const requestHistoryPage = useCallback(async (cursor: string | null) => {

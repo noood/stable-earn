@@ -775,6 +775,33 @@ test("BGW manual type choices save and reload while cached chain holdings stay r
   }
 });
 
+for (const width of [1280, 375]) {
+  test(`purchase calendar stays open when its visible anchor scrolls at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await installLocalBgwPreview(page, { cached: true });
+    const row = await openBgwPreview(page);
+    await page.getByRole("button", { name: "编辑持仓", exact: true }).click();
+    await row.getByRole("combobox", { name: "产品类型", exact: true }).click();
+    await page.getByRole("option", { name: "定期理财", exact: true }).click();
+    await row.getByRole("textbox", { name: "锁定期限", exact: true }).fill("7");
+    const trigger = row.getByRole("button", { name: "买入日", exact: true });
+    await trigger.click();
+    const calendar = page.getByRole("dialog", { name: "选择买入日", exact: true });
+    await expect(calendar).toHaveCSS("opacity", "1");
+    const scroll = await page.evaluate(() => {
+      const before = scrollY;
+      scrollBy(0, before < document.documentElement.scrollHeight - innerHeight - 8 ? 8 : -8);
+      return before;
+    });
+    await expect.poll(() => page.evaluate(() => scrollY)).not.toBe(scroll);
+    await expect(trigger).toBeInViewport();
+    await expect(calendar).toBeVisible();
+    await calendar.getByRole("button", { name: "今天", exact: true }).click();
+    await expect(trigger).toContainText("2026 / 10 / 06");
+    await expect(calendar).toHaveCount(0);
+  });
+}
+
 test("existing OKX manual quota uses the same menu without adding it to API-owned products", async ({ page }) => {
   await page.goto("/private?asset=USDC");
   await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");

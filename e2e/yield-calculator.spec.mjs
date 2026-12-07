@@ -2,7 +2,9 @@ import { expect, test } from "@playwright/test";
 
 const previewAt = "2026-10-06T10:00:00.000Z";
 const calculatorButton = (page) => page.getByRole("navigation").getByRole("button", { name: "收益试算", exact: true });
-const calculator = (page) => page.getByRole("dialog", { name: "新资金分配", exact: true });
+const calculatorTitle = "新资金分配计算器";
+const calculator = (page) => page.getByRole("dialog", { name: calculatorTitle, exact: true });
+const calculatorBackdrop = (page) => page.locator(".modal-backdrop").filter({ has: page.locator(".yield-calculator") });
 const amountInput = (dialog) => dialog.getByRole("textbox", { name: /金额/ });
 const allocationRows = (dialog) => dialog.getByRole("table", { name: "分配明细" }).locator("tbody tr");
 const resultSummary = (dialog) => dialog.locator(".yield-result-summary");
@@ -13,41 +15,100 @@ const textLeft = (locator) => locator.evaluate((element) => {
   return range.getBoundingClientRect().left;
 });
 
-test("calculator eases out and resets its inputs if reopened during the exit", async ({ page }) => {
+async function pauseCalculatorExit(page) {
   // Pause the real backdrop transition so assertions do not race the short exit.
   await page.addInitScript(() => {
     document.addEventListener("transitionrun", (event) => {
       const backdrop = event.target;
-      if (event.propertyName !== "background-color" || !backdrop.matches('.modal-backdrop[data-open="false"]')
+      if (event.propertyName !== "opacity" || !backdrop.matches('.modal-backdrop[data-open="false"]')
         || !backdrop.querySelector(".yield-calculator")) return;
       backdrop.getAnimations().forEach((animation) => animation.pause());
     });
   });
+}
+
+test("calculator eases out, resets on reopen and keeps the tooltip closed on focus return", async ({ page }) => {
+  await pauseCalculatorExit(page);
   await page.goto("/");
   const button = calculatorButton(page);
   const dialog = calculator(page);
-  const backdrop = page.locator(".modal-backdrop").filter({ has: page.locator(".yield-calculator") });
+  const backdrop = calculatorBackdrop(page);
+  const tooltip = page.getByRole("tooltip");
+  await button.hover();
+  await expect(tooltip).toHaveText("根据剩余额度规划新资金分配");
   await button.click();
-  await expect(dialog).toHaveCSS("transition-duration", "0.12s, 0.12s");
-  await expect(dialog).toHaveCSS("opacity", "1");
+  await expect(backdrop).toHaveCSS("transition-duration", "0.12s");
+  await expect(backdrop).toHaveCSS("opacity", "1");
+  await expect(tooltip).toHaveCount(0);
   await amountInput(dialog).fill("100");
   await page.keyboard.press("Escape");
   await expect(backdrop).toHaveAttribute("inert", "");
-  await expect(backdrop).toHaveCSS("transition-timing-function", "ease-in");
+  await expect(backdrop).toHaveCSS("transition-timing-function", "ease-out");
   const exitDuration = await backdrop.evaluate((element) => element.getAnimations()[0]?.effect.getTiming().duration);
-  expect(exitDuration).toBe(80);
+  expect(exitDuration).toBe(120);
   await expect(button).toBeFocused();
+  await expect(tooltip).toHaveCount(0);
   await button.press("Enter");
   await expect(dialog).toBeVisible();
   await expect(amountInput(dialog)).toHaveValue("");
   await expect(dialog.getByRole("button", { name: "关闭" })).toBeFocused();
-  await expect(dialog).toHaveCSS("opacity", "1");
+  await expect(backdrop).toHaveCSS("opacity", "1");
 
-  await dialog.getByRole("button", { name: "关闭" }).click();
+  await page.keyboard.press("Escape");
   await expect(backdrop).toHaveAttribute("inert", "");
   await backdrop.evaluate((element) => element.getAnimations().forEach((animation) => animation.finish()));
   await expect(backdrop).toHaveCount(0);
   await expect(button).toBeFocused();
+  // Leave the pointer over the trigger long enough to catch a delayed hover reopen.
+  await page.waitForTimeout(250);
+  await expect(tooltip).toHaveCount(0);
+  await page.mouse.move(0, 0);
+  await button.hover();
+  await expect(tooltip).toHaveText("根据剩余额度规划新资金分配");
+  // Switch back to mouse interaction before checking that mouse focus does not pin it.
+  await button.click();
+  await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+  await backdrop.evaluate((element) => element.getAnimations().forEach((animation) => animation.finish()));
+  await expect(backdrop).toHaveCount(0);
+  await page.mouse.move(0, 0);
+  await button.hover();
+  await expect(tooltip).toBeVisible();
+  await page.mouse.move(0, 0);
+  await expect(tooltip).toHaveCount(0);
+  await button.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(button).toBeFocused();
+  await expect(tooltip).toBeVisible();
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(200);
+  await expect(tooltip).toBeVisible();
+});
+
+test("mobile calculator fades as one layer without moving the panel or page", async ({ page }) => {
+  await page.setViewportSize({ width: 418, height: 843 });
+  await pauseCalculatorExit(page);
+  await page.goto("/private");
+  await expect(calculatorButton(page)).toBeEnabled();
+  await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");
+  await page.evaluate(() => window.scrollTo(0, 280));
+  await calculatorButton(page).click();
+  const backdrop = calculatorBackdrop(page);
+  await expect(backdrop).toHaveCSS("opacity", "1");
+  const panel = backdrop.locator(".modal-panel");
+  await expect(panel).toHaveCSS("transform", "none");
+  const bounds = await panel.boundingBox();
+  const scrollBeforeClose = await page.evaluate(() => window.scrollY);
+  expect(scrollBeforeClose).toBeGreaterThan(0);
+  await calculator(page).getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(backdrop).toHaveAttribute("inert", "");
+  await expect(page.locator("html")).toHaveCSS("overflow-y", "hidden");
+  await backdrop.evaluate((element) => { element.getAnimations()[0].currentTime = 60; });
+  expect(await backdrop.evaluate((element) => Number(getComputedStyle(element).opacity))).toBeCloseTo(.3154, 3);
+  await expect(panel).toHaveCSS("opacity", "1");
+  expect(await panel.boundingBox()).toEqual(bounds);
+  await backdrop.evaluate((element) => element.getAnimations()[0].finish());
+  await expect(backdrop).toHaveCount(0);
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrollBeforeClose);
 });
 
 test("public calculator allocates the demo overflow locally and recalculates both filters", async ({ page }) => {
@@ -119,7 +180,7 @@ test("public calculator allocates the demo overflow locally and recalculates bot
   await expect(amount).toHaveValue("1500.01");
   await expect(resultSummary(results)).toHaveText("分配 120.00，剩余 1,380.01 暂无符合条件的额度");
   await highYield.uncheck();
-  await expect(amount).toHaveAccessibleDescription("剩余首档额度 2,020.00");
+  await expect(amount).toHaveAccessibleDescription("剩余可分配额度 2,020.00");
   await expect(allocationRows(dialog)).toHaveCount(3);
   await expect(resultSummary(results)).toHaveCount(0);
   const fixedRow = allocationRows(dialog).filter({ hasText: "定期理财" });
@@ -208,8 +269,8 @@ test("calculator explains initial loading and failed reads, and uses the active 
   await button.click();
   const dialog = calculator(page);
   const amount = amountInput(dialog);
-  const emptyCell = dialog.getByRole("cell", { name: "当前币种没有可放入的首档空位" });
-  await expect(dialog.getByRole("heading", { name: "新资金分配", exact: true })).toBeVisible();
+  const emptyCell = dialog.getByRole("cell", { name: "当前币种没有符合条件的高息额度" });
+  await expect(dialog.getByRole("heading", { name: calculatorTitle, exact: true })).toBeVisible();
   await expect(emptyCell).toBeVisible();
   await expect(amount).toHaveAccessibleName("待投入金额（USDGO）");
   await expect(amount).toHaveAccessibleDescription("剩余高息额度 0.00");
@@ -271,7 +332,7 @@ test("calculator switches coins independently and scrolls the whole dialog body 
   await select.click();
   await page.getByRole("option", { name: "USDC", exact: true }).click();
   await expect(select).toBeFocused();
-  await expect(dialog.getByRole("heading", { name: "新资金分配", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: calculatorTitle, exact: true })).toBeVisible();
   await expect(input).toHaveAccessibleName("待投入金额（USDC）");
   await expect(input).toHaveValue("");
   await expect(dialog.getByRole("button", { name: "填入", exact: true })).toHaveCount(0);

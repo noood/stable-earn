@@ -11,7 +11,7 @@ async function pauseMetricRolls(page) {
     const animate = Element.prototype.animate;
     Element.prototype.animate = function (frames, options) {
       const animation = animate.call(this, frames, options);
-      if (this.matches(".metric-value output > span")) {
+      if (this.matches(".metric-digit-strip, .metric-value-display")) {
         animation.pause();
         window.metricClocks.push(animation);
       } else if (this.matches("[data-attention-highlight]") && frames[0]?.backgroundColor) {
@@ -133,13 +133,11 @@ for (const preview of [
     pageName: "private",
     path: openingPreview,
     finalTotal: "2,660.00",
-    samples: ["0.00", "332.50", "332.50", "665.00", "997.50", "1,330.00", "1,995.00", "2,327.50", "2,327.50"],
   },
   {
     pageName: "signed-out",
     path: "/",
     finalTotal: "930.00",
-    samples: ["0.00", "116.25", "116.25", "232.50", "348.75", "465.00", "697.50", "813.75", "813.75"],
   },
 ]) {
   test(`${preview.pageName} opening metrics display final values directly with reduced motion`, async ({ page }) => {
@@ -151,30 +149,35 @@ for (const preview of [
     await expect(total.locator("output")).toHaveAttribute("aria-label", preview.finalTotal);
   });
 
-  test(`${preview.pageName} opening metrics roll once and expose the final value while counting`, async ({ page }) => {
+  test(`${preview.pageName} opening metrics roll changed digits once and expose the final value`, async ({ page }) => {
     await pauseMetricRolls(page);
     await page.goto(preview.path);
     const metric = page.locator(".metric-item-highlight");
     const total = metric.locator(".metric-value");
     await expect(metric).toHaveAttribute("data-value-rolling", "0");
-    await expect(total).toHaveText("0.00");
+    await expect(total.locator(".metric-digit")).not.toHaveCount(0);
     await expect(total.locator("output")).toHaveAttribute("aria-label", preview.finalTotal);
-    const durations = await page.evaluate(() => window.metricClocks.map((clock) => clock.effect.getTiming().duration));
+    const timings = await page.evaluate(() => window.metricClocks.map((clock) => {
+      const { duration, easing } = clock.effect.getTiming(); return { duration, easing };
+    }));
+    const durations = timings.map((timing) => timing.duration);
     expect(durations.length).toBeGreaterThan(0);
-    expect(durations.every((duration) => duration === 400)).toBe(true);
-    const samples = await total.evaluate(async (element) => {
-      const displayed = [];
-      for (const time of [49, 51, 99, 101, 199, 201, 349, 351, 399]) {
-        window.metricClocks.forEach((clock) => { clock.currentTime = time; });
-        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        displayed.push(element.textContent);
-      }
-      return displayed;
+    expect(timings.every((timing) => timing.duration === 400 && timing.easing === "cubic-bezier(0.1, 0.6, 0.4, 0.1)")).toBe(true);
+    const samples = await total.evaluate((element) => {
+      const strips = [...element.querySelectorAll(".metric-digit-strip")];
+      const initial = strips.map((strip) => new DOMMatrix(getComputedStyle(strip).transform).m42);
+      const width = element.querySelector("output").getBoundingClientRect().width;
+      window.metricClocks.forEach((clock) => { clock.currentTime = 300; });
+      return { initial, middle: strips.map((strip) => new DOMMatrix(getComputedStyle(strip).transform).m42), width };
     });
-    expect(samples).toEqual(preview.samples);
+    expect(samples.initial.every((y) => y === 0)).toBe(true);
+    expect(samples.middle).not.toEqual(samples.initial);
     await page.evaluate(() => window.metricClocks.forEach((clock) => clock.finish()));
     await expect(total).toHaveText(preview.finalTotal);
     await expect(page.locator("[data-value-rolling]")).toHaveCount(0);
+    await expect(total.locator(".metric-digit")).toHaveCount(0);
+    const finalWidth = await total.locator("output").evaluate((element) => element.getBoundingClientRect().width);
+    expect(Math.abs(finalWidth - samples.width)).toBeLessThan(1);
     await page.getByRole("button", { name: "USDC", exact: true }).click();
     await expect(metric).toContainText("总持仓 · USDC");
     await expect(page.locator("[data-value-rolling]")).toHaveCount(0);
@@ -182,7 +185,7 @@ for (const preview of [
   });
 }
 
-test("manual refresh rolls changed metrics steadily and flashes the entire attention row in pale red", async ({ page }) => {
+test("manual refresh rolls only changed digits and flashes the entire attention row in pale red", async ({ page }) => {
   await pauseMetricRolls(page);
   await page.goto(refreshPreview);
   const metric = page.locator(".metric-item-highlight");
@@ -195,15 +198,16 @@ test("manual refresh rolls changed metrics steadily and flashes the entire atten
   await expect(total).toHaveText("325.00");
   await page.getByRole("button", { name: "模拟刷新" }).click();
   await expect(metric).toHaveAttribute("data-value-rolling", "1");
-  await expect(total).toHaveText("325.00");
   await expect(total.locator("output")).toHaveAttribute("aria-label", "770.00");
   await expect(page.locator("[data-value-rolling]")).toHaveCount(6);
-  expect(await page.evaluate(() => window.metricClocks.map((clock) => clock.effect.getTiming().duration))).toEqual(Array(6).fill(400));
-  await page.evaluate(() => window.metricClocks.forEach((clock) => { clock.currentTime = 201; }));
-  await expect(total).toHaveText("547.50");
+  expect(await total.locator(".metric-digit").evaluateAll((slots) => slots.map((slot) => slot.dataset.place))).toEqual(["4", "3", "2"]);
+  const durations = await page.evaluate(() => window.metricClocks.map((clock) => clock.effect.getTiming().duration));
+  expect(durations.length).toBeGreaterThan(6);
+  expect(durations.every((duration) => duration === 400)).toBe(true);
   await page.evaluate(() => window.metricClocks.forEach((clock) => clock.finish()));
   await expect(total).toHaveText("770.00");
   await expect(page.locator("[data-value-rolling]")).toHaveCount(0);
+  await expect(total.locator(".metric-digit")).toHaveCount(0);
   const flash = {
     target: "TR", duration: 1200, color: "color-mix(in srgb, var(--danger-surface) 25%, var(--surface))",
   };
@@ -249,4 +253,39 @@ test("manual refresh skips unchanged values and totals affected by a holding fal
   await refresh.click();
   await expect(total).toHaveText("770.00");
   await expect(page.locator("[data-value-rolling]")).toHaveCount(0);
+});
+
+test("changing the motion preference stops the active wheel and restores readable text", async ({ page }) => {
+  await pauseMetricRolls(page);
+  await page.goto(openingPreview);
+  const metric = page.locator(".metric-item-highlight");
+  await expect(metric).toHaveAttribute("data-value-rolling", "0");
+  await expect(metric.locator(".metric-digit")).not.toHaveCount(0);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(metric.locator(".metric-value")).toHaveText("2,660.00");
+  await expect(page.locator("[data-value-rolling], .metric-digit")).toHaveCount(0);
+});
+
+test("a second manual refresh continues the wheel from its current position", async ({ page }) => {
+  await pauseMetricRolls(page);
+  await page.goto(refreshPreview);
+  await expect(page.locator(".metric-item-highlight")).toHaveAttribute("data-value-rolling", "0");
+  await page.evaluate(() => window.metricClocks.forEach((clock) => clock.finish()));
+  const total = page.locator(".metric-item-highlight .metric-value");
+  await expect(total).toHaveText("325.00");
+  const refresh = page.getByRole("button", { name: "模拟刷新" });
+  await refresh.click();
+  await expect(total.locator("output")).toHaveAttribute("aria-label", "770.00");
+  const before = await total.evaluate((element) => {
+    window.metricClocks.forEach((clock) => { if (clock.playState === "paused") clock.currentTime = 180; });
+    return [...element.querySelectorAll(".metric-digit-strip")].map((strip) => new DOMMatrix(getComputedStyle(strip).transform).m42);
+  });
+  await refresh.click();
+  await expect(total.locator("output")).toHaveAttribute("aria-label", "325.00");
+  const after = await total.locator(".metric-digit-strip").evaluateAll((strips) => strips.map((strip) => new DOMMatrix(getComputedStyle(strip).transform).m42));
+  expect(after).toHaveLength(before.length);
+  after.forEach((position, index) => expect(position).toBeCloseTo(before[index], 3));
+  await page.evaluate(() => window.metricClocks.forEach((clock) => { if (clock.playState === "paused") clock.finish(); }));
+  await expect(total).toHaveText("325.00");
+  await expect(page.locator("[data-value-rolling], .metric-digit")).toHaveCount(0);
 });

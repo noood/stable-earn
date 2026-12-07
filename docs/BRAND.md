@@ -41,10 +41,10 @@ Stable Earn 的标志、字标和图标统一维护在这里。需要品牌图�
 | 部分 | 浅色底 | 深色底 | Token |
 | --- | --- | --- | --- |
 | 实心币 | `#173f35` | `#dff0d5` | `--brand` / `--surface-highlight-strong` |
-| 六边形币、E 的斜线 | `#4f7f4a` | `#79a16f` | `--brand-mark-accent` / `--brand-line` |
-| 字标文字 | `#18201d` | `#eef3ef` | `--text-primary` |
+| 六边形币、E 的斜线 | `#79a16f` | `#79a16f` | `--brand-line` |
+| 字标文字 | `#173f35` | `#eef3ef` | 浅色底使用 `--brand` |
 
-浅色底的绿色比共用的 `--brand-line` 更深，专供标志和字标使用，改动它不会影响 APR 标签等其他界面；深色底沿用较亮的 `--brand-line`。应用内的标志和字标取 token 值，因此改品牌色时只改 `globals.css`；`public/brand/` 里的文件是导出的静态副本，改色后需重新导出。
+六边形币和 E 的斜线共用 `--brand-line`，与控件的品牌描边复用同一颜色；该颜色也参与 APR 标签底色混合。应用内的标志和字标取 token 值，因此改品牌色时只改 `globals.css`；`public/brand/` 里的文件是导出的静态副本，改色后需重新导出，`apple-touch-icon.png` 从对应 SVG 同步生成。
 
 ## 尺寸与留白
 

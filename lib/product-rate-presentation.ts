@@ -51,3 +51,16 @@ export function rateHeadlineFor(product: Product, apiManaged = product.productDa
 export function effectiveAprText(product: Product, holding: number, canCalculate: boolean) {
   return canCalculate && holding > 0 ? `${effectiveApr(product, holding).toFixed(2)}%` : null;
 }
+
+/** Describe only the later tiers actually occupied by this holding. */
+export function overflowRateText(product: Product, holding: number) {
+  const occupiedTiers = product.tiers.slice(1).filter((tier) => holding > tier.min
+    && (tier.max === null || tier.max > tier.min));
+  const rates = [...new Set(occupiedTiers.map((tier) => `${Number(tier.apr.toFixed(2))}%`))];
+  if (rates.length === 0) return "不再计入本产品";
+
+  const rateText = `按 ${rates.join("，")}${rates.length > 1 ? " 分段计息" : ""}`;
+  const finalMax = product.tiers.at(-1)?.max;
+  return finalMax != null && holding > finalMax
+    ? `${rateText}，超出产品额度部分不计息` : rateText;
+}

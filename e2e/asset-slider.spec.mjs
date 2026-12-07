@@ -43,11 +43,13 @@ test("currency selection slides and resizes the shared background", async ({ pag
   await expect.poll(() => sliderAlignment(slider)).toBeLessThan(0.5);
   expect(await transitions()).toEqual([]);
 
+  await expect(usdt).toHaveCSS("color", "rgb(49, 92, 80)");
   await usdt.hover();
   await expect(usdt).toHaveCSS("background-color", "rgba(0, 0, 0, 0)", { pseudo: "before" });
-  await expect(usdt).toHaveCSS("color", "rgb(101, 112, 106)");
+  await expect(usdt).toHaveCSS("color", "rgb(15, 52, 43)");
   await usdt.press("Enter");
   await expect(usdt).toHaveAttribute("aria-current", "page");
+  await expect(usdt).toHaveCSS("color", "rgb(23, 63, 53)");
   await expect(usdt).toHaveCSS("outline-style", "solid");
   await expect.poll(transitions).toEqual(expect.arrayContaining(["transform", "width"].map((property) => ({
     property,
@@ -69,6 +71,7 @@ test("currency background eases into and out of frosted navigation", async ({ pa
   await page.evaluate(() => window.scrollTo(0, 160));
   await expect(nav).toHaveAttribute("data-scrolled", "");
   await expect(slider).toHaveCSS("background-color", "rgb(235, 238, 235)");
+  await expect.poll(() => slider.evaluate((element) => element.getAnimations().length)).toBe(0);
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect(slider).toHaveCSS("background-color", "rgb(238, 241, 239)");
   expect(await transitions()).toEqual([colorTransition, colorTransition]);
@@ -101,4 +104,46 @@ test("currency background stays in the scroll strip and snaps on resize or reduc
   await expect(slider).toHaveCSS("transition-duration", "0s");
   await expect.poll(() => sliderAlignment(slider)).toBeLessThan(0.5);
   expect(await transitions()).toEqual([]);
+});
+
+test.describe("touch navigation", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 339, height: 843 } });
+
+  test("tapping a clipped currency eases the horizontal scroll and respects reduced motion", async ({ page }) => {
+    const transitions = await recordSliderTransitions(page);
+    await page.goto("/private?asset=BTC");
+    await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");
+    await page.evaluate(() => document.fonts.ready);
+    const strip = page.locator(".asset-switch");
+    const slider = strip.locator(".asset-switch-slider");
+    const offset = () => strip.evaluate((element) => element.scrollLeft);
+    await expect.poll(offset).toBeGreaterThan(50);
+    const endOffset = await offset();
+    await strip.evaluate((element) => {
+      window.assetScrollOffsets = [];
+      element.addEventListener("scroll", () => window.assetScrollOffsets.push(element.scrollLeft));
+    });
+    const samples = () => page.evaluate(() => window.assetScrollOffsets);
+    const tapCurrency = async (name) => {
+      const tab = strip.getByRole("button", { name, exact: true });
+      const bounds = await tab.boundingBox();
+      // Tap the visible portion without Playwright scrolling the tab into view first.
+      const x = (Math.max(0, bounds.x) + Math.min(339, bounds.x + bounds.width)) / 2;
+      await page.touchscreen.tap(x, bounds.y + bounds.height / 2);
+      await expect(tab).toHaveAttribute("aria-current", "page");
+    };
+
+    await tapCurrency("USDT");
+    await expect.poll(offset).toBe(0);
+    await expect.poll(() => sliderAlignment(slider)).toBeLessThan(0.5);
+    expect((await samples()).some((value) => value > 0 && value < endOffset)).toBe(true);
+    expect(await transitions()).toContainEqual({ property: "transform", duration: 160, easing: "ease-out" });
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.evaluate(() => { window.assetScrollOffsets = []; });
+    await tapCurrency("BTC");
+    await expect.poll(offset).toBe(endOffset);
+    await expect.poll(() => sliderAlignment(slider)).toBeLessThan(0.5);
+    expect((await samples()).every((value) => value === 0 || value === endOffset)).toBe(true);
+  });
 });

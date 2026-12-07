@@ -56,9 +56,9 @@ export function DashboardNavigation({
   return (
     <nav ref={navRef} className="top-nav sticky top-0 z-20" aria-label="主导航">
       <div className="page-width mx-auto">
-        <div className="flex min-h-14 flex-wrap items-center gap-x-4 px-(--space-2) sm:min-h-18 sm:flex-nowrap sm:gap-x-8">
+        <div className="flex min-h-14 flex-wrap items-center gap-x-4 px-(--space-1) sm:min-h-18 sm:flex-nowrap sm:gap-x-8">
           <div className="flex shrink-0 items-center py-2"><BrandLockup /></div>
-          <div className="order-3 h-11 w-full min-w-0 self-stretch sm:order-none sm:h-14 sm:w-auto sm:self-center">
+          <div className="asset-switch-row order-3 h-11 w-full min-w-0 self-stretch sm:order-none sm:h-14 sm:w-auto sm:self-center">
             <AssetSwitch asset={asset} onChange={onAssetChange} />
           </div>
           {menu ?? <NavigationMenuPlaceholder />}
@@ -93,6 +93,7 @@ export function NavigationCalculatorButton({ disabledReason, editing, onOpen }: 
     trigger="action"
     label="收益试算"
     className="icon-button nav-icon-button"
+    opensDialog
     disabled={Boolean(disabledReason)}
     onActivate={onOpen}
     icon={<svg className="nav-calculator-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -216,13 +217,41 @@ export function ProductTableEmptyState({ message = "吸引人的稳定理财尚�
   return <div className="empty-product-state"><p className="text-muted type-label font-semibold">{message}</p></div>;
 }
 
+function scrollAssetStrip(strip: HTMLDivElement, target: number, transition: Animation | undefined) {
+  if (!transition) {
+    strip.scrollLeft = target;
+    return;
+  }
+
+  const start = strip.scrollLeft;
+  const update = () => {
+    if (transition.playState === "finished" || transition.playState === "idle") {
+      strip.scrollLeft = target;
+      return;
+    }
+    const progress = transition.effect?.getComputedTiming().progress ?? 0;
+    strip.scrollLeft = start + (target - start) * progress;
+    frame = requestAnimationFrame(update);
+  };
+
+  let frame = requestAnimationFrame(update);
+  return () => cancelAnimationFrame(frame);
+}
+
 function AssetSwitch({ asset, onChange }: { asset: Asset | null; onChange?: (asset: Asset) => void }) {
   const stripRef = useRef<HTMLDivElement>(null);
   const sliderRef = useRef<HTMLSpanElement>(null);
   const selectedTab = useRef<HTMLButtonElement>(null);
   const previousAsset = useRef<Asset | null>(null);
+  const scrollCleanup = useRef<(() => void) | undefined>(undefined);
+
+  const stopScrolling = useCallback(() => {
+    scrollCleanup.current?.();
+    scrollCleanup.current = undefined;
+  }, []);
 
   const positionSlider = useCallback((animate: boolean) => {
+    stopScrolling();
     const strip = stripRef.current;
     const slider = sliderRef.current;
     const tab = selectedTab.current;
@@ -241,9 +270,21 @@ function AssetSwitch({ asset, onChange }: { asset: Asset | null; onChange?: (ass
     slider.style.width = `${current.width}px`;
     strip.dataset.sliderReady = "true";
 
-    if (current.left < bounds.left) strip.scrollLeft += current.left - bounds.left;
-    else if (current.right > bounds.right) strip.scrollLeft += current.right - bounds.right;
-  }, []);
+    const style = getComputedStyle(strip);
+    const inset = parseFloat(style.paddingInlineStart);
+    const visibleLeft = bounds.left + inset;
+    const visibleRight = bounds.right - inset;
+    // Round toward the clipped edge because WebKit truncates fractional scroll offsets.
+    const offset = current.left < visibleLeft ? -Math.ceil(visibleLeft - current.left) : Math.max(0, Math.ceil(current.right - visibleRight));
+    const target = Math.min(Math.max(0, strip.scrollLeft + offset), strip.scrollWidth - strip.clientWidth);
+    if (offset && target !== strip.scrollLeft) {
+      // Sample the pill's eased progress directly so it and the strip arrive together.
+      const transition = animate
+        ? slider.getAnimations().find((animation) => "transitionProperty" in animation && animation.transitionProperty === "transform")
+        : undefined;
+      scrollCleanup.current = scrollAssetStrip(strip, target, transition);
+    }
+  }, [stopScrolling]);
 
   useLayoutEffect(() => {
     positionSlider(previousAsset.current !== null && previousAsset.current !== asset);
@@ -260,13 +301,14 @@ function AssetSwitch({ asset, onChange }: { asset: Asset | null; onChange?: (ass
     window.addEventListener("resize", snapToSelected);
     window.addEventListener("pageshow", snapToSelected);
     return () => {
+      stopScrolling();
       observer?.disconnect();
       window.removeEventListener("resize", snapToSelected);
       window.removeEventListener("pageshow", snapToSelected);
     };
-  }, [positionSlider]);
+  }, [positionSlider, stopScrolling]);
 
-  return <div ref={stripRef} className="asset-switch inline-flex h-full w-fit max-w-full flex-nowrap items-stretch gap-1">
+  return <div ref={stripRef} className="asset-switch inline-flex h-full w-fit max-w-full flex-nowrap items-stretch gap-1" onPointerDown={stopScrolling} onWheel={stopScrolling}>
     <span ref={sliderRef} className="asset-switch-slider" aria-hidden="true" />
     {assets.map((item) => <button key={item} ref={asset === item ? selectedTab : undefined} type="button" disabled={!onChange} onClick={() => onChange?.(item)} aria-current={asset === item ? "page" : undefined} className="asset-tab type-label flex shrink-0 items-center gap-2 font-semibold"><AssetIcon asset={item} /><span>{item}</span></button>)}
   </div>;
