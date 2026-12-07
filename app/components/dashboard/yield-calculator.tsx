@@ -14,7 +14,7 @@ import { accounts } from "@/lib/seed-data";
 import { calculateFirstTierYield } from "@/lib/yield-calculator";
 
 const assetOptions = assets.map((asset) => ({ value: asset, label: asset }));
-const title = "新资金分配";
+const title = "新资金分配计算器";
 
 type YieldCalculatorInput = {
   initialAsset: Asset;
@@ -33,7 +33,7 @@ export function YieldCalculator({ open, openingId, onClose, ...input }: YieldCal
   openingId: number;
   onClose: () => void;
 }) {
-  return <ModalFrame ariaLabel={title} title={title} open={open} onClose={onClose} animate="quick" bodyClassName="yield-calculator">
+  return <ModalFrame ariaLabel={title} title={title} open={open} onClose={onClose} bodyClassName="yield-calculator">
     <YieldCalculatorContents key={openingId} {...input} />
   </ModalFrame>;
 }
@@ -52,7 +52,7 @@ function YieldCalculatorContents({ initialAsset, products, holdings, isHoldingKn
   const result = calculateFirstTierYield({ asset, products: assetProducts, holdings, isHoldingKnown, amount, includeFixed, highYieldOnly, now });
   const hasAvailableCapacity = result.available > 0;
   const totalAvailable = result.available === Infinity ? "不限额" : formatAmount(result.available);
-  const emptyMessage = !hasAvailableCapacity ? "当前币种没有可放入的首档空位"
+  const emptyMessage = !hasAvailableCapacity ? highYieldOnly ? "当前币种没有符合条件的高息额度" : "当前币种没有符合条件的可分配额度"
     : amount <= 0 ? "输入金额后，按照 APR 从高到低分配金额。"
     : "待投入金额低于最低申购额";
   const prefilledAmount = filledFromOverflow ? formatAmount(amount).replaceAll(",", "") : undefined;
@@ -74,7 +74,7 @@ function YieldCalculatorContents({ initialAsset, products, holdings, isHoldingKn
             className="yield-asset-select inline-select-trigger-primary" onChange={selectAsset} />}
           trailingContent={<span id={availableId} className="yield-available type-caption text-muted">
             <span aria-hidden="true">/</span>
-            <span>{highYieldOnly ? remainingHighYieldLabel : "剩余首档额度"} <strong className="font-semibold tabular-nums">{totalAvailable}</strong></span>
+            <span>{highYieldOnly ? remainingHighYieldLabel : "剩余可分配额度"} <strong className="font-semibold tabular-nums">{totalAvailable}</strong></span>
           </span>}
           value={filledFromOverflow ? Number(prefilledAmount) || 0 : amount}
           valueLabel={amount < 0.01 ? prefilledAmount : undefined}

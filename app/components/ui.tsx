@@ -6,6 +6,7 @@ import { rateAprTone } from "@/lib/product-rate-presentation";
 import { InfoTooltip } from "./info-tooltip";
 import { useTransitionPresence } from "./use-transition-presence";
 import { useMetricMotion, type MetricMotion } from "./value-motion";
+import { useMetricLayoutMotion } from "./use-metric-layout-motion";
 
 type ActionButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: "primary" | "secondary" | "danger" | "text" | "text-inline";
@@ -44,7 +45,9 @@ export function ProductAprChip({ value, valuePrefix, apr }: { value: string; val
 }
 
 export function MetricsPanel(props: Pick<ComponentPropsWithoutRef<"section">, "children" | "aria-busy" | "aria-label">) {
-  return <section className="metrics-panel card mb-4 overflow-hidden" {...props} />;
+  const panelRef = useRef<HTMLElement>(null);
+  useMetricLayoutMotion(panelRef, props["aria-busy"] === true || props["aria-busy"] === "true");
+  return <section ref={panelRef} className="metrics-panel card mb-4 overflow-hidden" {...props} />;
 }
 
 function MetricLabel({ label, description }: { label: string; description?: string }) {
@@ -65,7 +68,7 @@ export function Metric({ label, description, value, highlight = false, valueTone
   return <div ref={metricRef} className={`metric-item ${highlight ? "metric-item-highlight" : ""}`}>
     <MetricLabel label={label} description={description} />
     <p className={`metric-value type-metric ${valueTone === "danger" ? "text-danger" : ""}`}>{motion
-      ? <output aria-live="off" aria-label={value}><span ref={valueRef} aria-hidden="true">{value}</span></output>
+      ? <output aria-live="off" aria-label={value}><span ref={valueRef} className="metric-value-display" aria-hidden="true">{value}</span></output>
       : value}</p>
   </div>;
 }
@@ -127,15 +130,16 @@ function modalFocusableElements(panel: HTMLElement) {
   });
 }
 
-export function ModalFrame({ ariaLabel, title, description, onClose, busy = false, bodyClassName = "", animate = false, open = true, compact = false, children }: {
+export function ModalFrame({ ariaLabel, title, description, onClose, onAfterClose, busy = false, bodyClassName = "", open = true, inactive = false, compact = false, children }: {
   ariaLabel: string;
   title: string;
   description?: string;
   onClose: () => void;
+  onAfterClose?: () => void;
   busy?: boolean;
   bodyClassName?: string;
-  animate?: boolean | "quick";
   open?: boolean;
+  inactive?: boolean;
   compact?: boolean;
   children: ReactNode;
 }) {
@@ -144,21 +148,25 @@ export function ModalFrame({ ariaLabel, title, description, onClose, busy = fals
   const [present] = useTransitionPresence(open, backdropRef);
 
   useEffect(() => {
+    if (!present) onAfterClose?.();
+  }, [onAfterClose, present]);
+
+  useEffect(() => {
     if (!open) return;
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     return () => {
-      if (previousFocus?.isConnected) previousFocus.focus();
+      if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
     };
   }, [open]);
 
   useEffect(() => {
     const panel = panelRef.current;
-    if (open && panel) (modalFocusableElements(panel)[0] ?? panel).focus();
-  }, [ariaLabel, open]);
+    if (open && !inactive && panel) (modalFocusableElements(panel)[0] ?? panel).focus();
+  }, [ariaLabel, inactive, open]);
 
   useEffect(() => {
     const dialog = panelRef.current;
-    if (!open || !dialog) return;
+    if (!open || inactive || !dialog) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       if (event.key === "Escape") {
@@ -189,17 +197,18 @@ export function ModalFrame({ ariaLabel, title, description, onClose, busy = fals
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [busy, onClose, open]);
+  }, [busy, inactive, onClose, open]);
 
   if (!present) return null;
   return (
     <div
       ref={backdropRef}
-      className={`modal-backdrop${animate ? " modal-backdrop-motion" : ""}${animate === "quick" ? " modal-backdrop-motion-quick" : ""}`}
+      className="modal-backdrop modal-backdrop-motion"
       data-open={open}
-      inert={!open}
+      inert={!open || inactive}
+      aria-hidden={inactive || undefined}
       role="presentation"
-      onMouseDown={(event) => { if (!busy && event.currentTarget === event.target) onClose(); }}
+      onMouseDown={(event) => { if (!busy && !inactive && event.currentTarget === event.target) onClose(); }}
     >
       <section ref={panelRef} role="dialog" aria-modal="true" aria-label={ariaLabel} className={`modal-panel${compact ? " modal-panel-compact" : ""}`} tabIndex={-1}>
         <div className="modal-header">

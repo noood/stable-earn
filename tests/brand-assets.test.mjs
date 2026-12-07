@@ -64,7 +64,7 @@ test("brand colors in the SVG sources come from the project tokens", () => {
   const canvas = `#${canvasChannels.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
   assert.ok(read("public/brand/apple-touch-icon.svg").includes(`<rect width="180" height="180" fill="${canvas}"/>`));
   const allowed = new Set([
-    token("brand"), token("brand-line"), token("brand-mark-accent"), token("text-primary"), token("surface-highlight-strong"),
+    token("brand"), token("brand-line"), token("surface-highlight-strong"),
     canvas,
     "#eef3ef", // 深色底上的字标文字色，对应 docs/BRAND.md 的“深色底”
     "#ffffff", "#000000", // 蒙版的显示与掏空，不是可见颜色
@@ -81,8 +81,8 @@ test("the component takes colors from tokens, not literals", () => {
   const css = read("app/globals.css");
   for (const rule of [
     /\.brand-mark-coin\s*\{\s*fill:\s*var\(--brand\)/,
-    /\.brand-mark-ring\s*\{\s*stroke:\s*var\(--brand-mark-accent\)/,
-    /\.brand-wordmark-accent\s*\{\s*fill:\s*var\(--brand-mark-accent\)/,
+    /\.brand-mark-ring\s*\{\s*stroke:\s*var\(--brand-line\)/,
+    /\.brand-wordmark-accent\s*\{\s*fill:\s*var\(--brand-line\)/,
     /\.brand-wordmark-ink\s*\{\s*fill:\s*currentColor/,
   ]) assert.match(css, rule);
 });

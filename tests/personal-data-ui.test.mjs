@@ -10,7 +10,9 @@ const source = ts.createSourceFile("dashboard.tsx", readFileSync(new URL("../app
 const parts = {};
 let refreshPromptSource;
 let metricValuesSource;
+let renderMetricsSource;
 function visit(node) {
+  if (ts.isFunctionDeclaration(node) && node.name?.text === "renderMetrics") renderMetricsSource = node.getText(source);
   if (ts.isVariableDeclaration(node) && node.name.getText(source) === "refreshPrompt") {
     refreshPromptSource = node.initializer.getText(source);
   }
@@ -54,8 +56,9 @@ function render(part, overrides = {}) {
   props.uniqueMissingApiFieldNotices ??= [];
   props.hasTopNotice ??= props.hasSyncFailure || props.uniqueMissingApiFieldNotices.length > 0;
   props.showSyncFailureRefresh ??= !props.updating && (props.hasTopNotice || props.scheduledRefreshFailed);
-  const metrics = part === "metrics" ? `const metricValues = ${metricValuesSource};` : "";
-  const code = ts.transpileModule(`const refreshPrompt = ${refreshPromptSource}; ${metrics} return (${parts[part]});`, {
+  const metrics = part === "metrics" ? `const metricValues = ${metricValuesSource}; ${renderMetricsSource}` : "";
+  const body = part === "metrics" ? "renderMetrics()" : parts[part];
+  const code = ts.transpileModule(`const refreshPrompt = ${refreshPromptSource}; ${metrics} return (${body});`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React },
   }).outputText;
   return renderToStaticMarkup(new Function("React", ...Object.keys(props), code)(React, ...Object.values(props)));

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode, type InputHTMLAttributes } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type InputHTMLAttributes } from "react";
 import { AccountBadge, ActionButton, CheckIcon, FeedbackPanel, ModalFrame, SectionIntro } from "@/app/components/ui";
 import { useDismissibleDetails } from "@/app/components/use-dismissible-details";
 import { useTransitionPresence } from "@/app/components/use-transition-presence";
@@ -39,7 +39,7 @@ type CapabilityReport = {
   [key: string]: unknown;
 };
 
-type CredentialFeedback = { location: "form" | "confirmation" | "list"; text: string; error?: boolean };
+type CredentialFeedback = { location: "form" | "list"; text: string; error?: boolean };
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -110,6 +110,8 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
   const [walletDraft, setWalletDraft] = useState("");
   const [editingWallet, setEditingWallet] = useState(false);
   const [pendingWalletRemoval, setPendingWalletRemoval] = useState(false);
+  const [removalOpen, setRemovalOpen] = useState(false);
+  const [removalError, setRemovalError] = useState<string | null>(null);
   const [walletBusy, setWalletBusy] = useState(false);
   const [walletLoadError, setWalletLoadError] = useState(false);
   const [walletMessage, setWalletMessage] = useState<string | null>(null);
@@ -159,15 +161,7 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
 
   useEffect(() => {
     if (open) void loadWallet();
-    else {
-      walletRequestGeneration.current += 1;
-      setWalletAddress(undefined);
-      setWalletLoadError(false);
-      setEditingWallet(false);
-      setPendingWalletRemoval(false);
-      setWalletDraft("");
-      setWalletMessage(null);
-    }
+    else walletRequestGeneration.current += 1;
   }, [open]);
 
   async function changeWallet(remove = false) {
@@ -176,6 +170,7 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
     walletRequestGeneration.current += 1;
     setWalletBusy(true);
     setWalletMessage(null);
+    if (remove) setRemovalError(null);
     setWalletMessageError(false);
     const failure = remove ? "钱包移除失败，请稍后重试。" : "钱包保存失败，请稍后重试。";
     try {
@@ -187,7 +182,7 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
       setWalletAddress(address);
       setWalletDraft("");
       setEditingWallet(false);
-      setPendingWalletRemoval(false);
+      if (remove) setRemovalOpen(false);
       setWalletLoadError(false);
       setWalletMessage(remove ? "钱包地址已移除。" : "钱包地址已保存；下次刷新将读取此钱包的持仓。");
       if (!await onCredentialsRemoved().catch(() => false)) {
@@ -195,8 +190,12 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
         setWalletMessageError(true);
       }
     } catch (error) {
-      setWalletMessage(error instanceof Error ? error.message : failure);
-      setWalletMessageError(true);
+      const feedback = error instanceof Error ? error.message : failure;
+      if (remove) setRemovalError(feedback);
+      else {
+        setWalletMessage(feedback);
+        setWalletMessageError(true);
+      }
     } finally {
       setWalletBusy(false);
     }
@@ -212,14 +211,19 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
     return () => clearTimeout(timer);
   }, [retryWaitSeconds]);
 
-  useEffect(() => {
-    if (open) return;
+  const resetClosedSettings = useCallback(() => {
+    setWalletAddress(undefined);
+    setWalletLoadError(false);
+    setEditingWallet(false);
+    setPendingWalletRemoval(false);
+    setWalletDraft("");
+    setWalletMessage(null);
     setApiKey("");
     setApiSecret("");
     setPassphrase("");
     setSelectedId(null);
     setMessage(null);
-  }, [open]);
+  }, []);
 
   const selected = status?.sources.find((source) => source.id === selectedId) ?? null;
 
@@ -261,23 +265,29 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
   }
 
   function cancelRemoval() {
-    setPendingRemoval(null);
-    setMessage(null);
+    setRemovalOpen(false);
   }
+
+  const finishRemoval = useCallback(() => {
+    setPendingRemoval(null);
+    setPendingWalletRemoval(false);
+    setRemovalError(null);
+  }, []);
 
   async function remove(accountId: string, label: string) {
     setBusy(true);
     setMessage(null);
+    setRemovalError(null);
     try {
       const result = await submitSettings(`/private/api/credentials?accountId=${encodeURIComponent(accountId)}`, { method: "DELETE" }, "移除失败，请稍后重试。");
       if (result?.deleted !== true || result.accountId !== accountId) throw new Error("未能确认 API 配置已移除，请稍后重试。");
       confirmConfigured(accountId, false);
-      setPendingRemoval(null);
+      setRemovalOpen(false);
       setMessage({ location: "list", text: `${label} 的 API 配置已移除。` });
       const [, refreshed] = await Promise.all([loadStatus(), onCredentialsRemoved().catch(() => false)]);
       if (!refreshed) setMessage({ location: "list", error: true, text: `${label} 的 API 配置已移除，页面数据读取失败，请刷新页面。` });
     } catch (error) {
-      setMessage({ location: "confirmation", text: error instanceof Error ? error.message : "移除失败，请稍后重试。" });
+      setRemovalError(error instanceof Error ? error.message : "移除失败，请稍后重试。");
     } finally {
       setBusy(false);
     }
@@ -359,32 +369,28 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
   const modalBusy = busy || walletBusy || probingCapabilities;
   const retryWaitLabel = formatRetryWait(retryWaitSeconds);
 
-  if (!open) return null;
-
-  if (pendingWalletRemoval) return (
-    <ModalFrame compact ariaLabel="移除钱包地址" title="移除钱包地址" onClose={() => { setPendingWalletRemoval(false); setWalletMessage(null); }} busy={walletBusy}>
+  const removalDialog = pendingWalletRemoval ? (
+    <ModalFrame key="remove-wallet" compact open={open && removalOpen} ariaLabel="移除钱包地址" title="移除钱包地址" onClose={cancelRemoval} onAfterClose={finishRemoval} busy={walletBusy}>
       <p className="text-secondary type-body">移除后，Bitget Wallet / Morph 产品会从列表中移除，已同步的当前持仓会清除；产品资料与变更记录保留。重新添加钱包并成功同步后可恢复展示。</p>
-      {walletMessage && <FeedbackPanel tone="danger" className="mt-4">{walletMessage}</FeedbackPanel>}
+      {removalError && <FeedbackPanel tone="danger" className="mt-4">{removalError}</FeedbackPanel>}
       <div className="modal-actions">
-        <ActionButton variant="secondary" disabled={walletBusy} onClick={() => { setPendingWalletRemoval(false); setWalletMessage(null); }}>取消</ActionButton>
+        <ActionButton variant="secondary" disabled={walletBusy} onClick={cancelRemoval}>取消</ActionButton>
         <ActionButton variant="danger" disabled={walletBusy} onClick={() => void changeWallet(true)}>{walletBusy ? "正在移除…" : "确认移除钱包"}</ActionButton>
       </div>
     </ModalFrame>
-  );
-
-  if (pendingRemoval) return (
-    <ModalFrame compact ariaLabel="移除 API 配置及产品" title="移除 API 配置及产品" onClose={cancelRemoval} busy={busy}>
+  ) : pendingRemoval ? (
+    <ModalFrame key="remove-api" compact open={open && removalOpen} ariaLabel="移除 API 配置及产品" title="移除 API 配置及产品" onClose={cancelRemoval} onAfterClose={finishRemoval} busy={busy}>
       <p className="text-secondary type-body">移除后，该账户关联的所有 API 产品都会从列表中移除。已保存的持仓、产品资料和变更记录会保留；同步缓存会清除，之后重新配置并成功同步即可恢复产品。</p>
-      {message?.location === "confirmation" && <FeedbackPanel tone="danger" className="mt-4">{message.text}</FeedbackPanel>}
+      {removalError && <FeedbackPanel tone="danger" className="mt-4">{removalError}</FeedbackPanel>}
       <div className="modal-actions">
         <ActionButton variant="secondary" disabled={busy} onClick={cancelRemoval}>取消</ActionButton>
         <ActionButton variant="danger" disabled={busy} onClick={() => void remove(pendingRemoval.id, pendingRemoval.label)}>{busy ? "正在移除…" : "移除配置及产品"}</ActionButton>
       </div>
     </ModalFrame>
-  );
+  ) : null;
 
-  return (
-    <ModalFrame ariaLabel="数据源设置" title="数据源设置" onClose={onClose} busy={modalBusy} bodyClassName="api-settings-body space-y-8" animate>
+  return <>
+    <ModalFrame ariaLabel="数据源设置" title="数据源设置" open={open} inactive={Boolean(pendingRemoval) || pendingWalletRemoval} onClose={onClose} onAfterClose={resetClosedSettings} busy={modalBusy} bodyClassName="api-settings-body space-y-8">
       <section>
         <SectionIntro title="配置 API" description="Key 和 Secret 由服务器加密保存；完整密钥不会返回浏览器。" />
         {statusError && <FeedbackPanel tone="danger" className="mb-3">配置状态读取失败，请重试。<ActionButton variant="text" size="small" disabled={modalBusy} onClick={() => void loadStatus()}>重试</ActionButton></FeedbackPanel>}
@@ -403,7 +409,7 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
             return (
               <SourceRow key={source.id} account={account} label={source.label} statusLabel={statusLabel} statusClass={statusClass} description={source.syncDescription} actions={<>
                 {!source.configured && <ActionButton variant="secondary" disabled={modalBusy || isSelected} onClick={openEditor}>添加</ActionButton>}
-                {source.configured && <SourceRowMenu label={source.label} updateLabel="更新 API 配置" removeLabel="移除 API 配置" disabled={modalBusy || isSelected} onUpdate={openEditor} onRemove={() => { setMessage(null); setPendingRemoval(source); }} />}
+                {source.configured && <SourceRowMenu label={source.label} updateLabel="更新 API 配置" removeLabel="移除 API 配置" disabled={modalBusy || isSelected} onUpdate={openEditor} onRemove={() => { setRemovalError(null); setMessage(null); setPendingRemoval(source); setRemovalOpen(true); }} />}
               </>}>
                 <SourceEditor open={isSelected}>
                   <form className="api-credential-form mt-4 space-y-4" onSubmit={(event) => { event.preventDefault(); if (isSelected && !modalBusy) void save(); }} autoComplete="off">
@@ -436,7 +442,7 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
         {walletLoadError ? <FeedbackPanel tone="danger">钱包配置读取失败。<ActionButton variant="text" size="small" disabled={modalBusy} onClick={() => void loadWallet()}>重试读取钱包</ActionButton></FeedbackPanel>
           : walletAddress === undefined ? <div className="api-connection-list"><SourceListSkeleton label="正在读取钱包配置" rows={1} showAction /></div>
           : <div className="api-connection-list"><SourceRow account={accounts.find((account) => account.id === "bitget-wallet-morph")} label="Bitget Wallet" statusLabel={walletAddress ? "已配置" : "未配置"} statusClass={walletAddress ? "status-chip-highlight" : "status-chip-muted"} description="Morph 链" actions={walletAddress
-            ? <SourceRowMenu label="Bitget Wallet" updateLabel="修改钱包" removeLabel="移除钱包" disabled={modalBusy || editingWallet} onUpdate={() => { setWalletDraft(walletAddress); setEditingWallet(true); setWalletMessage(null); }} onRemove={() => { setWalletMessage(null); setPendingWalletRemoval(true); }} />
+            ? <SourceRowMenu label="Bitget Wallet" updateLabel="修改钱包" removeLabel="移除钱包" disabled={modalBusy || editingWallet} onUpdate={() => { setWalletDraft(walletAddress); setEditingWallet(true); setWalletMessage(null); }} onRemove={() => { setRemovalError(null); setWalletMessage(null); setPendingWalletRemoval(true); setRemovalOpen(true); }} />
             : <ActionButton variant="secondary" disabled={modalBusy || editingWallet} onClick={() => { setWalletDraft(""); setEditingWallet(true); setWalletMessage(null); }}>添加</ActionButton>}>
             <SourceEditor open={editingWallet}>
               <form className="api-credential-form mt-4 space-y-4" onSubmit={(event) => { event.preventDefault(); if (editingWallet && !modalBusy) void changeWallet(); }} autoComplete="off">
@@ -487,7 +493,8 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
         {apiCheckState.error && <FeedbackPanel tone="danger" className="mt-3">{apiCheckState.error}</FeedbackPanel>}
       </section>
     </ModalFrame>
-  );
+    {removalDialog}
+  </>;
 }
 
 type SourceSummaryProps = { account?: Account; label: string; statusLabel: string; statusClass: string; description: string };

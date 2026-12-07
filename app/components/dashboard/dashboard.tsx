@@ -10,6 +10,7 @@ import { ActionButton, Metric, MetricsPanel, ModalFrame } from "@/app/components
 import { DashboardMetricsSkeleton, ProductTableSkeletonRows, metricDescriptions } from "@/app/components/dashboard/dashboard-skeleton";
 import { DashboardFooter, DashboardPageFrame, DashboardProductTableSection, DashboardSyncNotice, NavigationCalculatorButton, NavigationMoreIcon, NavigationRefreshIcon, ProductTableEmptyState, remainingHighYieldLabel } from "@/app/components/dashboard/dashboard-frame";
 import { YieldCalculator } from "@/app/components/dashboard/yield-calculator";
+import { MetricMotionLab, type MetricLabRun } from "@/app/components/dashboard/metric-motion-lab";
 import { InfoTooltip } from "@/app/components/info-tooltip";
 import { publishStartupDiagnostics, reportStartupDiagnostic, startupDiagnosticsEnabled, startupDiagnosticTime } from "@/app/components/startup-diagnostics";
 import { formatStartupRequestTiming } from "@/lib/startup-timing-format";
@@ -144,7 +145,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   const [hiddenProductIds, setHiddenProductIds] = useState<string[]>([]);
   const [draftHiddenProductIds, setDraftHiddenProductIds] = useState<string[]>([]);
   const [editConfirmation, setEditConfirmation] = useState<EditConfirmation | null>(null);
-  const [pendingDeleteProductId, setPendingDeleteProductId] = useState<string | null>(null);
+  const [productRemoval, setProductRemoval] = useState<{ productId: string; manual: boolean; open: boolean } | null>(null);
   const [savingHoldings, setSavingHoldings] = useState(false);
   const [holdingSaveError, setHoldingSaveError] = useState(false);
   const [rateFallbacks, setRateFallbacks] = useState<Record<string, string>>({});
@@ -642,7 +643,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     setDraftManualProducts(structuredClone(manualProducts));
     setDraftHiddenProductIds([...hiddenProductIds]);
     setDeletedManualProductIds([]);
-    setPendingDeleteProductId(null);
+    setProductRemoval(null);
     setHoldingSaveError(false);
     setEditing(true);
   }
@@ -654,7 +655,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     setDraftManualProducts(structuredClone(manualProducts));
     setDraftHiddenProductIds([...hiddenProductIds]);
     setDeletedManualProductIds([]);
-    setPendingDeleteProductId(null);
+    setProductRemoval(null);
     setHoldingSaveError(false);
     setEditing(false);
   }
@@ -717,7 +718,11 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     if (manualProducts.some((product) => product.id === productId)) {
       setDeletedManualProductIds((current) => [...new Set([...current, productId])]);
     }
-    setPendingDeleteProductId(null);
+    closeProductRemoval();
+  }
+
+  function closeProductRemoval() {
+    setProductRemoval((current) => current && { ...current, open: false });
   }
 
   async function finishEditing(): Promise<HoldingMap | null> {
@@ -907,6 +912,21 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     const from = metricRoll.id === 0 ? "0" : metricRoll.from?.[key];
     if (from !== undefined && from !== metricValues[key]) return { from, id: metricRoll.id };
   }
+  function renderMetrics(preview?: MetricLabRun, suppressAutomaticMotion = false) {
+    const motion = (key: keyof DashboardMetricTexts) => preview
+      ? { ...preview.motion, from: key === "totalHolding" ? formatAmount(preview.from) : "0" }
+      : suppressAutomaticMotion ? undefined : metricMotion(key);
+    return <MetricsPanel aria-busy={initialLoading}>
+      {initialLoading ? <DashboardMetricsSkeleton asset={asset} /> : <>
+        <Metric highlight label={`总持仓 · ${asset}`} value={preview ? formatAmount(preview.to) : metricValues.totalHolding} motion={motion("totalHolding")} />
+        <Metric label="组合有效 APR" description={metricDescriptions.portfolioApr} value={metricValues.portfolioApr} motion={motion("portfolioApr")} />
+        <Metric label={`预计每日收益 · ${asset}`} description={metricDescriptions.dailyIncome} value={metricValues.dailyIncome} motion={motion("dailyIncome")} />
+        <Metric label={!dataBlocked && bestProduct ? `最佳首档 APR · ${accountName(bestProduct.accountId)}` : "最佳首档 APR"} value={metricValues.bestApr} motion={motion("bestApr")} />
+        <Metric label={remainingHighYieldLabel} description={metricDescriptions.highYieldLeft} value={metricValues.highYieldLeft} motion={motion("highYieldLeft")} />
+        <Metric label="超出首档" value={metricValues.tierOneOverflow} motion={motion("tierOneOverflow")} valueTone={!dataBlocked && tierOneOverflow > 0 ? "danger" : "default"} />
+      </>}
+    </MetricsPanel>;
+  }
   const contentCommitted = useRef(false);
   const openingNoticeEnded = useRef(false);
   useLayoutEffect(() => {
@@ -1037,16 +1057,9 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
               {showSyncFailureRefresh && <>。{refreshPrompt}</>}
             </p>}
         </DashboardSyncNotice>}
-        <MetricsPanel aria-busy={initialLoading}>
-          {initialLoading ? <DashboardMetricsSkeleton asset={asset} /> : <>
-            <Metric highlight label={`总持仓 · ${asset}`} value={metricValues.totalHolding} motion={metricMotion("totalHolding")} />
-            <Metric label="组合有效 APR" description={metricDescriptions.portfolioApr} value={metricValues.portfolioApr} motion={metricMotion("portfolioApr")} />
-            <Metric label={`预计每日收益 · ${asset}`} description={metricDescriptions.dailyIncome} value={metricValues.dailyIncome} motion={metricMotion("dailyIncome")} />
-            <Metric label={!dataBlocked && bestProduct ? `最佳首档 APR · ${accountName(bestProduct.accountId)}` : "最佳首档 APR"} value={metricValues.bestApr} motion={metricMotion("bestApr")} />
-            <Metric label={remainingHighYieldLabel} description={metricDescriptions.highYieldLeft} value={metricValues.highYieldLeft} motion={metricMotion("highYieldLeft")} />
-            <Metric label="超出首档" value={metricValues.tierOneOverflow} motion={metricMotion("tierOneOverflow")} valueTone={!dataBlocked && tierOneOverflow > 0 ? "danger" : "default"} />
-          </>}
-        </MetricsPanel>
+        <MetricMotionLab scope={`${asset}:${editing}:${Object.values(metricValues).join("|")}`} total={metricValues.totalHolding} disabled={initialLoading || dataBlocked}>
+          {renderMetrics}
+        </MetricMotionLab>
 
         <DashboardProductTableSection
           editing={editing}
@@ -1109,7 +1122,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
               const readIds = new Set(eventIds);
               setChangeEvents((current) => current.map((event) => event.productId === listedProduct.id
                 && event.attention && !event.readAt && readIds.has(event.id) ? { ...event, readAt } : event));
-            }} onHoldingChange={(value) => setDraftHoldings((current) => ({ ...current, [listedProduct.id]: value }))} onOverrideChange={(patch) => updateDraftOverride(listedProduct.id, patch)} onManualProductChange={(patch) => updateDraftManualProduct(listedProduct.id, patch)} onDelete={() => setPendingDeleteProductId(listedProduct.id)} />;
+            }} onHoldingChange={(value) => setDraftHoldings((current) => ({ ...current, [listedProduct.id]: value }))} onOverrideChange={(patch) => updateDraftOverride(listedProduct.id, patch)} onManualProductChange={(patch) => updateDraftManualProduct(listedProduct.id, patch)} onDelete={() => setProductRemoval({ productId: listedProduct.id, manual: isManualProduct, open: true })} />;
           }) : <tr><td colSpan={5}><ProductTableEmptyState /></td></tr>}
         </DashboardProductTableSection>
 
@@ -1128,7 +1141,6 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
         return retryPersonalData();
       }} />}
       <ModalFrame
-        animate
         compact
         open={editConfirmation?.open === true}
         ariaLabel="请先完成编辑"
@@ -1152,23 +1164,22 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
         overrides={activeOverrides} holdingTimingByProduct={holdingTimingByProduct} rateFallbacks={rateFallbacks}
         sumFirstTierOverflow={sumFirstTierOverflow} now={clock}
         onClose={() => setCalculator((current) => ({ ...current, open: false }))} />
-      {pendingDeleteProductId && (() => {
-        const isManual = draftManualProducts.some((product) => product.id === pendingDeleteProductId);
-        return <ModalFrame
+      {productRemoval && <ModalFrame
           compact
-          ariaLabel={isManual ? "移除手动产品" : "移除产品"}
-          title={isManual ? "移除手动产品" : "移除产品"}
-          onClose={() => setPendingDeleteProductId(null)}
+          open={productRemoval.open}
+          ariaLabel={productRemoval.manual ? "移除手动产品" : "移除产品"}
+          title={productRemoval.manual ? "移除手动产品" : "移除产品"}
+          onClose={closeProductRemoval}
+          onAfterClose={() => setProductRemoval(null)}
         >
-          <p className="text-secondary type-body">{isManual
+          <p className="text-secondary type-body">{productRemoval.manual
             ? "移除该产品及其已保存的持仓和人工设置；产品变更记录仍会保留。"
             : "移除该产品，产品记录和变更历史会保留；之后检测到持仓时会再次显示。"}</p>
           <div className="modal-actions">
-            <ActionButton variant="secondary" onClick={() => setPendingDeleteProductId(null)}>取消</ActionButton>
-            <ActionButton variant="danger" onClick={() => deleteDraftProduct(pendingDeleteProductId)}>{isManual ? "移除手动产品" : "移除产品"}</ActionButton>
+            <ActionButton variant="secondary" onClick={closeProductRemoval}>取消</ActionButton>
+            <ActionButton variant="danger" onClick={() => deleteDraftProduct(productRemoval.productId)}>{productRemoval.manual ? "移除手动产品" : "移除产品"}</ActionButton>
           </div>
-        </ModalFrame>;
-      })()}
+        </ModalFrame>}
     </DashboardPageFrame>
   );
 }

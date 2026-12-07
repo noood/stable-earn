@@ -9,7 +9,7 @@ import { formatAmount, type Account, type HoldingPosition, type HoldingSyncState
 import { dateOnlyFromTimestamp, formatShortDate, manualFirstTierIsUnlimited, productNeedsManualApr, productNeedsManualLimit, productNeedsManualTerm, productNeedsManualType, productNeedsManualPurchaseDate, productTermDays, productTermStatus, productTypeIsResolved, type ProductOverride } from "@/lib/product-overrides";
 import { holdingSyncNote, productCapacityIsIncomplete, productInformationIssues, productInformationNote, type ProductInformationIssue } from "@/lib/product-status";
 import { apiFieldCapability } from "@/lib/api-capabilities";
-import { effectiveAprText, rateHeadlineFor } from "@/lib/product-rate-presentation";
+import { effectiveAprText, overflowRateText, rateHeadlineFor } from "@/lib/product-rate-presentation";
 import { accounts } from "@/lib/seed-data";
 import { hasCompletePurchaseTiming, type HoldingTiming } from "@/lib/holding-timing";
 import { displayProductKind, productKindLabel } from "@/lib/product-kind";
@@ -191,7 +191,6 @@ function ProductHolding({ product, account, holding, holdingAvailable, holdingSy
   const usedInFirstTier = firstTierCapacity === null ? holding : Math.max(0, Math.min(firstTierCapacity, holding - firstTier.min));
   const firstTierProgress = firstTierCapacity ? Math.min(100, usedInFirstTier / firstTierCapacity * 100) : 100;
   const overflow = overflowFromFirstTier(product, holding);
-  const nextApr = product.tiers[1]?.apr;
   const typeResolved = productTypeIsResolved(product);
   const isFixed = typeResolved && product.productType === "fixed";
   const capacityLabel = isFixed ? "申购额度" : "首档";
@@ -214,7 +213,7 @@ function ProductHolding({ product, account, holding, holdingAvailable, holdingSy
   } else {
     const remainingLabel = !typeResolved ? "首档剩余" : isFixed ? "还可申购" : "还可放";
     const note = overflow > 0
-      ? `超出${capacityLabel} +${formatAmount(overflow)}${laterTierIncomplete ? " · 后续档位待确认" : nextApr !== undefined ? ` · 按 ${nextApr.toFixed(2)}%` : " · 不再计入本产品"}`
+      ? `超出${capacityLabel}${laterTierIncomplete ? "，后续档位待确认" : overflowRateText(product, holding)}`
       : `${remainingLabel} ${formatAmount(Math.max(0, firstTierCapacity - usedInFirstTier))}`;
     summary = <HoldingSummary label={holdingLabel(`${capacityLabel} ${formatAmount(firstTierCapacity)}`)} cacheNote={holdingCacheNote} note={note} progress={firstTierProgress} progressLabel={`${account.name} ${capacityLabel}使用进度`} noteTone={overflow > 0 ? "danger" : "default"} compact={editing} />;
   }

@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { POPOVER_HOVER_OPEN_DELAY_MS } from "@/app/components/popover-timing";
+import { POPOVER_HOVER_CLOSE_DELAY_MS, POPOVER_HOVER_OPEN_DELAY_MS } from "@/app/components/popover-timing";
 import { useAnchoredPopover } from "@/app/components/use-anchored-popover";
 import { useDismissiblePopover } from "@/app/components/use-dismissible-popover";
 import { usePopoverPresence } from "@/app/components/use-transition-presence";
@@ -17,6 +17,7 @@ type InfoTooltipProps =
       className: string;
       disabled?: boolean;
       busy?: boolean;
+      opensDialog?: boolean;
       onActivate?: () => void;
       children: string;
     };
@@ -29,6 +30,8 @@ export function InfoTooltip(props: InfoTooltipProps) {
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const touchActivation = useRef(false);
+  const skipReturnFocus = useRef(false);
+  const keyboardFocus = useRef(false);
   const [open, setOpen] = useState(false);
   const { present, dismissImmediately } = usePopoverPresence(open, setOpen, tooltipRef);
   const position = useAnchoredPopover(open, dismissImmediately, triggerRef, tooltipRef, trigger === "action" ? "end" : "start");
@@ -62,14 +65,23 @@ export function InfoTooltip(props: InfoTooltipProps) {
     setOpen(false);
   }
 
+  function focus(event: FocusEvent<HTMLElement>) {
+    if (!skipReturnFocus.current) {
+      keyboardFocus.current = event.currentTarget.matches(":focus-visible");
+      show();
+    }
+    // Preserve how the dialog was opened: restored focus can match :focus-visible even after a mouse click.
+    skipReturnFocus.current = false;
+  }
+
   function scheduleClose() {
     cancelHoverOpen();
     cancelClose();
     // Leave time to move from the trigger into its explanation.
     closeTimer.current = setTimeout(() => {
       closeTimer.current = null;
-      if (trigger === "text" || document.activeElement !== triggerRef.current) setOpen(false);
-    }, trigger === "text" ? 40 : 150);
+      if (trigger === "text" || !keyboardFocus.current || document.activeElement !== triggerRef.current) setOpen(false);
+    }, POPOVER_HOVER_CLOSE_DELAY_MS);
   }
 
   useEffect(() => () => {
@@ -80,6 +92,8 @@ export function InfoTooltip(props: InfoTooltipProps) {
   const anchor = {
     ref: (element: HTMLElement | null) => { triggerRef.current = element; },
     "aria-describedby": open ? id : undefined,
+    onPointerDown: () => { keyboardFocus.current = false; },
+    onKeyDown: () => { keyboardFocus.current = true; },
   };
 
   return <>
@@ -97,11 +111,23 @@ export function InfoTooltip(props: InfoTooltipProps) {
           }}>{props.label}</span>
       : trigger === "action"
         ? <button {...anchor} type="button" className={props.className}
-            aria-label={props.label} aria-disabled={props.disabled} aria-busy={props.busy}
-            onPointerEnter={scheduleHoverOpen}
-            onPointerLeave={scheduleClose} onFocus={show} onBlur={close}
-            onClick={() => { close(); if (!props.disabled) props.onActivate?.(); }}>{props.icon}</button>
-      : <button {...anchor} type="button" className="icon-button info-tooltip-trigger" aria-label={props.label} onPointerEnter={scheduleHoverOpen} onPointerLeave={scheduleClose} onFocus={show} onBlur={close} onClick={show}>
+            aria-label={props.label} aria-disabled={props.disabled} aria-busy={props.busy} aria-haspopup={props.opensDialog ? "dialog" : undefined}
+            onPointerEnter={props.opensDialog ? undefined : scheduleHoverOpen}
+            onPointerMove={props.opensDialog ? scheduleHoverOpen : undefined}
+            onPointerLeave={scheduleClose}
+            onFocus={focus}
+            onBlur={close}
+            onClick={(event) => {
+              close();
+              if (props.disabled || !props.onActivate) return;
+              if (props.opensDialog) {
+                // A dialog can return focus and uncover a stationary pointer without a new tooltip interaction.
+                skipReturnFocus.current = document.activeElement === event.currentTarget;
+                dismissImmediately();
+              }
+              props.onActivate();
+            }}>{props.icon}</button>
+      : <button {...anchor} type="button" className="icon-button info-tooltip-trigger" aria-label={props.label} onPointerEnter={scheduleHoverOpen} onPointerLeave={scheduleClose} onFocus={focus} onBlur={close} onClick={show}>
           <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7" /><path d="M10 9v5M10 6v.1" /></svg>
         </button>}
     {present && createPortal(

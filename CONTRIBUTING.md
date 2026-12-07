@@ -15,11 +15,14 @@
 | 提示条文案和换行动效 | <http://localhost:3000/private?syncScenario=notice-motion> |
 | USDT 手动刷新动效，点击「模拟刷新」查看指标滚动和未读红点所在行的高亮 | <http://localhost:3000/private?syncScenario=value-refresh> |
 | 首屏指标滚动，点击「重播」再次查看 | <http://localhost:3000/private?syncScenario=metric-roll> |
+| 页面内数字动效模拟器，可调整效果、时长、缓动、换字频率与金额 | <http://localhost:3000/?motionLab=1> |
 | USDC 持仓（含 BGW 产品与 APR 编辑） | <http://localhost:3000/private?asset=USDC> |
 | 页面模块加载失败 | <http://localhost:3000/private?moduleScenario=error> |
 | 产品与持仓读取失败 | <http://localhost:3000/private?syncScenario=both-read-error> |
 
 普通 USDC 预览包含 BGW 合成产品、123.45 USDC 持仓及可编辑的 6.72% APR，未配置钱包也可测试。默认私人页里的“API 暂不可用”、缓存、资料缺失和部分历史读取失败也是演示用的模拟状态，不能据此判断真实交易所发生故障。测试使用虚构地址、交易与金额，不复制真实账户资料或截图。
+
+数字动效模拟器也可在本地私人页使用 `motionLab=1` 打开。参数只用于当前页面，点击「播放」作用于顶部指标；「还原页面」恢复实际展示值，切换币种或实际数据更新也会退出模拟金额。模拟器不发起同步、不保存持仓，生产环境不显示。数字滚轮默认 400 ms、`cubic-bezier(.1,.6,.4,.1)`；连续计数默认 480 ms、约 30 次／秒、起步略缓。
 
 ### 模拟保存的范围
 
@@ -64,7 +67,7 @@ npm run audit:security
 
 `check` 包含 lint、类型检查、离线测试及生产构建。审计中，生产依赖失败会阻止该检查通过；开发工具告警会展示。只有将相应检查配置为 `main` 的必需状态，才会阻止不合格的 PR 合并。
 
-生产构建的历史摘要、按需加载与声明文件另用以下命令验证：
+生产构建的历史摘要、按需加载、数字滚轮、预览隔离与声明文件另用以下命令验证：
 
 ```bash
 npm run build

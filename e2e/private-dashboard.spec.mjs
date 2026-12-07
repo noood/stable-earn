@@ -113,7 +113,7 @@ test("navigation shares the canvas and aligns the brand and last dot with the da
     const singleRow = width >= 640;
     await expect(nav).toHaveCSS("height", singleRow ? "76px" : "112px");
     await expect(active).toHaveCSS("height", singleRow ? "56px" : "44px");
-    await expect(active).toHaveCSS("padding-inline", "12px");
+    await expect(active).toHaveCSS("padding-inline", singleRow ? "12px" : "8px");
     await expect(slider).toHaveCSS("height", "40px");
     await expect(slider).toHaveCSS("border-radius", "10px");
     const navBox = await nav.boundingBox();
@@ -133,8 +133,8 @@ test("navigation shares the canvas and aligns the brand and last dot with the da
     expect(width - card.x - card.width).toBeCloseTo(card.x, 0);
     expect(card.x, `${width}px viewport`).toBe(gutter);
     const lastDot = await nav.locator(".action-menu-trigger circle").last().boundingBox();
-    expect(brand.x - card.x).toBeCloseTo(8, 0);
-    expect(card.x + card.width - lastDot.x - lastDot.width).toBeCloseTo(8, 0);
+    expect(brand.x - card.x).toBeCloseTo(4, 0);
+    expect(card.x + card.width - lastDot.x - lastDot.width).toBeCloseTo(4, 0);
   }
 });
 
@@ -246,7 +246,7 @@ test("metric titles show their explanations only on hover and do not pin them on
   }
 });
 
-test("history, dashed explanations and manual refresh share a 200ms hover delay", async ({ page }) => {
+test("history, dashed explanations and manual refresh share 200ms open and 60ms close delays", async ({ page }) => {
   await page.clock.install();
   await page.goto("/private?asset=USDT");
   await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");
@@ -255,11 +255,11 @@ test("history, dashed explanations and manual refresh share a 200ms hover delay"
   await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000));
 
   const tooltip = page.getByRole("tooltip");
-  for (const [trigger, bubble, closeDelay] of [
-    [page.getByText("组合有效 APR", { exact: true }), tooltip, 40],
-    [page.getByRole("heading", { name: "USDT 持仓" }).locator(".text-tooltip-trigger"), tooltip, 40],
-    [refresh, tooltip, 150],
-    [page.getByRole("button", { name: "查看变更记录", exact: true }).first(), page.getByRole("dialog", { name: "产品变更记录" }), 180],
+  for (const [trigger, bubble] of [
+    [page.getByText("组合有效 APR", { exact: true }), tooltip],
+    [page.getByRole("heading", { name: "USDT 持仓" }).locator(".text-tooltip-trigger"), tooltip],
+    [refresh, tooltip],
+    [page.getByRole("button", { name: "查看变更记录", exact: true }).first(), page.getByRole("dialog", { name: "产品变更记录" })],
   ]) {
     await trigger.hover();
     await page.clock.runFor(199);
@@ -275,7 +275,7 @@ test("history, dashed explanations and manual refresh share a 200ms hover delay"
     await expect(bubble).toBeVisible();
     await expect(bubble).toHaveCSS("transition-duration", "0.12s");
     await page.mouse.move(4, 4);
-    await page.clock.runFor(closeDelay - 1);
+    await page.clock.runFor(59);
     await expect(bubble).toBeVisible();
     await page.clock.runFor(1);
     await expect(bubble).toHaveCount(0);
@@ -980,7 +980,7 @@ test("a known first tier stays visible without claiming an unknown later rate", 
   await page.goto("/private");
   const row = page.locator("tr.product-row").filter({ hasText: "阶梯结构未获取" });
   await expect(row.locator(".holding-summary")).toContainText("持仓 650.00 / 首档 300.00");
-  await expect(row.locator(".holding-summary").getByText("超出首档 +350.00 · 后续档位待确认", { exact: true })).toBeVisible();
+  await expect(row.locator(".holding-summary").getByText("超出首档，后续档位待确认", { exact: true })).toBeVisible();
   await expect(row.locator("td").nth(3)).toHaveText("—");
 });
 
@@ -1810,19 +1810,20 @@ test("editing guards asset switching with an accessible, keyboard-dismissible di
       const backdrop = target.closest(".modal-backdrop-motion");
       if (!backdrop?.querySelector(".modal-panel-compact")) return;
       const property = event.propertyName;
-      if (!(target === backdrop && property === "background-color") && !(target.matches(".modal-panel") && property === "opacity")) return;
+      if (target !== backdrop || property !== "opacity") return;
       const transition = target.getAnimations().find((animation) => animation.transitionProperty === property);
       window.editDialogTransitions.push({ property, duration: transition?.effect.getTiming().duration, inert: backdrop.inert });
     });
   });
   const transitions = () => page.evaluate(() => window.editDialogTransitions);
-  const fades = (inert) => ["background-color", "opacity"].map((property) => ({ property, duration: 160, inert }));
+  const fades = (inert) => [{ property: "opacity", duration: 120, inert }];
   const assetButton = page.getByRole("button", { name: "USDC", exact: true });
   await assetButton.click();
 
   const dialog = page.getByRole("dialog", { name: "请先完成编辑" });
   await expect(dialog).toBeVisible();
   await expect.poll(transitions).toEqual(expect.arrayContaining(fades(false)));
+  await expect(page.locator(".modal-backdrop-motion")).toHaveCSS("opacity", "1");
   await expect(dialog).toHaveCSS("opacity", "1");
   const closeButton = dialog.getByRole("button", { name: "关闭" });
   await expect(closeButton).toBeFocused();
@@ -1843,7 +1844,7 @@ test("editing guards asset switching with an accessible, keyboard-dismissible di
   await expect(dialog).toHaveCSS("transition-duration", "0s");
   await dialog.getByRole("button", { name: "取消", exact: true }).click();
   await expect(page.locator(".modal-backdrop-motion")).toHaveCount(0);
-  expect(await transitions()).toHaveLength(4);
+  expect(await transitions()).toHaveLength(2);
 
   await page.getByRole("button", { name: "取消", exact: true }).click();
   await expect(page.getByRole("button", { name: "编辑持仓" })).toBeVisible();
@@ -1997,7 +1998,7 @@ test("empty local product history opens directly in its stable empty state", asy
   expect(Math.abs(singleEventCenterFromHeader - emptyAlignment.centerFromHeader)).toBeLessThan(1);
 
   await singleEventDialog.locator(".product-history-event-copy").click();
-  // Clicking non-focusable content must not close after the 180ms blur delay.
+  // Clicking non-focusable content must not close after the shared hover-leave delay.
   await page.waitForTimeout(220);
   await expect(singleEventDialog).toBeVisible();
   await page.mouse.move(4, 4);
@@ -2287,12 +2288,10 @@ for (const viewport of [
       await openFixedPrivatePreview(page, viewport, asset);
       await expect(page.getByRole("heading", { name: `${asset} 持仓` })).toBeVisible();
       if (viewport.name === "mobile") {
-        // Keep the selected half of the strip in view independently of browser scroll restoration.
-        await page.locator(".asset-switch").evaluate((strip, showEnd) => {
-          strip.style.overflowAnchor = "none";
-          if (showEnd) strip.scrollLeft = strip.scrollWidth - strip.clientWidth;
-          else strip.style.overflow = "clip";
-        }, asset === "USDGO" || asset === "BTC");
+        // Capture a consistent scroll position independently of browser scroll restoration.
+        await page.locator(".asset-switch").evaluate((strip, atEnd) => {
+          strip.scrollLeft = atEnd ? strip.scrollWidth : 0;
+        }, asset === "BTC");
       }
       await expect(page).toHaveScreenshot(`private-settled-${asset.toLowerCase()}-${viewport.name}.png`, {
         fullPage: true, animations: "disabled", caret: "hide",
@@ -2380,7 +2379,7 @@ for (const viewport of [
     await page.locator(".action-menu-trigger").click();
     await page.getByRole("button", { name: "数据源设置" }).click();
     const dialog = page.getByRole("dialog", { name: "数据源设置" });
-    await expect(dialog).toHaveCSS("transition-duration", "0.16s, 0.16s");
+    await expect(dialog).toHaveCSS("transition-duration", "0.12s");
     await expect(dialog).toHaveCSS("box-shadow", "rgba(16, 46, 37, 0.08) 0px 4px 12px 0px");
     await expect(dialog).toHaveCSS("border-top-left-radius", "16px");
     await expect(dialog).toHaveCSS("border-top-right-radius", "16px");
@@ -2467,10 +2466,28 @@ for (const viewport of [
 }
 
 test("mobile layout keeps BTC fully visible on direct and history navigation without page-level overflow", async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 812 });
+  await page.setViewportSize({ width: 603, height: 812 });
   await page.goto("/private");
   await expect(page.getByRole("heading", { name: "USDT 持仓" })).toBeVisible();
   await expect(page.getByRole("button", { name: "USDT", exact: true })).toBeVisible();
+
+  const strip = page.locator(".asset-switch");
+  const firstTab = strip.getByRole("button", { name: "USDT", exact: true });
+  const btcTab = strip.getByRole("button", { name: "BTC", exact: true });
+  const brand = page.getByRole("navigation").locator(".brand-lockup");
+  for (const width of [603, 418, 375, 360, 320]) {
+    await page.setViewportSize({ width, height: 812 });
+    expect(await strip.boundingBox()).toMatchObject({ x: 0, width });
+    expect((await firstTab.boundingBox()).x).toBeCloseTo((await brand.boundingBox()).x, 0);
+    if (width >= 418) await expect(btcTab).toBeInViewport({ ratio: 0.99 });
+    else {
+      await strip.evaluate((element) => { element.scrollLeft = element.scrollWidth; });
+      const last = await btcTab.boundingBox();
+      expect(width - last.x - last.width).toBeCloseTo(24, 0);
+      expect((await firstTab.boundingBox()).x).toBeLessThan(24);
+      await strip.evaluate((element) => { element.scrollLeft = 0; });
+    }
+  }
 
   const widths = await page.evaluate(() => ({
     viewport: window.innerWidth,
@@ -2481,8 +2498,6 @@ test("mobile layout keeps BTC fully visible on direct and history navigation wit
   expect(widths.document).toBeLessThanOrEqual(widths.viewport);
   expect(widths.body).toBeLessThanOrEqual(widths.viewport);
 
-  const strip = page.locator(".asset-switch");
-  const btcTab = strip.getByRole("button", { name: "BTC", exact: true });
   const expectBtcTab = async () => {
     await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");
     await expect(btcTab).toHaveAttribute("aria-current", "page");
@@ -2490,12 +2505,12 @@ test("mobile layout keeps BTC fully visible on direct and history navigation wit
     await expect.poll(() => btcTab.evaluate((tab) => {
       const bounds = tab.parentElement.getBoundingClientRect();
       const button = tab.getBoundingClientRect();
-      return Math.max(bounds.left - button.left, button.right - bounds.right);
-    })).toBeLessThanOrEqual(0.5);
+      return bounds.right - button.right;
+    })).toBeCloseTo(24, 0);
   };
   const hideEndOfStrip = async () => {
     await strip.evaluate((element) => { element.scrollLeft = 0; });
-    await expect(btcTab).not.toBeInViewport();
+    await expect(btcTab).not.toBeInViewport({ ratio: 0.99 });
   };
   await page.goto("/private?asset=BTC");
   await expectBtcTab();

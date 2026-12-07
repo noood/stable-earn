@@ -3,7 +3,7 @@ import test from "node:test";
 import { moduleLoader } from "./helpers/load-ts.mjs";
 
 const load = moduleLoader();
-const { rateAprTone, rateHeadlineFor } = load("@/lib/product-rate-presentation");
+const { rateAprTone, rateHeadlineFor, overflowRateText } = load("@/lib/product-rate-presentation");
 const { productInformationIssues, productParticipatesInInterest } = load("@/lib/product-status");
 const product = (overrides = {}) => ({
   id: "api-product", accountId: "bybit-global", exchange: "bybit", region: "global", asset: "USDT",
@@ -15,6 +15,24 @@ test("APR badge tones follow displayed thresholds without treating missing as ze
   for (const [apr, expected] of [[0, "low"], [5.99, "low"], [5.999, "base"], [6, "base"], [8.99, "base"], [9, "medium"], [11.99, "medium"], [12, "high"], [99, "high"], [undefined, "missing"], [NaN, "missing"]]) {
     assert.equal(rateAprTone(apr), expected, `APR ${apr}`);
   }
+});
+
+test("overflow wording follows occupied later tiers and finite product limits", () => {
+  const tiered = product({ rateCoverage: "complete", tiers: [
+    { id: "first", min: 0, max: 400, apr: 9.4 },
+    { id: "second", min: 400, max: 800, apr: 2.5 },
+    { id: "third", min: 800, max: 1200, apr: 1 },
+    { id: "fourth", min: 1200, max: 1500, apr: 0.25 },
+  ] });
+  assert.equal(overflowRateText(tiered, 620), "按 2.5%");
+  assert.equal(overflowRateText(tiered, 800), "按 2.5%");
+  assert.equal(overflowRateText(tiered, 900), "按 2.5%，1% 分段计息");
+  assert.equal(overflowRateText(tiered, 1300), "按 2.5%，1%，0.25% 分段计息");
+  assert.equal(overflowRateText(tiered, 1600), "按 2.5%，1%，0.25% 分段计息，超出产品额度部分不计息");
+  assert.equal(overflowRateText({ ...tiered, tiers: tiered.tiers.slice(0, 1) }, 620), "不再计入本产品");
+  assert.equal(overflowRateText({ ...tiered, tiers: [
+    ...tiered.tiers.slice(0, 2), { id: "last", min: 800, max: null, maxStatus: "unlimited", apr: 0 },
+  ] }, 2000), "按 2.5%，0% 分段计息");
 });
 
 test("an official maximum needs a usable APR, including an explicitly reported zero", () => {

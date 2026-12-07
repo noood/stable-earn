@@ -20,7 +20,7 @@ export function PurchaseDateInput({ value, durationDays, disabled, onChange }: {
   const position = useAnchoredPopover(open, dismissImmediately, buttonRef, menuRef);
   const maturity = value ? new Date(`${value}T00:00:00Z`) : null;
   maturity?.setUTCDate(maturity.getUTCDate() + durationDays);
-  useDismissiblePopover(open, setOpen, buttonRef, menuRef);
+  useDismissiblePopover(open, setOpen, buttonRef, menuRef, { closeOnScroll: false });
 
   useLayoutEffect(() => {
     const menu = menuRef.current;
