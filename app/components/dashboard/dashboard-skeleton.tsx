@@ -5,6 +5,14 @@ import { DashboardFooter, DashboardPageFrame, DashboardProductTableSection, Dash
 import type { Asset } from "@/lib/domain";
 import { minimumOpportunityApr } from "@/lib/opportunity-policy";
 
+export const metricLabels = {
+  totalHolding: (asset?: Asset | null) => asset ? `总持仓 · ${asset}` : "总持仓",
+  portfolioApr: "组合有效 APR",
+  dailyIncome: (asset?: Asset | null) => asset ? `预计每日收益 · ${asset}` : "预计每日收益",
+  bestApr: "最佳首档 APR",
+  tierOneOverflow: "超出首档",
+};
+
 export const metricDescriptions = {
   portfolioApr: "按各阶梯实际占用加权",
   dailyIncome: "按可用 APR 和实际档位计算",
@@ -13,12 +21,12 @@ export const metricDescriptions = {
 
 export function DashboardMetricsSkeleton({ asset = null }: { asset?: Asset | null } = {}) {
   const metrics = [
-    { label: asset ? `总持仓 · ${asset}` : undefined },
-    { label: "组合有效 APR", description: metricDescriptions.portfolioApr },
-    { label: asset ? `预计每日收益 · ${asset}` : undefined, description: metricDescriptions.dailyIncome },
-    { label: "最佳首档 APR" },
+    { label: asset ? metricLabels.totalHolding(asset) : undefined },
+    { label: metricLabels.portfolioApr, description: metricDescriptions.portfolioApr },
+    { label: asset ? metricLabels.dailyIncome(asset) : undefined, description: metricDescriptions.dailyIncome },
+    { label: metricLabels.bestApr },
     { label: remainingHighYieldLabel, description: metricDescriptions.highYieldLeft },
-    { label: "超出首档" },
+    { label: metricLabels.tierOneOverflow },
   ];
   return <>{metrics.map((metric, index) => <MetricSkeleton key={metric.label ?? index} highlight={index === 0} {...metric} />)}</>;
 }
@@ -74,12 +82,12 @@ export function DashboardModuleFailure({ asset = null, onAssetChange }: { asset?
         </DashboardSyncNotice>
 
         <MetricsPanel aria-label="账户指标暂不可用">
-          <Metric highlight label={asset ? `总持仓 · ${asset}` : "总持仓"} value="—" />
-          <Metric label="组合有效 APR" description={metricDescriptions.portfolioApr} value="—" />
-          <Metric label={asset ? `预计每日收益 · ${asset}` : "预计每日收益"} description={metricDescriptions.dailyIncome} value="—" />
-          <Metric label="最佳首档 APR" value="—" />
+          <Metric highlight label={metricLabels.totalHolding(asset)} value="—" />
+          <Metric label={metricLabels.portfolioApr} description={metricDescriptions.portfolioApr} value="—" />
+          <Metric label={metricLabels.dailyIncome(asset)} description={metricDescriptions.dailyIncome} value="—" />
+          <Metric label={metricLabels.bestApr} value="—" />
           <Metric label={remainingHighYieldLabel} description={metricDescriptions.highYieldLeft} value="—" />
-          <Metric label="超出首档" value="—" />
+          <Metric label={metricLabels.tierOneOverflow} value="—" />
         </MetricsPanel>
 
         <DashboardProductTableSection

@@ -6,7 +6,10 @@ import type { ProductChangeEvent, ProductHistorySummary } from "@/lib/domain";
 import { POPOVER_HOVER_CLOSE_DELAY_MS, POPOVER_HOVER_OPEN_DELAY_MS } from "@/app/components/popover-timing";
 import { useAnchoredPopover } from "@/app/components/use-anchored-popover";
 import { useDismissiblePopover } from "@/app/components/use-dismissible-popover";
+import { formatSyncDateTime } from "@/app/components/format-date-time";
+import { getTabStops } from "@/app/components/tab-stops";
 import { usePopoverPresence } from "@/app/components/use-transition-presence";
+import { useWindowRefocus } from "@/app/components/use-window-refocus";
 import { ActionButton } from "@/app/components/ui";
 import { flashAttention } from "@/app/components/value-motion";
 import { mergeNewProductHistoryEvents, mergeProductHistoryEvents, mergeProductHistorySummaries, productHistoryRevision } from "@/lib/product-history-state";
@@ -35,6 +38,7 @@ export function ProductHistory({ productId, events, summary, loadPage, onEventsR
   const focusPopoverOnOpenRef = useRef(false);
   const restorePopoverFocusAfterLoadRef = useRef(false);
   const suppressFocusOpenRef = useRef(false);
+  const windowRefocus = useWindowRefocus();
   const [open, setOpen] = useState(false);
   const [acknowledgedEventIds, setAcknowledgedEventIds] = useState<string[]>([]);
   const { present, dismissImmediately } = usePopoverPresence(open, setOpen, popoverRef);
@@ -351,9 +355,16 @@ export function ProductHistory({ productId, events, summary, loadPage, onEventsR
       onMouseLeave={scheduleClose}
       onFocus={(event) => {
         cancelScheduledClose();
+        const restore = windowRefocus.focus();
+        // Coming back to the tab or window re-focuses the button; reopen only what keyboard focus was showing.
+        if (restore !== null) {
+          if (restore) openPopover();
+          return;
+        }
         if (!suppressFocusOpenRef.current && event.currentTarget.matches(":focus-visible")) openPopover();
       }}
       onBlur={(event) => {
+        windowRefocus.blur(event.currentTarget, open && event.currentTarget.matches(":focus-visible"));
         if (!event.relatedTarget || !(event.relatedTarget instanceof Node && popoverRef.current?.contains(event.relatedTarget))) scheduleClose();
       }}
       onClick={handleTriggerClick}
@@ -405,7 +416,7 @@ export function ProductHistory({ productId, events, summary, loadPage, onEventsR
           : <ol className="product-history-list">{sortedEvents.map((event, index) => <li key={event.id} className="product-history-event">
             <span className={`product-history-node ${index === 0 ? "product-history-node-latest" : ""}`} aria-hidden="true" />
             <div className="product-history-event-copy">
-              <div className="product-history-event-meta"><time dateTime={event.observedAt}>{formatDateTime(event.observedAt)}</time><span>{event.source}</span></div>
+              <div className="product-history-event-meta"><time dateTime={event.observedAt}>{formatSyncDateTime(event.observedAt)}</time><span>{event.source}</span></div>
               <p className="product-history-event-title"><span>{event.title}</span>{event.before !== undefined && event.after !== undefined && <span className="product-history-event-change"><span>{event.before}</span><span className="product-history-arrow" aria-hidden="true">→</span><strong>{event.after}</strong></span>}</p>
             </div>
           </li>)}</ol>}
@@ -415,22 +426,4 @@ export function ProductHistory({ productId, events, summary, loadPage, onEventsR
       document.body,
     )}
   </div>;
-}
-
-function getTabStops(container: HTMLElement) {
-  return [...container.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, [tabindex]")]
-    .filter((element) => element.tabIndex >= 0 && !element.matches(":disabled") && !element.closest("[inert]") && element.getClientRects().length > 0);
-}
-
-function formatDateTime(value: string) {
-  const timestamp = Date.parse(value);
-  if (Number.isNaN(timestamp)) return value;
-  return new Date(timestamp).toLocaleString("zh-CN", {
-    timeZone: "Asia/Shanghai",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
 }

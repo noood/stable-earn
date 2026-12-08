@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDatabase, getUserIdentity } from "@/lib/db";
 import { isSameOriginMutation, privateResponseHeaders } from "@/lib/request-security";
-import { loadProductChangeEventPage, loadProductHistorySummaries, markProductChangeEventsRead } from "@/lib/product-change-events";
+import { InvalidProductChangeCursorError, loadProductChangeEventPage, loadProductHistorySummaries, markProductChangeEventsRead } from "@/lib/product-change-events";
 
 export const dynamic = "force-dynamic";
 
@@ -17,8 +17,10 @@ export async function GET(request: Request) {
   try {
     const page = await loadProductChangeEventPage(await getDatabase(), identity.userId, productId, cursor);
     return NextResponse.json(page, { headers: privateResponseHeaders });
-  } catch {
-    return NextResponse.json({ error: "变更记录暂时无法读取。" }, { status: 400, headers: privateResponseHeaders });
+  } catch (error) {
+    // A malformed cursor is the caller's mistake; anything else is a server-side read failure.
+    const status = error instanceof InvalidProductChangeCursorError ? 400 : 500;
+    return NextResponse.json({ error: "变更记录暂时无法读取。" }, { status, headers: privateResponseHeaders });
   }
 }
 

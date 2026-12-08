@@ -10,16 +10,19 @@ import { dateOnlyFromTimestamp, formatShortDate, manualFirstTierIsUnlimited, pro
 import { holdingSyncNote, productCapacityIsIncomplete, productInformationIssues, productInformationNote, type ProductInformationIssue } from "@/lib/product-status";
 import { apiFieldCapability } from "@/lib/api-capabilities";
 import { effectiveAprText, overflowRateText, rateHeadlineFor } from "@/lib/product-rate-presentation";
+import { formatSyncDateTime } from "@/app/components/format-date-time";
 import { accounts } from "@/lib/seed-data";
 import { hasCompletePurchaseTiming, type HoldingTiming } from "@/lib/holding-timing";
 import { displayProductKind, productKindLabel } from "@/lib/product-kind";
 
+type AccountIdentity = Pick<Account, "name" | "logo">;
 export type ManualProductPatch = { accountId?: string; manualKind?: Product["manualKind"]; termDays?: number };
 const productKindOptions = (["flexible", "fixed", "limited"] as const)
   .map((value) => ({ value, label: productKindLabel(value) }));
 
 export function ProductRow({ product, baseProduct, manualSettings, holdingTiming, holding, holdingAvailable, holdingSyncState, editing, editable, saving, manualProduct, typeSelectionAvailable = false, apiDeleteDisabled, apiDeleteDisabledReason, rateFallbackAt, holdingFallbackAt, highlightStep, changeEvents, historySummary, loadHistoryPage, readOnlyHistoryPreview = false, onEventsRead, onHoldingChange, onOverrideChange, onManualProductChange, onDelete }: { product: Product; baseProduct: Product; manualSettings?: ProductOverride; holdingTiming?: HoldingTiming; holding: number; holdingAvailable: boolean; holdingSyncState?: HoldingSyncState; editing: boolean; editable: boolean; saving: boolean; manualProduct: boolean; typeSelectionAvailable?: boolean; apiDeleteDisabled: boolean; apiDeleteDisabledReason?: string; rateFallbackAt?: string; holdingFallbackAt?: string; highlightStep?: number; changeEvents: ProductChangeEvent[]; historySummary?: ProductHistorySummary; loadHistoryPage?: (cursor: string | null) => Promise<ProductHistoryPage>; readOnlyHistoryPreview?: boolean; onEventsRead: (readAt: string, eventIds: string[], summary?: ProductHistorySummary) => void; onHoldingChange: (value: number) => void; onOverrideChange: (patch: Partial<ProductOverride>) => void; onManualProductChange: (patch: ManualProductPatch) => void; onDelete: () => void }) {
-  const account = accounts.find((item) => item.id === product.accountId)!;
+  // A product from a platform this build does not list yet still renders, named by its id.
+  const account: AccountIdentity = accounts.find((item) => item.id === product.accountId) ?? { name: product.accountId, logo: "" };
   const hasApiTiming = hasCompletePurchaseTiming(holdingTiming, holding);
   const productInfoIssues = productInformationIssues(product, manualSettings, hasApiTiming, holdingAvailable && holding > 0);
   const effectiveApr = effectiveAprText(product, holding, holdingAvailable && productInfoIssues.length === 0);
@@ -41,7 +44,7 @@ export function ProductRow({ product, baseProduct, manualSettings, holdingTiming
   );
 }
 
-function ManualProductIdentityEditor({ product, account, disabled, onChange, onDelete }: { product: Product; account: Account; disabled: boolean; onChange: (patch: ManualProductPatch) => void; onDelete: () => void }) {
+function ManualProductIdentityEditor({ product, account, disabled, onChange, onDelete }: { product: Product; account: AccountIdentity; disabled: boolean; onChange: (patch: ManualProductPatch) => void; onDelete: () => void }) {
   return <div className="flex items-center gap-3"><AccountBadge account={account} /><div className="manual-identity-fields min-w-0 flex-1"><InlineSelect className="inline-select-trigger-primary" ariaLabel="平台" value={product.accountId} options={accounts.filter((item) => item.exchange !== "bitget-wallet").map((item) => ({ value: item.id, label: item.name }))} disabled={disabled} onChange={(accountId) => onChange({ accountId })} /><InlineSelect className="inline-select-trigger-secondary" ariaLabel="产品类型" value={product.manualKind ?? "flexible"} options={productKindOptions} disabled={disabled} onChange={(manualKind) => onChange({ manualKind: manualKind as Product["manualKind"] })} /><button type="button" className="manual-product-delete text-danger type-caption" disabled={disabled} onClick={onDelete}>移除产品</button></div></div>;
 }
 
@@ -185,7 +188,7 @@ function formatFactDate(value: string) {
   return parsed ? `${parsed.getUTCFullYear()}/${String(parsed.getUTCMonth() + 1).padStart(2, "0")}/${String(parsed.getUTCDate()).padStart(2, "0")}` : "待获取";
 }
 
-function ProductHolding({ product, account, holding, holdingAvailable, holdingSyncState, editing, editable, saving, holdingFallbackAt, productInfoIssues, onHoldingChange }: { product: Product; account: Account; holding: number; holdingAvailable: boolean; holdingSyncState?: HoldingSyncState; editing: boolean; editable: boolean; saving: boolean; holdingFallbackAt?: string; productInfoIssues: ProductInformationIssue[]; onHoldingChange: (value: number) => void }) {
+function ProductHolding({ product, account, holding, holdingAvailable, holdingSyncState, editing, editable, saving, holdingFallbackAt, productInfoIssues, onHoldingChange }: { product: Product; account: AccountIdentity; holding: number; holdingAvailable: boolean; holdingSyncState?: HoldingSyncState; editing: boolean; editable: boolean; saving: boolean; holdingFallbackAt?: string; productInfoIssues: ProductInformationIssue[]; onHoldingChange: (value: number) => void }) {
   const firstTier = product.tiers[0];
   const firstTierCapacity = firstTier?.max == null ? null : firstTier.max - firstTier.min;
   const usedInFirstTier = firstTierCapacity === null ? holding : Math.max(0, Math.min(firstTierCapacity, holding - firstTier.min));
@@ -250,17 +253,4 @@ function formatCompactNumber(value: number) {
   return Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/\.0+$|(?<=\.[0-9])0+$/, "");
 }
 
-const syncDateTimeFormatter = new Intl.DateTimeFormat("zh-CN", {
-  timeZone: "Asia/Shanghai",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-});
-
-export function formatSyncDateTime(value: string) {
-  const timestamp = Date.parse(value);
-  if (Number.isNaN(timestamp)) return value;
-  return syncDateTimeFormatter.format(new Date(timestamp));
-}
+export { formatSyncDateTime };

@@ -1,10 +1,12 @@
 import { exchangeFetch, readExchangeJson } from "@/lib/exchange-fetch";
+import { signedExchangeRequests } from "@/lib/signed-exchange-requests";
 import { buildPlatformProductIdentity } from "@/lib/product-identity";
 import type { Product } from "@/lib/domain";
 import type { LiveRate } from "@/lib/live-rates";
 import { apiAssetsFor } from "@/lib/platform-capabilities";
 import { syncDiagnostic } from "@/lib/sync-diagnostics";
 import { parseExchangeNumber } from "@/lib/exchange-number";
+import { hmacHex } from "@/lib/hmac-sha256";
 
 type BybitCredentials = {
   apiKey: string;
@@ -811,17 +813,15 @@ async function signedGet<Row>(path: string, query: URLSearchParams, credentials:
   let lastError: unknown;
 
   for (const baseUrl of credentials.baseUrls) {
-    const timestamp = String(Date.now());
-    const recvWindow = "5000";
-    const signature = await hmacHex(
-      `${timestamp}${credentials.apiKey}${recvWindow}${queryString}`,
-      credentials.apiSecret,
-    );
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 7000);
-    try {
-      const response = await exchangeFetch(`${baseUrl}${path}?${queryString}`, {
-        signal: controller.signal,
+    const requests = signedExchangeRequests(async () => {
+      const timestamp = String(Date.now());
+      const recvWindow = "5000";
+      const signature = await hmacHex(
+        `${timestamp}${credentials.apiKey}${recvWindow}${queryString}`,
+        credentials.apiSecret,
+      );
+      return {
+        input: `${baseUrl}${path}?${queryString}`,
         headers: {
           Accept: "application/json",
           "X-BAPI-API-KEY": credentials.apiKey,
@@ -829,7 +829,11 @@ async function signedGet<Row>(path: string, query: URLSearchParams, credentials:
           "X-BAPI-TIMESTAMP": timestamp,
           "X-BAPI-RECV-WINDOW": recvWindow,
         },
-      });
+      };
+    });
+    try {
+      const first = await requests.next();
+      const response = await exchangeFetch(first.input, first.init, { rebuild: requests.next });
       const body = await readExchangeJson<BybitResponse<Row>>(response);
       if (!response.ok || body.retCode !== 0) {
         throw new Error(`Bybit read-only API failed (${response.status}/${body.retCode ?? "unknown"})`);
@@ -838,7 +842,7 @@ async function signedGet<Row>(path: string, query: URLSearchParams, credentials:
     } catch (error) {
       lastError = error;
     } finally {
-      clearTimeout(timer);
+      requests.clear();
     }
   }
   throw lastError ?? new Error("Bybit read-only API unavailable");
@@ -846,18 +850,6 @@ async function signedGet<Row>(path: string, query: URLSearchParams, credentials:
 
 function parsePercent(value: string | number | null | undefined) {
   return parseExchangeNumber(value, { allowPercentSuffix: true }) ?? Number.NaN;
-}
-
-async function hmacHex(payload: string, secret: string) {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
-  return Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function finiteNumber(value: string | number | null | undefined) {

@@ -2,6 +2,7 @@
 
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
+import { getTabStops } from "@/app/components/tab-stops";
 import { useAnchoredPopover } from "@/app/components/use-anchored-popover";
 import { useDismissiblePopover } from "@/app/components/use-dismissible-popover";
 import { usePopoverPresence } from "@/app/components/use-transition-presence";
@@ -12,10 +13,13 @@ export function PurchaseDateInput({ value, durationDays, disabled, onChange }: {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const focusOnOpen = useRef(false);
+  const focusActiveDay = useRef(false);
   const calendarId = useId();
+  const dateLabelId = useId();
   const selectedDate = parseCalendarDate(value);
   const [open, setOpen] = useState(false);
   const [visibleMonth, setVisibleMonth] = useState(() => firstCalendarMonth(selectedDate ?? todayCalendarDate()));
+  const [activeDay, setActiveDay] = useState<string | null>(null);
   const { present, dismissImmediately } = usePopoverPresence(open, setOpen, menuRef);
   const position = useAnchoredPopover(open, dismissImmediately, buttonRef, menuRef);
   const maturity = value ? new Date(`${value}T00:00:00Z`) : null;
@@ -32,11 +36,18 @@ export function PurchaseDateInput({ value, durationDays, disabled, onChange }: {
     firstFocus?.focus({ preventScroll: true });
   }, [open]);
 
+  useLayoutEffect(() => {
+    if (!open || !focusActiveDay.current) return;
+    focusActiveDay.current = false;
+    menuRef.current?.querySelector<HTMLElement>('[role="gridcell"][tabindex="0"]')?.focus({ preventScroll: true });
+  }, [activeDay, open, visibleMonth]);
+
   function toggleCalendar(event: MouseEvent<HTMLButtonElement>) {
     if (disabled) return;
     if (!open) {
       focusOnOpen.current = event.detail === 0;
       setVisibleMonth(firstCalendarMonth(selectedDate ?? todayCalendarDate()));
+      setActiveDay(null);
     }
     setOpen((current) => !current);
   }
@@ -51,10 +62,44 @@ export function PurchaseDateInput({ value, durationDays, disabled, onChange }: {
     closeCalendar();
   }
 
+  function moveActiveDay(to: Date) {
+    focusActiveDay.current = true;
+    setVisibleMonth(firstCalendarMonth(to));
+    setActiveDay(calendarDateValue(to));
+  }
+
   function handleCalendarKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === "Escape") {
       event.preventDefault();
       closeCalendar();
+      return;
+    }
+    const target = event.target;
+    if (target instanceof HTMLElement && target.dataset.day) {
+      const from = parseCalendarDate(target.dataset.day);
+      const to = from && calendarKeyTarget(from, event.key, event.shiftKey);
+      if (from && to) {
+        event.preventDefault();
+        moveActiveDay(to);
+        return;
+      }
+    }
+    if (event.key !== "Tab") return;
+    const menu = event.currentTarget;
+    const tabStops = getTabStops(menu);
+    const focused = document.activeElement;
+    if (event.shiftKey && (focused === menu || focused === tabStops[0])) {
+      event.preventDefault();
+      closeCalendar();
+    } else if (!event.shiftKey && (focused === menu || focused === tabStops[tabStops.length - 1])) {
+      // The portal sits at the end of body: continue after the trigger instead of leaving the page.
+      const pageTabStops = getTabStops(document.body).filter((element) => !menu.contains(element));
+      const next = pageTabStops[pageTabStops.indexOf(buttonRef.current!) + 1];
+      if (next) {
+        event.preventDefault();
+        next.focus();
+      }
+      setOpen(false);
     }
   }
 
@@ -62,6 +107,9 @@ export function PurchaseDateInput({ value, durationDays, disabled, onChange }: {
   const selectedValue = selectedDate ? calendarDateValue(selectedDate) : null;
   const todayValue = calendarDateValue(todayCalendarDate());
   const visibleMonthIndex = visibleMonth.getUTCMonth();
+  const inVisibleMonth = (value: string | null) => value !== null && calendarDays.some((day) => calendarDateValue(day) === value && day.getUTCMonth() === visibleMonthIndex);
+  // One tab stop in the grid; arrow keys move within it.
+  const rovingDay = [activeDay, selectedValue, todayValue].find(inVisibleMonth) ?? calendarDateValue(visibleMonth);
 
   return (
     <div className="manual-field">
@@ -71,13 +119,14 @@ export function PurchaseDateInput({ value, durationDays, disabled, onChange }: {
         type="button"
         className={`manual-date-trigger ${value ? "" : "manual-date-trigger-empty"}`}
         aria-label="买入日"
+        aria-describedby={dateLabelId}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? calendarId : undefined}
         disabled={disabled}
         onClick={toggleCalendar}
       >
-        <span>{selectedDate ? calendarDateLabel(selectedDate) : "选择日期"}</span>
+        <span id={dateLabelId}>{selectedDate ? calendarDateLabel(selectedDate) : "选择日期"}</span>
         <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4.5" width="14" height="12.5" rx="2" /><path d="M6.5 2.8v3.4M13.5 2.8v3.4M3 8h14" /></svg>
       </button>
       <span className="manual-field-note">
@@ -105,21 +154,25 @@ export function PurchaseDateInput({ value, durationDays, disabled, onChange }: {
             <button type="button" className="icon-button calendar-header-button" aria-label="下个月" disabled={disabled} onClick={() => setVisibleMonth((current) => shiftCalendarMonth(current, 1))}>›</button>
           </div>
           <div className="calendar-weekdays" aria-hidden="true">{["一", "二", "三", "四", "五", "六", "日"].map((day) => <span key={day}>{day}</span>)}</div>
-          <div className="calendar-days" role="grid">
-            {calendarDays.map((day) => {
-              const dayValue = calendarDateValue(day);
-              return <button
-                key={dayValue}
-                type="button"
-                role="gridcell"
-                aria-label={calendarDayAriaLabel(day)}
-                aria-selected={dayValue === selectedValue}
-                aria-current={dayValue === todayValue ? "date" : undefined}
-                data-outside={day.getUTCMonth() !== visibleMonthIndex ? "true" : undefined}
-                disabled={disabled}
-                onClick={() => chooseDate(dayValue)}
-              >{day.getUTCDate()}</button>;
-            })}
+          <div className="calendar-days" role="grid" aria-label={`${visibleMonth.getUTCFullYear()} 年 ${visibleMonthIndex + 1} 月`}>
+            {Array.from({ length: calendarDays.length / 7 }, (_, week) => <div key={week} role="row">
+              {calendarDays.slice(week * 7, week * 7 + 7).map((day) => {
+                const dayValue = calendarDateValue(day);
+                return <button
+                  key={dayValue}
+                  type="button"
+                  role="gridcell"
+                  data-day={dayValue}
+                  tabIndex={dayValue === rovingDay ? 0 : -1}
+                  aria-label={calendarDayAriaLabel(day)}
+                  aria-selected={dayValue === selectedValue}
+                  aria-current={dayValue === todayValue ? "date" : undefined}
+                  data-outside={day.getUTCMonth() !== visibleMonthIndex ? "true" : undefined}
+                  disabled={disabled}
+                  onClick={() => chooseDate(dayValue)}
+                >{day.getUTCDate()}</button>;
+              })}
+            </div>)}
           </div>
           <div className="calendar-footer">
             <ActionButton type="button" variant="text" size="small" disabled={disabled || !value} onClick={() => chooseDate(null)}>清除</ActionButton>
@@ -146,6 +199,29 @@ function todayCalendarDate() {
 
 function firstCalendarMonth(date: Date) { return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1)); }
 function shiftCalendarMonth(date: Date, offset: number) { return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + offset, 1)); }
+/** Date a grid key moves to (Monday-first weeks), or null for keys the grid does not handle. */
+function calendarKeyTarget(date: Date, key: string, shift: boolean) {
+  const year = date.getUTCFullYear();
+  const month = date.getUTCMonth();
+  const day = date.getUTCDate();
+  const weekday = (date.getUTCDay() + 6) % 7;
+  const shiftMonths = (months: number) => {
+    const target = new Date(Date.UTC(year, month + months, 1));
+    const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+    return new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth(), Math.min(day, lastDay)));
+  };
+  switch (key) {
+    case "ArrowLeft": return new Date(Date.UTC(year, month, day - 1));
+    case "ArrowRight": return new Date(Date.UTC(year, month, day + 1));
+    case "ArrowUp": return new Date(Date.UTC(year, month, day - 7));
+    case "ArrowDown": return new Date(Date.UTC(year, month, day + 7));
+    case "Home": return new Date(Date.UTC(year, month, day - weekday));
+    case "End": return new Date(Date.UTC(year, month, day + (6 - weekday)));
+    case "PageUp": return shiftMonths(shift ? -12 : -1);
+    case "PageDown": return shiftMonths(shift ? 12 : 1);
+    default: return null;
+  }
+}
 function calendarDateValue(date: Date) { return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}-${String(date.getUTCDate()).padStart(2, "0")}`; }
 function calendarDateLabel(date: Date) { return `${date.getUTCFullYear()} / ${String(date.getUTCMonth() + 1).padStart(2, "0")} / ${String(date.getUTCDate()).padStart(2, "0")}`; }
 function calendarDayAriaLabel(date: Date) { return `${date.getUTCFullYear()} 年 ${date.getUTCMonth() + 1} 月 ${date.getUTCDate()} 日`; }

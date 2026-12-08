@@ -280,3 +280,29 @@ test("Bitget treats null APR as missing and rejects numeric prefixes", async () 
     { min: 0, max: null, apr: 3, maxStatus: "unlimited" },
   ]);
 });
+
+test("a negative Bitget holding makes the holdings read partial and is not kept", async () => {
+  const load = moduleLoader({
+    "@/lib/exchange-fetch": {
+      exchangeFetch: async (url) => ({ ok: true, status: 200, headers: new Headers(), url, text: async () => "" }),
+      readExchangeText: async (response) => {
+        const parsed = new URL(response.url);
+        if (parsed.pathname.endsWith("/savings/assets")) {
+          return JSON.stringify({ code: "00000", data: { resultList: [
+            { productId: "bg-usdt-negative", productCoin: "USDT", periodType: "flexible", holdAmount: "-3", productLevel: "normal", apy: [] },
+          ] } });
+        }
+        const coin = parsed.searchParams.get("coin");
+        return JSON.stringify({ code: "00000", data: [
+          { productId: `${coin}-default`, coin, periodType: "flexible", status: "available", apyList: [{ minStepVal: "0", maxStepVal: "300", currentApy: "6" }] },
+        ] });
+      },
+      readExchangeJson: async () => ({ code: "00000", data: { serverTime: "1" } }),
+      logExchangePayload: () => {},
+    },
+  });
+  const { fetchBitgetSavingsSnapshot } = load("@/lib/integrations/bitget");
+  const result = await fetchBitgetSavingsSnapshot({ apiKey: "key", apiSecret: "secret", passphrase: "pass" });
+  assert.equal(Object.values(result.holdings).some((amount) => amount < 0), false);
+  assert.equal(result.sync.holdings, false);
+});

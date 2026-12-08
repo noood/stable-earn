@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { assets } from "@/lib/domain";
 import { loadCredentials } from "@/lib/credentials";
 import { getDatabase, getUserIdentity } from "@/lib/db";
 import { diagnoseBinanceLockedProducts, type BinanceLockedProductDiagnostic } from "@/lib/integrations/binance";
@@ -68,7 +69,7 @@ async function handleDiagnostic(request: Request, requireMutationOrigin: boolean
         endpoint: "/sapi/v1/simple-earn/locked/list",
         dataChangesCommitted: false,
         includesHoldingAmounts: false,
-        productAssetsIncluded: ["USDT", "USDC", "USDGO", "BTC"],
+        productAssetsIncluded: assets,
         requestLimit: guarded.requestLimit,
         requestsStarted,
         requestSafety: {

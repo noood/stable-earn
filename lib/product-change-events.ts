@@ -477,6 +477,10 @@ type ProductChangeEventRow = {
 
 const PRODUCT_HISTORY_PAGE_SIZE = 50;
 
+export class InvalidProductChangeCursorError extends Error {
+  constructor() { super("Invalid product history cursor"); }
+}
+
 export async function loadProductChangeEventPage(
   db: D1Database,
   ownerId: string,
@@ -485,7 +489,7 @@ export async function loadProductChangeEventPage(
   pageSize = PRODUCT_HISTORY_PAGE_SIZE,
 ) {
   const decoded = cursor ? decodeProductChangeCursor(cursor) : null;
-  if (cursor && !decoded) throw new Error("Invalid product history cursor");
+  if (cursor && !decoded) throw new InvalidProductChangeCursorError();
   const size = Math.max(1, Math.min(100, Math.floor(pageSize)));
   const cursorClause = decoded
     ? " AND (observed_at < ? OR (observed_at = ? AND event_id < ?))"

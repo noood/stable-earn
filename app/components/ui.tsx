@@ -3,6 +3,7 @@
 import { useEffect, useRef, type ButtonHTMLAttributes, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import type { Account } from "@/lib/domain";
 import { rateAprTone } from "@/lib/product-rate-presentation";
+import { restoreFocus } from "./focus-restore";
 import { InfoTooltip } from "./info-tooltip";
 import { useTransitionPresence } from "./use-transition-presence";
 import { useMetricMotion, type MetricMotion } from "./value-motion";
@@ -32,7 +33,9 @@ export function Checkbox({ children, ...props }: Omit<ComponentPropsWithoutRef<"
   </label>;
 }
 
-export function AccountBadge({ account }: { account: Account }) {
+export function AccountBadge({ account }: { account: Pick<Account, "name" | "logo"> }) {
+  // A platform this build does not know yet has no logo; show its initial instead of a broken image.
+  if (!account.logo) return <span className="account-badge account-badge-unknown" aria-hidden="true" title={account.name}>{account.name.slice(0, 1).toUpperCase()}</span>;
   // Small local brand assets need no image optimizer; the adjacent text names the account.
   // eslint-disable-next-line @next/next/no-img-element
   return <img className="account-badge" src={account.logo} alt="" aria-hidden="true" title={account.name} width={40} height={40} decoding="async" />;
@@ -155,7 +158,7 @@ export function ModalFrame({ ariaLabel, title, description, onClose, onAfterClos
     if (!open) return;
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     return () => {
-      if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+      if (previousFocus?.isConnected) restoreFocus(previousFocus);
     };
   }, [open]);
 

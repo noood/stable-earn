@@ -3,7 +3,7 @@ import test from "node:test";
 import { moduleLoader } from "./helpers/load-ts.mjs";
 import { sqliteDb } from "./helpers/sqlite-db.mjs";
 
-function routeFixture(userId = "user-1") {
+function routeFixture(userId = "user-1", { breakDb = false } = {}) {
   const db = sqliteDb();
   const insert = db.sqlite.prepare(`INSERT INTO product_change_events
     (owner_id, event_id, product_id, change_type, title, observed_at, source, attention)
@@ -18,6 +18,7 @@ function routeFixture(userId = "user-1") {
       isSameOriginMutation: (request) => request.headers.get("origin") === new URL(request.url).origin,
     },
   });
+  if (breakDb) db.prepare = () => { throw new Error("database unavailable"); };
   return load("@/app/private/api/product-history/route");
 }
 
@@ -57,4 +58,10 @@ test("opening product history persists read state for the caller only", async ()
     headers: { origin: "https://example.test", "content-type": "application/json" },
     body: JSON.stringify({ productId: "product-a", eventIds: ["event-user-1"] }),
   }))).status, 401);
+});
+
+test("a malformed cursor is a client error while a read failure is a server error", async () => {
+  const url = "https://example.test/private/api/product-history?productId=product-a";
+  assert.equal((await routeFixture().GET(new Request(`${url}&cursor=not%20a%20cursor!`))).status, 400);
+  assert.equal((await routeFixture("user-1", { breakDb: true }).GET(new Request(url))).status, 500);
 });

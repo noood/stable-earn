@@ -1,5 +1,5 @@
 import type { D1Database } from "@cloudflare/workers-types";
-import { loadCredentials } from "@/lib/credentials";
+import { loadCredentials, loadCredentialsSettled } from "@/lib/credentials";
 import type { ApiFieldNotice, LiveRate } from "@/lib/live-rates";
 import type { BitgetSavingsSnapshot } from "@/lib/integrations/bitget";
 import { mergeRateFields, mergeRates } from "@/lib/rate-cache";
@@ -24,8 +24,8 @@ export async function buildPrivatePayload(
   userId: string,
   cached: SyncCacheRecord<PrivateProductsPayload> | null,
 ): Promise<PrivatePayloadBuild> {
-  const [credentials, wallet] = await Promise.all([loadCredentials(db, userId), loadWalletConfig(db, userId)]);
-  const { publicSnapshot, binanceGlobalResult, binanceBahrainResult, bybitGlobalResult, bitgetResult, okxResult, walletHoldingResult } = await fetchPrivateSnapshots(credentials, wallet);
+  const [{ credentials, unreadable }, wallet] = await Promise.all([loadCredentialState(db, userId), loadWalletConfig(db, userId)]);
+  const { publicSnapshot, binanceGlobalResult, binanceBahrainResult, bybitGlobalResult, bitgetResult, okxResult, walletHoldingResult } = await fetchPrivateSnapshots(credentials, wallet, unreadable);
   const walletHolding = walletHoldingResult?.snapshot ?? null;
   const walletFailures = wallet ? [
     ...(!walletHolding ? ["Bitget Wallet · Morph（持仓接口读取失败）"] : []),
@@ -345,6 +345,15 @@ export async function buildPrivatePayload(
       identityChanges,
     },
   };
+}
+
+/** A corrupt row must not block other accounts; a database failure still throws from the retry. */
+async function loadCredentialState(db: D1Database, userId: string) {
+  try {
+    return { credentials: await loadCredentials(db, userId), unreadable: [] as string[] };
+  } catch {
+    return loadCredentialsSettled(db, userId);
+  }
 }
 
 /**

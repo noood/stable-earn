@@ -36,7 +36,7 @@ assert.deepEqual(Object.keys(parts).sort(), ["body", "metrics", "notice"]);
 const load = moduleLoader();
 const ui = load("@/app/components/ui");
 const { DashboardSyncNotice, ProductTableEmptyState, remainingHighYieldLabel } = load("@/app/components/dashboard/dashboard-frame");
-const { DashboardMetricsSkeleton, metricDescriptions } = load("@/app/components/dashboard/dashboard-skeleton");
+const { DashboardMetricsSkeleton, metricDescriptions, metricLabels } = load("@/app/components/dashboard/dashboard-skeleton");
 const { dashboardReadState, serverReadFailureMessage } = load("@/lib/sync-notice");
 function render(part, overrides = {}) {
   const props = {
@@ -45,7 +45,7 @@ function render(part, overrides = {}) {
     bestProduct: { accountId: "test", rateCoverage: "complete", tiers: [{ min: 0, max: 100, apr: 10 }] }, highYieldLeft: 50, tierOneOverflow: 20,
     formatAmount: (value) => value.toFixed(2), highestProductApr: () => 10, accountName: () => "Test Exchange",
     assetProducts: [],
-    DashboardMetricsSkeleton, metricDescriptions, DashboardSyncNotice, ProductTableEmptyState, remainingHighYieldLabel,
+    DashboardMetricsSkeleton, metricDescriptions, metricLabels, DashboardSyncNotice, ProductTableEmptyState, remainingHighYieldLabel,
     ProductTableSkeletonRows: () => null,
     metricMotion: () => undefined,
     refreshDisabled: false, handleManualRefresh() {},

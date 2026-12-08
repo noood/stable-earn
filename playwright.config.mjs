@@ -17,6 +17,8 @@ export default defineConfig({
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
     viewport: { width: 1280, height: 900 },
+    // Times render in the browser's own zone; pin it so screenshots and text checks do not depend on the host.
+    timezoneId: "Asia/Shanghai",
   },
   webServer: {
     command: "npm run dev",

@@ -1,4 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { isAsset } from "./domain";
+import type { ExchangeRequest } from "./signed-exchange-requests";
 import { accessFailureReason, diagnosticErrorKind, syncDiagnostic } from "./sync-diagnostics";
 
 const DEFAULT_RETRY_DELAY_MS = 800;
@@ -35,7 +37,11 @@ export async function withCapabilityProbeRequestGuard<T>(task: () => Promise<T>)
   };
 }
 
-export async function exchangeFetch(input: string, init?: RequestInit, options: { retry?: boolean } = {}) {
+export async function exchangeFetch(
+  input: string,
+  init?: RequestInit,
+  options: { retry?: boolean; rebuild?: () => Promise<ExchangeRequest> } = {},
+) {
   const probeGuard = probeRequestContext.getStore();
   let response = await guardedFetch(input, init, 1, probeGuard);
   // Capability reports are best-effort diagnostics: do not amplify rate limits
@@ -47,7 +53,8 @@ export async function exchangeFetch(input: string, init?: RequestInit, options: 
   const delayMs = retryDelay(response.headers.get("Retry-After"));
   await response.body?.cancel().catch(() => undefined);
   await delay(delayMs);
-  response = await guardedFetch(input, init, 2, probeGuard);
+  const retry = options.rebuild ? await options.rebuild() : { input, init };
+  response = await guardedFetch(retry.input, retry.init, 2, probeGuard);
   return response;
 }
 
@@ -119,7 +126,7 @@ async function fetchWithDiagnostics(input: string, init: RequestInit | undefined
     requestId, requestAttempt,
     host: knownHosts.has(url.hostname) ? url.hostname : "custom_host",
     endpoint: knownPaths.has(url.pathname) ? url.pathname : "other_endpoint",
-    ...(["USDT", "USDC", "USDGO", "BTC"].includes(asset ?? "") ? { asset } : {}),
+    ...(isAsset(asset) ? { asset } : {}),
   };
   try {
     const response = await fetch(input, init);

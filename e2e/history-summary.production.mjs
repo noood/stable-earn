@@ -13,7 +13,6 @@ const shellPaths = new Set(startupAssets.scripts["private-dashboard-client"].map
 async function fixture(page, { failFirst = false, failRead = false, delayHistory = false, failModule = false } = {}) {
   const products = localPrivateProductsPreview(at);
   delete products.changeEvents;
-  products.cache.cooldownUntil = null;
   const events = Array.from({ length: 60 }, (_, i) => ({
     id: `event-${i}`, productId, type: "rate", title: `记录 ${i}`,
     before: "8.00%", after: "5.00%", source: "手动刷新",

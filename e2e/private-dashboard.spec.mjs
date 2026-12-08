@@ -415,6 +415,52 @@ test("BTC logo falls back to a text symbol if the local asset cannot load", asyn
   await expect(page.getByRole("button", { name: "BTC", exact: true }).locator(".bitcoin-icon-fallback")).toHaveText("₿");
 });
 
+test("returning to the tab does not reopen the manual refresh tooltip after the pointer left", async ({ page }) => {
+  await page.route("**/private/api/session", (route) => route.fulfill({ json: { authenticated: true, email: "holder@example.test" } }));
+  await page.goto("/private");
+  const refresh = page.getByRole("navigation").getByRole("button", { name: "手动刷新", exact: true });
+  await expect(refresh).toBeEnabled();
+  // Mouse-focus the button without activating it: press on it, release elsewhere.
+  await refresh.hover();
+  await page.mouse.down();
+  await page.mouse.move(0, 400);
+  await page.mouse.up();
+  await expect(refresh).toBeFocused();
+  await page.waitForTimeout(250);
+  const tooltip = page.getByRole("tooltip");
+  await expect(tooltip).toHaveCount(0);
+  // A browser that becomes active again re-focuses the element: blur while still active, then focus.
+  await refresh.evaluate((element) => {
+    element.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    element.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+  });
+  await page.waitForTimeout(250);
+  await expect(tooltip).toHaveCount(0);
+});
+
+test("returning to the tab does not reopen a history popover that was closed", async ({ page }) => {
+  await page.goto("/private?asset=USDT");
+  await expect(page.getByRole("heading", { name: "USDT 持仓" })).toBeVisible();
+  const trigger = page.locator("tr.product-row").filter({ hasText: "Binance Global" })
+    .getByRole("button", { name: /查看变更记录/ }).first();
+  const popover = page.getByRole("dialog", { name: "产品变更记录" });
+  const tabReturn = () => trigger.evaluate((element) => {
+    element.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    element.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+  });
+
+  // Mouse-focused, then closed with Escape: coming back must not reopen it.
+  await trigger.click();
+  await expect(popover).toBeVisible();
+  await page.mouse.move(0, 400);
+  await trigger.focus();
+  await page.keyboard.press("Escape");
+  await expect(popover).toBeHidden();
+  await tabReturn();
+  await page.waitForTimeout(300);
+  await expect(popover).toBeHidden();
+});
+
 test("header menu actions align with the account and match the navigation row height", async ({ page }) => {
   await page.route("**/private/api/session", (route) => route.fulfill({ json: { authenticated: true, email: "holder@example.test" } }));
   await page.goto("/private");
@@ -742,6 +788,34 @@ test("unknown product type keeps known APR, quota, and remaining capacity visibl
   await expect(flexibleOkxRow).not.toContainText("期限未获取");
 });
 
+test("keyboard focus on a table dropdown draws one ring like the other inputs", async ({ page }) => {
+  await page.route("**/private/api/products**", async (route) => {
+    const url = new URL(route.request().url());
+    if (route.request().method() !== "GET" || url.searchParams.get("preview") !== "1") return route.continue();
+    const response = await route.fetch();
+    const payload = await response.json();
+    payload.products.find((item) => item.id === "okx-usdt").manualFields = { termDays: true };
+    await route.fulfill({ response, json: payload });
+  });
+  await page.goto("/private");
+  await page.getByRole("button", { name: "编辑持仓" }).click();
+  const row = page.locator("tr.product-row").filter({ hasText: "OKX" }).filter({ hasText: "产品类型未知" });
+  const typeSelect = row.getByRole("combobox", { name: "产品类型" });
+  await typeSelect.scrollIntoViewIfNeeded();
+  // A key press first, so the browser treats the focus as keyboard focus (:focus-visible).
+  await page.keyboard.press("Shift");
+  await typeSelect.focus();
+  await expect(typeSelect).toBeFocused();
+  await expect(typeSelect).toHaveCSS("box-shadow", /rgb/);
+  const ring = await typeSelect.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth, shadow: style.boxShadow };
+  });
+  expect(ring.outlineStyle === "none" || ring.outlineWidth === "0px").toBe(true);
+  expect(ring.shadow).not.toBe("none");
+});
+
+
 for (const fixture of [
   { name: "user-created", id: "manual-preview-fixed", account: "Binance Global", manualProduct: true },
   { name: "missing-API-type", id: "okx-usdt", account: "OKX", manualProduct: false },
@@ -1049,27 +1123,10 @@ test("a sync failure offers an inline brand-colored manual refresh action", asyn
   }
 });
 
-test("exchange cooldown disables sync while a failed account read can retry", async ({ page }) => {
-  await page.route("**/private/api/products**", async (route) => {
-    const url = new URL(route.request().url());
-    if (route.request().method() !== "GET" || url.searchParams.get("preview") !== "1") return route.continue();
-    const response = await route.fetch();
-    const payload = await response.json();
-    payload.cache = { ...payload.cache, cooldownUntil: new Date(Date.now() + 30 * 60 * 1000).toISOString() };
-    await route.fulfill({ response, json: payload });
-  });
-
-  await page.goto("/private?syncScenario=error");
+test("a failed account read can be retried from the notice and the navigation", async ({ page }) => {
   const notice = page.locator(".sync-notice");
   const topRefresh = notice.getByRole("button", { name: "手动刷新" });
-  await expect(topRefresh).toBeDisabled();
-  await expect(topRefresh).toHaveText("手动刷新");
-  await expect(notice).not.toContainText("冷却至");
-
   const navRefresh = page.getByRole("navigation").getByRole("button", { name: "手动刷新" });
-  await expect(navRefresh).toBeDisabled();
-  await navRefresh.hover();
-  await expect(page.getByRole("tooltip")).toContainText(/冷却至 \d{2}:\d{2}/);
 
   await page.goto("/private?syncScenario=personal-error");
   await expect(notice).toContainText("服务器读取失败，数据无法显示。");
@@ -1850,6 +1907,60 @@ test("editing guards asset switching with an accessible, keyboard-dismissible di
   await expect(page.getByRole("button", { name: "编辑持仓" })).toBeVisible();
 });
 
+test("a very small holding keeps plain decimal text after the field loses focus", async ({ page }) => {
+  await page.goto("/private");
+  await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");
+  await page.getByRole("button", { name: "编辑持仓", exact: true }).click();
+  // The row text changes while typing, so tag the field once instead of re-filtering by its value.
+  await page.locator("tr.product-row").filter({ hasText: "Binance Global" })
+    .filter({ hasText: "持仓 40.00" }).getByLabel("USDT 产品持仓").evaluate((element) => { element.dataset.probe = "small-holding"; });
+  const input = page.locator('[data-probe="small-holding"]');
+  await input.fill("0.0000005");
+  await input.blur();
+  await expect(input).toHaveValue("0.0000005");
+  await input.fill("0.00000001");
+  await input.blur();
+  await expect(input).toHaveValue("0.00000001");
+});
+
+test("a background poll that was already in flight does not overwrite holdings saved meanwhile", async ({ page }) => {
+  let holdNext = false;
+  let release;
+  await page.clock.install();
+  await page.route("**/private/api/holdings**", async (route) => {
+    if (route.request().method() !== "PUT") return route.continue();
+    if (new URL(route.request().url()).searchParams.get("preview") !== "1") return route.fulfill({ status: 403 });
+    await route.fulfill({ json: { updatedAt: visualPreviewAt } });
+  });
+  await page.route("**/private/api/products**", async (route) => {
+    if (route.request().method() !== "GET" || !holdNext) return route.continue();
+    holdNext = false;
+    const response = await route.fetch();
+    await new Promise((resolve) => { release = resolve; });
+    await route.fulfill({ response });
+  });
+  await page.goto("/private");
+  await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");
+  const manualRows = page.locator("tr.product-row").filter({ hasText: "Binance Global" });
+  await expect(manualRows.filter({ hasText: "持仓 40.00" })).toHaveCount(1);
+
+  // Let the 60 s background poll start and keep its response in flight.
+  holdNext = true;
+  await page.clock.runFor(61_000);
+  await expect.poll(() => release !== undefined).toBe(true);
+
+  await page.getByRole("button", { name: "编辑持仓", exact: true }).click();
+  await manualRows.filter({ hasText: "持仓 40.00" }).getByLabel("USDT 产品持仓").fill("41.25");
+  await page.getByRole("button", { name: "保存持仓", exact: true }).click();
+  await expect(page.getByRole("button", { name: "编辑持仓", exact: true })).toBeVisible();
+  await expect(manualRows.filter({ hasText: "持仓 41.25" })).toHaveCount(1);
+
+  release();
+  await page.waitForTimeout(500);
+  await expect(manualRows.filter({ hasText: "持仓 41.25" })).toHaveCount(1);
+  await expect(manualRows.filter({ hasText: "持仓 40.00" })).toHaveCount(0);
+});
+
 test("both manual refresh entries confirm editing and only refresh after a successful save", async ({ page }) => {
   const requests = [];
   let releaseSave;
@@ -1894,6 +2005,9 @@ test("both manual refresh entries confirm editing and only refresh after a succe
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(refresh).toBeFocused();
+  // Focus handed back by the closing dialog is not a new interaction, and the pointer has not moved.
+  await page.waitForTimeout(300);
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
   expect(requests).toEqual([]);
 
   try {

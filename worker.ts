@@ -1,12 +1,9 @@
 import handler from "vinext/server/fetch-handler";
 import { enqueueScheduledRefresh, consumeScheduledRefresh, type ScheduledSyncJob } from "@/lib/scheduled-sync";
+import { isScheduledSyncEnabled } from "@/lib/db";
 import { securityResponseHeaders } from "@/lib/request-security";
 
-type WorkerEnv = Cloudflare.Env & { SYNC_QUEUE: Queue<ScheduledSyncJob>; SCHEDULED_SYNC_ENABLED?: string };
-
-function scheduledSyncEnabled(env: WorkerEnv) {
-  return env.SCHEDULED_SYNC_ENABLED?.trim().toLowerCase() !== "false";
-}
+type WorkerEnv = Cloudflare.Env & { SYNC_QUEUE: Queue<ScheduledSyncJob> };
 
 export default {
   async fetch(request: Request, env: WorkerEnv, context: ExecutionContext) {
@@ -16,11 +13,11 @@ export default {
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   },
   scheduled(controller: ScheduledController, env: WorkerEnv, context: ExecutionContext) {
-    if (!scheduledSyncEnabled(env)) return;
+    if (!isScheduledSyncEnabled()) return;
     context.waitUntil(enqueueScheduledRefresh(env.SYNC_QUEUE, controller.scheduledTime));
   },
-  queue(batch: MessageBatch<ScheduledSyncJob>, env: WorkerEnv) {
-    if (!scheduledSyncEnabled(env)) {
+  queue(batch: MessageBatch<ScheduledSyncJob>) {
+    if (!isScheduledSyncEnabled()) {
       for (const message of batch.messages) message.ack();
       return;
     }

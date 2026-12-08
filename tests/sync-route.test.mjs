@@ -200,12 +200,10 @@ test("first opening is one refresh per Shanghai day while manual refreshes have 
   assert.equal(f.logs.filter((r) => r.event === "sync_started").length, 1);
   assert.equal(f.logs.some((entry) => entry.event === "refresh_skipped" && entry.reason === "daily_refresh_already_committed"), true);
   assert.equal(f.logs.some((entry) => Object.hasOwn(entry, "ownerId")), false);
-  f.db.sqlite.prepare("INSERT INTO user_settings (user_id, manual_refresh_cooldown_minutes, updated_at) VALUES (?, 30, ?)").run("test-user", "2026-09-05T00:00:00Z");
   await f.read("?refresh=1");
   assert.equal(f.logs.at(-1).trigger, "manual");
   const secondManual = await f.read("?refresh=1");
   assert.equal(secondManual.cache.state, "updated");
-  assert.equal(secondManual.cache.cooldownUntil, null);
   f.setTime("2026-09-05T16:00:00Z"); // midnight in Shanghai, not UTC
   assert.equal((await f.read("?visit=1")).cache.state, "updated");
   assert.equal(f.logs.filter((r) => r.event === "sync_started").length, 4);
@@ -715,7 +713,6 @@ test("manual refresh can retry immediately after a failed refresh", async () => 
   await assert.rejects(f.refresh({ manual: true }));
   const response = await f.read("?refresh=1");
   assert.equal(response.cache.state, "error");
-  assert.equal(response.cache.cooldownUntil, null);
   assert.equal(f.logs.filter((r) => r.event === "sync_started").length, 3);
   assert.deepEqual(response.failures, ["产品和持仓数据更新失败"]);
   assert.ok(response.holdingFallbacks["bg-usdc"]);
