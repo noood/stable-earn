@@ -8,6 +8,7 @@ import { useDismissiblePopover } from "@/app/components/use-dismissible-popover"
 import { useAnchoredPopover } from "@/app/components/use-anchored-popover";
 import { usePopoverPresence } from "@/app/components/use-transition-presence";
 import type { Asset } from "@/lib/domain";
+import { plainDecimalText } from "@/lib/input-number-text";
 
 export function InlineSelect({ ariaLabel, value, options, disabled, className = "", emptyValueLabel, iconOnly = false, anchorToParent = false, onChange }: { ariaLabel: string; value: string; options: Array<{ value: string; label: string }>; disabled: boolean; className?: string; emptyValueLabel?: string; iconOnly?: boolean; anchorToParent?: boolean; onChange: (value: string) => void }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -149,11 +150,11 @@ export function ManualTermInput({ label = "期限", value, disabled, onChange }:
 
 function ManualNumberInput({ label, value, readOnlyValue, placeholder, suffix, note, explanation, trailingControl, disabled, maxDecimals, onChange }: { label: string; value: number | null; readOnlyValue?: string; placeholder?: number | string; suffix?: string; note?: string; explanation?: ReactNode; trailingControl?: ReactNode; disabled: boolean; maxDecimals: number; onChange: (value: number | null) => void }) {
   const inputId = useId();
-  const [displayValue, setDisplayValue] = useState(value === null ? "" : String(value));
+  const [displayValue, setDisplayValue] = useState(value === null ? "" : plainDecimalText(value, maxDecimals));
   const [previousReadOnlyValue, setPreviousReadOnlyValue] = useState(readOnlyValue);
   if (previousReadOnlyValue !== readOnlyValue) {
     setPreviousReadOnlyValue(readOnlyValue);
-    setDisplayValue(value === null ? "" : String(value));
+    setDisplayValue(value === null ? "" : plainDecimalText(value, maxDecimals));
   }
 
   function updateValue(nextValue: string) {
@@ -172,11 +173,11 @@ export function HoldingInput({ value, asset, disabled, onChange, maxDecimals = 8
   value: number; asset: Asset; disabled: boolean; onChange: (value: number) => void;
   maxDecimals?: number; leadingControl?: ReactNode; trailingContent?: ReactNode; id?: string; ariaLabel?: string; describedBy?: string; valueLabel?: string;
 }) {
-  const [displayValue, setDisplayValue] = useState(value > 0 ? String(value) : "");
+  const [displayValue, setDisplayValue] = useState(value > 0 ? plainDecimalText(value, maxDecimals) : "");
   const [previous, setPrevious] = useState({ value, asset });
   if (previous.value !== value || previous.asset !== asset) {
     setPrevious({ value, asset });
-    if (previous.asset !== asset || Number(displayValue) !== value) setDisplayValue(value > 0 ? String(value) : "");
+    if (previous.asset !== asset || Number(displayValue) !== value) setDisplayValue(value > 0 ? plainDecimalText(value, maxDecimals) : "");
   }
 
   function updateValue(nextValue: string) {
@@ -190,7 +191,7 @@ export function HoldingInput({ value, asset, disabled, onChange, maxDecimals = 8
   const Wrapper = leadingControl ? "div" : "label";
   return <Wrapper className={`holding-editor holding-editor-editable ${disabled ? "holding-editor-disabled" : ""}`}>
     {leadingControl ?? <span aria-hidden="true" className="text-muted type-micro pointer-events-none font-normal">{asset}</span>}
-    <input id={id} type="text" inputMode="decimal" placeholder="0.00" value={valueLabel ?? displayValue} onFocus={(event) => event.currentTarget.select()} onChange={(event) => updateValue(event.target.value)} onBlur={() => setDisplayValue(value > 0 ? String(value) : "")} disabled={disabled} aria-label={ariaLabel} aria-describedby={describedBy} className="type-body min-w-0 flex-1 bg-transparent text-left font-semibold tabular-nums outline-none" />
+    <input id={id} type="text" inputMode="decimal" placeholder="0.00" value={valueLabel ?? displayValue} onFocus={(event) => event.currentTarget.select()} onChange={(event) => updateValue(event.target.value)} onBlur={() => setDisplayValue(value > 0 ? plainDecimalText(value, maxDecimals) : "")} disabled={disabled} aria-label={ariaLabel} aria-describedby={describedBy} className="type-body min-w-0 flex-1 bg-transparent text-left font-semibold tabular-nums outline-none" />
     {trailingContent}
   </Wrapper>;
 }

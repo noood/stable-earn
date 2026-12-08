@@ -47,6 +47,21 @@ test("Binance locked snapshot maps available products and held positions", async
   assert.equal(result.positionListComplete, true);
 });
 
+test("a negative Binance locked position makes the position list incomplete and is not kept as a holding", async () => {
+  const load = moduleLoader({
+    "@/lib/exchange-fetch": {
+      exchangeFetch: async (url) => ({ ok: true, status: 200, headers: new Headers(), path: new URL(url).pathname, text: async () => "{}" }),
+      readExchangeJson: async (response) => response.path.endsWith("/locked/list")
+        ? { total: 1, rows: [{ projectId: "USDT001", detail: { asset: "USDT", apr: "0.05", duration: 7 } }] }
+        : { total: 1, rows: [{ projectId: "USDT001", asset: "USDT", amount: "-5", duration: 7 }] },
+    },
+  });
+  const { fetchBinanceLockedSnapshot } = load("@/lib/integrations/binance");
+  const result = await fetchBinanceLockedSnapshot({ apiKey: "key", apiSecret: "secret" });
+  assert.equal(result.positionListComplete, false);
+  assert.deepEqual(Object.values(result.holdings).filter((amount) => amount < 0), []);
+});
+
 test("a Binance locked single-rate product with no returned quota is treated as unlimited", async () => {
   const load = moduleLoader({
     "@/lib/exchange-fetch": {

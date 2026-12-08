@@ -33,7 +33,7 @@ function originalDateTime(value) {
   const timestamp = Date.parse(value);
   if (Number.isNaN(timestamp)) return value;
   return new Date(timestamp).toLocaleString("zh-CN", {
-    timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit",
+    month: "2-digit", day: "2-digit",
     hour: "2-digit", minute: "2-digit", hour12: false,
   });
 }
@@ -47,14 +47,17 @@ test("reused amount formatter is byte-for-byte equivalent at small-value, roundi
   for (const value of values) assert.equal(formatAmount(value), originalAmount(value), `value ${value}`);
 });
 
-test("reused sync timestamp formatter preserves invalid input and Shanghai calendar/clock boundaries", () => {
+test("reused sync timestamp formatter preserves invalid input and local calendar/clock boundaries", () => {
   const { formatSyncDateTime } = formatters();
   const values = ["", "bad-date", "2026-13-01T00:00:00Z", "2026-10-20T00:00:00Z",
     "2026-10-19T15:59:59.999Z", "2026-10-19T16:00:00.000Z", "2026-12-31T16:00:00Z",
     "2024-02-29T15:59:59Z", "2024-02-29T16:00:00Z", "2026-01-01", "2026-10-20T08:07:06+08:00",
     "1969-12-31T23:59:59Z", "+275760-09-13T00:00:00.000Z"];
   for (const value of values) assert.equal(formatSyncDateTime(value), originalDateTime(value), value);
-  assert.equal(formatSyncDateTime("2026-10-05T02:03:00.000Z"), "10/05 10:03");
+  // The viewer's own time zone: build the expected text from local date parts, not a fixed zone.
+  const sample = new Date("2026-10-05T02:03:00.000Z");
+  const two = (number) => String(number).padStart(2, "0");
+  assert.equal(formatSyncDateTime(sample.toISOString()), `${two(sample.getMonth() + 1)}/${two(sample.getDate())} ${two(sample.getHours())}:${two(sample.getMinutes())}`);
 });
 
 test("repeated formatting constructs neither a new amount nor a new sync date formatter", () => {

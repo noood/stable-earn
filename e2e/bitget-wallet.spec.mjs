@@ -775,6 +775,50 @@ test("BGW manual type choices save and reload while cached chain holdings stay r
   }
 });
 
+test("the purchase calendar is a complete keyboard grid and hands focus on after the last control", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.clock.setFixedTime(new Date(previewAt));
+  await page.goto(`/private?asset=USDC&previewAt=${encodeURIComponent(previewAt)}`);
+  await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");
+  await page.getByRole("button", { name: "编辑持仓", exact: true }).click();
+  const row = page.locator("tr.product-row").filter({ hasText: "OKX" });
+  await row.getByRole("combobox", { name: "产品类型", exact: true }).click();
+  await page.getByRole("option", { name: "限时活期", exact: true }).click();
+  await row.getByRole("textbox", { name: "活动期限", exact: true }).fill("180");
+  const date = row.getByRole("button", { name: "买入日", exact: true });
+  await expect(date).toHaveAccessibleDescription("选择日期");
+  await date.press("Enter");
+  const calendar = page.getByRole("dialog", { name: "选择买入日", exact: true });
+  const day = (label) => calendar.getByRole("gridcell", { name: label, exact: true });
+  await expect(calendar.getByRole("grid")).toBeVisible();
+  await expect(calendar.getByRole("row")).toHaveCount(6);
+  await expect(calendar.locator('[aria-current="date"]')).toBeFocused();
+  // One tab stop in the grid, arrow keys move within it.
+  await expect(calendar.locator('[role="gridcell"][tabindex="0"]')).toHaveCount(1);
+  await page.keyboard.press("ArrowRight");
+  await expect(day("2026 年 10 月 7 日")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(day("2026 年 10 月 14 日")).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(day("2026 年 10 月 12 日")).toBeFocused();
+  await page.keyboard.press("PageDown");
+  await expect(day("2026 年 11 月 12 日")).toBeFocused();
+  await expect(calendar.getByText("2026 年 11 月", { exact: true })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(calendar).toBeHidden();
+  await expect(date).toContainText("2026 / 11 / 12");
+  await expect(date).toHaveAccessibleDescription("2026 / 11 / 12");
+
+  // Tab past the last control continues after the trigger instead of leaving the page.
+  await date.press("Enter");
+  await expect(calendar).toBeVisible();
+  await calendar.getByRole("button", { name: "今天", exact: true }).focus();
+  await page.keyboard.press("Tab");
+  await expect(calendar).toBeHidden();
+  await expect(date).not.toBeFocused();
+  expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
+});
+
 for (const width of [1280, 375]) {
   test(`purchase calendar stays open when its visible anchor scrolls at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });

@@ -117,6 +117,15 @@ test("extracted product row retains known, zero and unknown holding presentation
   assert.doesNotMatch(unknown, /product-row-empty|持仓 0\.00/);
 });
 
+test("a product from a platform this build does not know renders with its id and an initial", () => {
+  const html = renderRow({ accountId: "new-exchange-global" });
+  assert.match(html, />new-exchange-global<\/div>/);
+  assert.match(html, /account-badge account-badge-unknown/);
+  assert.match(html, />N<\/span>/);
+  assert.doesNotMatch(html, /<img[^>]*account-badge/);
+  assert.match(renderRow(), /<img class="account-badge"/);
+});
+
 test("extracted product row preserves cache timestamps and known capacity when APR is missing", () => {
   const cached = renderRow({ aprSource: "cache", aprFetchedAt: "2026-10-05T02:03:00.000Z" }, {
     holdingFallbackAt: "2026-10-04T01:02:00.000Z",
@@ -244,10 +253,13 @@ test("API maturity can be derived only from purchase timing matching the known h
   assert.doesNotMatch(mismatch, /10\/08/);
 });
 
-test("shared row presentation helpers retain their exact boundary and Shanghai-time behavior", () => {
+test("shared row presentation helpers retain their exact boundary and local-time behavior", () => {
   assert.equal(overflowFromFirstTier(product, 100), 0);
   assert.equal(overflowFromFirstTier(product, 105), 5);
   assert.equal(overflowFromFirstTier({ ...product, tiers: [{ ...product.tiers[0], max: null }] }, 105), 0);
   assert.equal(formatSyncDateTime("bad-date"), "bad-date");
-  assert.equal(formatSyncDateTime("2026-10-05T02:03:00.000Z"), "10/05 10:03");
+  // Shown in the viewer's own time zone, so build the expectation from local date parts.
+  const sample = new Date("2026-10-05T02:03:00.000Z");
+  const two = (number) => String(number).padStart(2, "0");
+  assert.equal(formatSyncDateTime(sample.toISOString()), `${two(sample.getMonth() + 1)}/${two(sample.getDate())} ${two(sample.getHours())}:${two(sample.getMinutes())}`);
 });

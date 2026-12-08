@@ -373,7 +373,7 @@ test("scheduled banner handles 07:00 and a first load with no cache", () => {
 
 test("old errors do not hide the new slot; committed full or partial results end it", () => {
   assert.equal(scheduledRefreshPending(at("07:00:00"), { ...previousSnapshot, lastError: "old failure" }), true);
-  for (const state of ["updated", "fresh", "cooldown"]) {
+  for (const state of ["updated", "fresh"]) {
     assert.equal(scheduledRefreshPending(at("07:01:00"), {
       ...previousSnapshot, state, updatedAt: "2026-09-05T23:00:30Z",
     }), false);

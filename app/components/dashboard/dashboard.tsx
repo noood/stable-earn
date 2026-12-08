@@ -7,7 +7,7 @@ import { useDismissibleDetails } from "@/app/components/use-dismissible-details"
 import { ProductRow, overflowFromFirstTier, formatSyncDateTime, type ManualProductPatch } from "@/app/components/dashboard/product-row";
 import type { ProductHistoryPage } from "@/app/components/product-history";
 import { ActionButton, Metric, MetricsPanel, ModalFrame } from "@/app/components/ui";
-import { DashboardMetricsSkeleton, ProductTableSkeletonRows, metricDescriptions } from "@/app/components/dashboard/dashboard-skeleton";
+import { DashboardMetricsSkeleton, ProductTableSkeletonRows, metricDescriptions, metricLabels } from "@/app/components/dashboard/dashboard-skeleton";
 import { DashboardFooter, DashboardPageFrame, DashboardProductTableSection, DashboardSyncNotice, NavigationCalculatorButton, NavigationMoreIcon, NavigationRefreshIcon, ProductTableEmptyState, remainingHighYieldLabel } from "@/app/components/dashboard/dashboard-frame";
 import { YieldCalculator } from "@/app/components/dashboard/yield-calculator";
 import { MetricMotionLab, type MetricLabRun } from "@/app/components/dashboard/metric-motion-lab";
@@ -82,10 +82,9 @@ type ApiResult = {
   identityChanges?: Record<string, { state: "new" | "unchanged" | "changed"; previousKey?: string; currentKey?: string }>;
   failures?: string[];
   cache?: {
-    state: "fresh" | "updated" | "stale" | "syncing" | "cooldown" | "error";
+    state: "fresh" | "updated" | "stale" | "syncing" | "error";
     updatedAt: string | null;
     expiresAt: string | null;
-    cooldownUntil: string | null;
     lastAttemptAt: string | null;
     lastError: string | null;
     scheduledAt?: string | null;
@@ -169,7 +168,6 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   const [productSnapshotReady, setProductSnapshotReady] = useState(false);
   const [openingLoading, setOpeningLoading] = useState(!isDemo);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
-  const [manualRefreshAvailableAt, setManualRefreshAvailableAt] = useState<string | null>(null);
   const [clock, setClock] = useState(() => Date.now());
   const dailyRefreshPendingRef = useRef(!isDemo && !localPreview);
   const refreshInFlightRef = useRef(false);
@@ -462,7 +460,6 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
           setHasSyncFailure(true);
           setSyncFailures(["产品和持仓数据更新失败"]);
           setLastUpdated(errorData.cache.updatedAt);
-          setManualRefreshAvailableAt(errorData.cache.cooldownUntil);
           setClock(Date.now());
           return true;
         }
@@ -514,12 +511,13 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
         && !nextHiddenProductIds.includes(productId)
       )));
       if (!isDemo && Object.keys(acceptedHoldingUpdates).length > 0) {
-        const next = { ...baseHoldings, ...acceptedHoldingUpdates };
+        // Merge onto the holdings as they are now: a save made while this request was in flight must survive.
+        const next = { ...holdingsRef.current, ...acceptedHoldingUpdates };
         setHoldings(next);
         holdingsRef.current = next;
       }
       const completedInSameView = viewVersion === valueViewVersion.current && !hardFailure
-        && data.cache?.state !== "syncing" && data.cache?.state !== "cooldown";
+        && data.cache?.state !== "syncing";
       if (options?.manual && completedInSameView && currentMetricValues.current) {
         setMetricRoll({ id: ++manualMetricRollId.current, from: currentMetricValues.current });
       } else if (!options?.cacheOnly) {
@@ -530,7 +528,6 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
         ?? data.fetchedAt
         ?? data.rates.reduce<string | null>((latest, rate) => !latest || rate.fetchedAt > latest ? rate.fetchedAt : latest, null);
       setLastUpdated(updatedAt);
-      setManualRefreshAvailableAt(data.cache?.cooldownUntil ?? null);
       setClock(Date.now());
       return true;
     } catch {
@@ -918,12 +915,12 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
       : suppressAutomaticMotion ? undefined : metricMotion(key);
     return <MetricsPanel aria-busy={initialLoading}>
       {initialLoading ? <DashboardMetricsSkeleton asset={asset} /> : <>
-        <Metric highlight label={`总持仓 · ${asset}`} value={preview ? formatAmount(preview.to) : metricValues.totalHolding} motion={motion("totalHolding")} />
-        <Metric label="组合有效 APR" description={metricDescriptions.portfolioApr} value={metricValues.portfolioApr} motion={motion("portfolioApr")} />
-        <Metric label={`预计每日收益 · ${asset}`} description={metricDescriptions.dailyIncome} value={metricValues.dailyIncome} motion={motion("dailyIncome")} />
-        <Metric label={!dataBlocked && bestProduct ? `最佳首档 APR · ${accountName(bestProduct.accountId)}` : "最佳首档 APR"} value={metricValues.bestApr} motion={motion("bestApr")} />
+        <Metric highlight label={metricLabels.totalHolding(asset)} value={preview ? formatAmount(preview.to) : metricValues.totalHolding} motion={motion("totalHolding")} />
+        <Metric label={metricLabels.portfolioApr} description={metricDescriptions.portfolioApr} value={metricValues.portfolioApr} motion={motion("portfolioApr")} />
+        <Metric label={metricLabels.dailyIncome(asset)} description={metricDescriptions.dailyIncome} value={metricValues.dailyIncome} motion={motion("dailyIncome")} />
+        <Metric label={!dataBlocked && bestProduct ? `${metricLabels.bestApr} · ${accountName(bestProduct.accountId)}` : metricLabels.bestApr} value={metricValues.bestApr} motion={motion("bestApr")} />
         <Metric label={remainingHighYieldLabel} description={metricDescriptions.highYieldLeft} value={metricValues.highYieldLeft} motion={motion("highYieldLeft")} />
-        <Metric label="超出首档" value={metricValues.tierOneOverflow} motion={motion("tierOneOverflow")} valueTone={!dataBlocked && tierOneOverflow > 0 ? "danger" : "default"} />
+        <Metric label={metricLabels.tierOneOverflow} value={metricValues.tierOneOverflow} motion={motion("tierOneOverflow")} valueTone={!dataBlocked && tierOneOverflow > 0 ? "danger" : "default"} />
       </>}
     </MetricsPanel>;
   }
@@ -965,9 +962,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
         : scheduledRefreshFailed ? "" : hasSyncFailure ? "暂无成功数据，" : "暂无成功数据。";
   const failureSummary = syncFailureSummary(syncFailures);
   const retrySavedData = dataBlocked || !holdingsReady;
-  const refreshCooldownUntil = !retrySavedData && manualRefreshAvailableAt && Date.parse(manualRefreshAvailableAt) > clock
-    ? manualRefreshAvailableAt : null;
-  const refreshDisabled = savingHoldings || updating || personalDataLoading || manualRefreshInProgress || refreshCooldownUntil !== null;
+  const refreshDisabled = savingHoldings || updating || personalDataLoading || manualRefreshInProgress;
   const showSyncFailureRefresh = !updating && (hasTopNotice || scheduledRefreshFailed);
   const refreshAfterSave = editConfirmation?.kind === "refresh";
   const calculatorDisabledReason = dataBlocked ? "服务器读取失败"
@@ -1030,7 +1025,6 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
         refreshDisabled={refreshDisabled}
         retrySavedData={retrySavedData}
         manualRefreshing={manualRefreshInProgress}
-        cooldownUntil={refreshCooldownUntil}
         onManualRefresh={handleManualRefresh}
         onApiSettings={openApiSettings}
         calculatorButton={calculatorButton}
@@ -1209,13 +1203,12 @@ function SyncNoticeMotionPreview() {
   </>;
 }
 
-function HeaderMenu({ userEmail, editing, refreshDisabled, retrySavedData, manualRefreshing, cooldownUntil, onManualRefresh, onApiSettings, calculatorButton }: {
+function HeaderMenu({ userEmail, editing, refreshDisabled, retrySavedData, manualRefreshing, onManualRefresh, onApiSettings, calculatorButton }: {
   userEmail: string | null;
   editing: boolean;
   refreshDisabled: boolean;
   retrySavedData: boolean;
   manualRefreshing: boolean;
-  cooldownUntil: string | null;
   onManualRefresh: () => void;
   onApiSettings: () => void;
   calculatorButton: React.ReactNode;
@@ -1223,9 +1216,7 @@ function HeaderMenu({ userEmail, editing, refreshDisabled, retrySavedData, manua
   const menuRef = useDismissibleDetails();
   const [logoutPending, setLogoutPending] = useState(false);
   const [logoutFailed, setLogoutFailed] = useState(false);
-  const cooldownTime = cooldownUntil ? new Date(cooldownUntil).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }) : null;
   const refreshTooltip = manualRefreshing ? "正在刷新…"
-    : cooldownTime ? `手动刷新 · 冷却至 ${cooldownTime}`
     : editing ? "保存当前编辑后手动刷新"
     : retrySavedData ? "重新读取已保存的持仓和产品缓存" : "从各平台数据源同步最新产品、额度和持仓等信息";
 
@@ -1264,6 +1255,7 @@ function HeaderMenu({ userEmail, editing, refreshDisabled, retrySavedData, manua
       className="icon-button nav-icon-button"
       disabled={refreshDisabled}
       busy={manualRefreshing || undefined}
+      opensDialog={editing}
       onActivate={onManualRefresh}
       icon={<NavigationRefreshIcon loading={manualRefreshing} />}
     >

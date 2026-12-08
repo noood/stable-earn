@@ -1,10 +1,12 @@
 import { exchangeFetch, readExchangeJson } from "@/lib/exchange-fetch";
+import { signedExchangeRequests } from "@/lib/signed-exchange-requests";
 import { buildPlatformProductIdentity, scopedExternalProductAlias } from "@/lib/product-identity";
 import type { LiveRate } from "@/lib/live-rates";
 import type { HoldingPosition, Product } from "@/lib/domain";
 import { diagnosticErrorKind, syncDiagnostic } from "@/lib/sync-diagnostics";
 import { apiAssetsFor, monitoredAssets } from "@/lib/platform-capabilities";
 import { parseExchangeNumber } from "@/lib/exchange-number";
+import { hmacHex } from "@/lib/hmac-sha256";
 
 type Credentials = {
   apiKey: string;
@@ -229,7 +231,7 @@ export async function fetchBinanceFlexibleSnapshot(
     const positionScopeMismatchCount = positions.rows.length - positionRows.length;
     const productRowsShapeComplete = productRows.every((row) => normalizeBinanceProductId(row.productId));
     const positionRowsShapeComplete = positionRows.every((row) => normalizeBinanceProductId(row.productId)
-      && parseStrictFinite(row.totalAmount) !== undefined);
+      && holdingAmount(row.totalAmount) !== undefined);
     const productListComplete = productResult.status === "fulfilled"
       && products.complete && productScopeMismatchCount === 0 && productRowsShapeComplete;
     const positionResponseComplete = positionResult.status === "fulfilled"
@@ -300,7 +302,7 @@ export async function fetchBinanceFlexibleSnapshot(
         unmappedPositionCount += 1;
         return;
       }
-      const amount = parseStrictFinite(row.totalAmount);
+      const amount = holdingAmount(row.totalAmount);
       if (amount === undefined) {
         invalidPositionAmountCount += 1;
         return;
@@ -674,7 +676,7 @@ export async function fetchBinanceLockedSnapshot(
     if (!supported.has(asset)) return true;
     return Boolean(String(row.projectId ?? "").trim())
       && positiveNumber(row.duration) !== undefined
-      && parseStrictFinite(row.amount ?? row.principal) !== undefined;
+      && holdingAmount(row.amount ?? row.principal) !== undefined;
   });
   const collectTerms = (rows: Array<LockedProductRow | LockedPositionRow>) => {
     const terms = new Map<string, Set<number>>();
@@ -785,7 +787,7 @@ export async function fetchBinanceLockedSnapshot(
     const projectId = String(row.projectId ?? "").trim();
     const asset = String(row.asset ?? "").toUpperCase();
     const duration = positiveNumber(row.duration);
-    const amount = parseStrictFinite(row.amount ?? row.principal);
+    const amount = holdingAmount(row.amount ?? row.principal);
     if (!projectId || !supported.has(asset) || amount === undefined || ambiguousProjectIds.has(`${asset}:${projectId}`)) return [];
     return [{ row, projectId, asset, duration, amount }];
   });
@@ -1012,27 +1014,20 @@ async function signedGet<ResponseBody>(
   params: Record<string, string | number>,
   credentials: Credentials,
 ) {
-  const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) search.set(key, String(value));
-  search.set("recvWindow", "5000");
-  search.set("timestamp", String(Date.now()));
-
-  const signature = await hmacHex(search.toString(), credentials.apiSecret);
-  search.set("signature", signature);
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 7000);
+  const requests = signedExchangeRequests(async () => {
+    const search = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) search.set(key, String(value));
+    search.set("recvWindow", "5000");
+    search.set("timestamp", String(Date.now()));
+    search.set("signature", await hmacHex(search.toString(), credentials.apiSecret));
+    return {
+      input: `${credentials.baseUrl ?? "https://api-gcp.binance.com"}${path}?${search.toString()}`,
+      headers: { Accept: "application/json", "X-MBX-APIKEY": credentials.apiKey },
+    };
+  });
   try {
-    const response = await exchangeFetch(
-      `${credentials.baseUrl ?? "https://api-gcp.binance.com"}${path}?${search.toString()}`,
-      {
-        signal: controller.signal,
-        headers: {
-          Accept: "application/json",
-          "X-MBX-APIKEY": credentials.apiKey,
-        },
-      },
-    );
+    const first = await requests.next();
+    const response = await exchangeFetch(first.input, first.init, { rebuild: requests.next });
     const body = await readExchangeJson<ResponseBody & { code?: number }>(response).catch(() => null);
     if (!response.ok || (typeof body?.code === "number" && body.code < 0)) {
       throw new Error(`Binance read-only API failed (${response.status}/${body?.code ?? "unknown"})`);
@@ -1040,7 +1035,7 @@ async function signedGet<ResponseBody>(
     if (!body) throw new Error(`Binance read-only API failed (${response.status}/invalid_json)`);
     return body;
   } finally {
-    clearTimeout(timer);
+    requests.clear();
   }
 }
 
@@ -1094,18 +1089,6 @@ async function collectBinancePages<Row>(
   };
 }
 
-async function hmacHex(payload: string, secret: string) {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
-  return Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
 function finiteNumber(value: string | number | null | undefined) {
   return parseExchangeNumber(value) ?? 0;
 }
@@ -1113,6 +1096,12 @@ function finiteNumber(value: string | number | null | undefined) {
 function aggregateSnapshotStatus(statuses: Array<"complete" | "partial" | "error">) {
   if (statuses.length > 0 && statuses.every((status) => status === "error")) return "error" as const;
   return statuses.length > 0 && statuses.every((status) => status === "complete") ? "complete" as const : "partial" as const;
+}
+
+// A holding must be a readable, non-negative amount; anything else makes the read incomplete.
+function holdingAmount(value: unknown) {
+  const amount = parseStrictFinite(value);
+  return amount !== undefined && amount >= 0 ? amount : undefined;
 }
 
 function parseStrictFinite(value: unknown) {

@@ -531,7 +531,10 @@ function SourceRowMenu({ label, updateLabel, removeLabel, disabled, onUpdate, on
   const menuRef = useDismissibleDetails();
 
   function select(action: () => void) {
+    // Hand focus back to the summary first, so closing the menu does not drop it to <body>
+    // and a dialog opened by the action returns here.
     menuRef.current?.removeAttribute("open");
+    menuRef.current?.querySelector("summary")?.focus();
     action();
   }
 

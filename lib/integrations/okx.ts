@@ -1,6 +1,8 @@
 import { exchangeFetch, readExchangeJson } from "@/lib/exchange-fetch";
+import { signedExchangeRequests } from "@/lib/signed-exchange-requests";
 import { parseExchangeNumber } from "@/lib/exchange-number";
 import { syncDiagnostic } from "@/lib/sync-diagnostics";
+import { hmacBase64 } from "@/lib/hmac-sha256";
 
 type OkxCredentials = {
   apiKey: string;
@@ -136,13 +138,11 @@ async function signedGet(path: string, credentials: OkxCredentials) {
   let lastError: unknown;
 
   for (const baseUrl of baseUrls) {
-    const timestamp = new Date().toISOString();
-    const signature = await hmacBase64(`${timestamp}GET${path}`, credentials.apiSecret);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 7000);
-    try {
-      const response = await exchangeFetch(`${baseUrl}${path}`, {
-        signal: controller.signal,
+    const requests = signedExchangeRequests(async () => {
+      const timestamp = new Date().toISOString();
+      const signature = await hmacBase64(`${timestamp}GET${path}`, credentials.apiSecret);
+      return {
+        input: `${baseUrl}${path}`,
         headers: {
           Accept: "application/json",
           "OK-ACCESS-KEY": credentials.apiKey,
@@ -150,7 +150,11 @@ async function signedGet(path: string, credentials: OkxCredentials) {
           "OK-ACCESS-TIMESTAMP": timestamp,
           "OK-ACCESS-PASSPHRASE": credentials.passphrase,
         },
-      });
+      };
+    });
+    try {
+      const first = await requests.next();
+      const response = await exchangeFetch(first.input, first.init, { rebuild: requests.next });
       const body = await readExchangeJson<OkxResponse>(response);
       if (!response.ok || body.code !== "0") {
         throw new Error(`OKX read-only API failed (${response.status}/${body.code ?? "unknown"})`);
@@ -159,26 +163,9 @@ async function signedGet(path: string, credentials: OkxCredentials) {
     } catch (error) {
       lastError = error;
     } finally {
-      clearTimeout(timer);
+      requests.clear();
     }
   }
   throw lastError ?? new Error("OKX read-only API unavailable");
 }
 
-async function hmacBase64(payload: string, secret: string) {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
-  return bytesToBase64(new Uint8Array(signature));
-}
-
-function bytesToBase64(bytes: Uint8Array) {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary);
-}

@@ -1,5 +1,5 @@
 import type { D1Database, D1PreparedStatement } from "@cloudflare/workers-types";
-import type { Asset, Product } from "./domain";
+import { assets, type Asset, type Product } from "./domain";
 import { accounts } from "./seed-data";
 import { buildManualProductIdentity } from "./product-identity";
 import { parseExchangeNumber } from "./exchange-number";
@@ -21,7 +21,7 @@ export type UserProductRow = {
 };
 
 const validAccountIds = new Set(accounts.filter((account) => account.exchange !== "bitget-wallet").map((account) => account.id));
-const validAssets = new Set<Asset>(["USDT", "USDC", "USDGO", "BTC"]);
+const validAssets = new Set<Asset>(assets);
 const validKinds = new Set<UserProductInput["manualKind"]>(["flexible", "fixed", "limited"]);
 
 export async function loadUserProducts(db: D1Database, userId: string) {

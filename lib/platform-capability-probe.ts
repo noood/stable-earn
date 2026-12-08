@@ -4,6 +4,7 @@ import { bybitGlobalApiBases, fetchBybitFlexibleHoldings, scanBybitFixedHoldings
 import { fetchOkxSavingsHoldings } from "@/lib/integrations/okx";
 import { withCapabilityProbeRequestGuard } from "@/lib/exchange-fetch";
 import { parseExchangeNumber } from "@/lib/exchange-number";
+import { isAsset } from "@/lib/domain";
 import type { LiveRate } from "@/lib/live-rates";
 import { apiAssetsFor, availableApiAssetsFor, capabilityApiReference, monitoredAssets, platformCapabilities, type CapabilityProductType, type PlatformApiMode } from "@/lib/platform-capabilities";
 import { accountDisplayNames, capabilityPlatformName } from "@/lib/platform-display";
@@ -612,7 +613,7 @@ export function summarizePlatformApiFailures(records: Array<Record<string, unkno
           : null;
     const rawEndpoint = typeof record.endpoint === "string" ? record.endpoint : "";
     const endpoint = /^\/[a-zA-Z0-9/_-]{1,120}$/.test(rawEndpoint) ? rawEndpoint : undefined;
-    const asset = ["USDT", "USDC", "USDGO", "BTC"].includes(String(record.asset)) ? String(record.asset) : undefined;
+    const asset = isAsset(record.asset) ? record.asset : undefined;
     const reason = outcome ?? accessReason ?? errorKind ?? (bodyInvalid ? "invalid_json" : apiRejected ? "api_rejected" : `http_${httpStatus}`);
     const key = JSON.stringify([accountId, host, endpoint, asset, reason, httpStatus, apiCode, accessReason]);
     const existing = grouped.get(key);

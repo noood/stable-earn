@@ -5,13 +5,12 @@ export const privateCacheKey = "private-products";
 
 export type ScheduledRefreshState = "scheduled" | "syncing" | "overdue";
 
-export type SyncCacheState = "fresh" | "updated" | "stale" | "syncing" | "cooldown" | "error";
+export type SyncCacheState = "fresh" | "updated" | "stale" | "syncing" | "error";
 
 type SyncCacheMetadata = {
   state: SyncCacheState;
   updatedAt: string | null;
   expiresAt: string | null;
-  cooldownUntil: string | null;
   lastAttemptAt: string | null;
   lastError: string | null;
   scheduledAt: string;
@@ -82,7 +81,6 @@ export function syncCacheMetadata(
     state,
     updatedAt,
     expiresAt: null,
-    cooldownUntil: null, // Kept for clients open during deployment.
     lastAttemptAt: record?.lastAttemptAt ?? null,
     lastError: record?.lastError ?? null,
     ...schedule,

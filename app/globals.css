@@ -172,7 +172,7 @@ input:focus-visible,
 .button-primary:hover:not(:disabled) { border-color: var(--brand-hover); background: var(--brand-hover); }
 .button-secondary { border: 1px solid var(--brand); background: var(--surface); color: var(--brand); }
 .button-secondary:hover:not(:disabled) { background: var(--surface-highlight); }
-.button-danger { border-color: var(--danger-text); background: var(--danger-text); color: var(--surface); }
+.button-danger { border: 1px solid var(--danger-text); background: var(--danger-text); color: var(--surface); }
 .button-danger:hover:not(:disabled) { border-color: color-mix(in srgb, var(--danger-text) 88%, black); background: color-mix(in srgb, var(--danger-text) 88%, black); }
 .button-text {
   min-height: auto;
@@ -238,7 +238,7 @@ input:focus-visible,
 .nav-calculator-icon,
 .sync-notice-icon,
 .svg-spinner { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.api-row-menu-trigger:hover { background: var(--surface-subtle); color: var(--text-primary); }
+.api-row-menu-trigger:hover { background: var(--surface-muted); color: var(--text-primary); }
 .api-row-menu-trigger[aria-disabled="true"] { cursor: default; opacity: .35; }
 .api-row-menu-trigger[aria-disabled="true"]:hover { background: transparent; color: var(--text-secondary); }
 .action-menu-popover,
@@ -389,6 +389,7 @@ input:focus-visible,
   background: var(--surface);
   border: var(--hairline) solid var(--badge-border);
 }
+.account-badge-unknown { display: grid; place-items: center; background: var(--surface-muted); color: var(--text-secondary); font-size: var(--type-label); font-weight: 600; }
 .status-chip {
   border-radius: var(--radius-sm);
   padding: var(--space-1) var(--space-2);
@@ -761,9 +762,10 @@ details[open] > .popover-motion { opacity: 1; pointer-events: auto; }
   color: var(--text-secondary);
   font-size: var(--type-title);
 }
-.calendar-header-button:hover { background: var(--surface-subtle); color: var(--text-primary); }
+.calendar-header-button:hover { background: var(--surface-muted); color: var(--text-primary); }
 .calendar-weekdays,
 .calendar-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: .125rem; }
+.calendar-days [role="row"] { display: contents; }
 .calendar-weekdays { margin-bottom: var(--space-1); color: var(--text-secondary); font-size: var(--type-micro); line-height: 1.75rem; text-align: center; }
 .calendar-days button {
   display: grid;
@@ -874,14 +876,17 @@ details[open] > .popover-motion { opacity: 1; pointer-events: auto; }
 }
 .product-history-trigger svg { width: 1.15rem; height: 1.15rem; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.75; }
 .product-history-trigger:hover,
-.product-history-trigger[aria-expanded="true"] { background: var(--surface-subtle); color: var(--text-primary); }
+.product-history-trigger[aria-expanded="true"] { background: var(--surface-muted); color: var(--text-primary); }
 .product-history-dot { position: absolute; top: var(--space-1); right: var(--space-1); display: block; box-sizing: border-box; width: .5rem; height: .5rem; flex: 0 0 .5rem; border: 1px solid var(--surface); border-radius: 50%; background: var(--danger-text); }
 @media (prefers-reduced-motion: no-preference) {
   .button,
   .nav-icon-button,
   .api-row-menu-trigger,
   .asset-tab,
-  .product-history-trigger {
+  .product-history-trigger,
+  .info-tooltip-trigger,
+  .modal-close,
+  .calendar-header-button {
     transition-property: background-color, border-color, color, opacity;
     transition-duration: var(--motion-short);
   }
@@ -1178,6 +1183,7 @@ html:has(.modal-backdrop) { overflow: hidden; scrollbar-gutter: stable; }
   }
 }
 .manual-date-trigger:focus-visible,
+.inline-select-trigger:not(.inline-select-trigger-icon):focus-visible,
 .settings-input:focus { outline: none; }
 .api-settings-skeleton-row {
   display: flex;

@@ -1,9 +1,11 @@
 import { exchangeFetch, logExchangePayload, readExchangeJson, readExchangeText } from "@/lib/exchange-fetch";
+import { signedExchangeRequests } from "@/lib/signed-exchange-requests";
 import { buildPlatformProductIdentity } from "@/lib/product-identity";
 import { syncDiagnostic } from "@/lib/sync-diagnostics";
 import { apiAssetsFor } from "@/lib/platform-capabilities";
 import { parseExchangeNumber } from "@/lib/exchange-number";
 import type { LiveRate } from "@/lib/live-rates";
+import { hmacBase64 } from "@/lib/hmac-sha256";
 
 type BitgetCredentials = {
   apiKey: string;
@@ -557,7 +559,7 @@ function buildBitgetCapabilityProbe(
         }));
       const identityComplete = collection.rows.every((row) => row.productCoin && row.periodType
         && normalizeExternalProductId(row.productId)
-        && strictBitgetNumber(row.holdAmount) !== undefined
+        && holdingAmount(row.holdAmount) !== undefined
         && row.periodType === periodType
         && (periodType !== "fixed" || parseBitgetTermDays(row.period) !== undefined));
       const complete = collection.complete && identityComplete;
@@ -614,7 +616,7 @@ export async function fetchBitgetSavingsSnapshot(
     || assets.includes(row.productCoin as SupportedAsset)
       && (row.periodType !== "flexible"
         || !normalizeExternalProductId(row.productId)
-        || strictBitgetNumber(row.holdAmount) === undefined));
+        || holdingAmount(row.holdAmount) === undefined));
   const holdingsListComplete = assetCollection?.complete === true && malformedHoldingRows.length === 0;
 
   // Temporary, sanitized trace for comparing Bitget's product-list IDs with
@@ -719,7 +721,7 @@ export async function fetchBitgetSavingsSnapshot(
       const matchingRows = assetRows
         .filter((row) => row.productCoin === asset && row.periodType === "flexible"
           && normalizeExternalProductId(row.productId)
-          && strictBitgetNumber(row.holdAmount) !== undefined);
+          && holdingAmount(row.holdAmount) !== undefined);
       const assetRates = rates.filter((rate) => rate.catalog?.asset === asset);
       if (matchingRows.length > 0) {
         matchingRows.forEach((row) => {
@@ -731,7 +733,7 @@ export async function fetchBitgetSavingsSnapshot(
             productType: "flexible",
             externalProductId,
           });
-          holdings[identity.identityKey] = (holdings[identity.identityKey] ?? 0) + strictBitgetNumber(row.holdAmount)!;
+          holdings[identity.identityKey] = (holdings[identity.identityKey] ?? 0) + holdingAmount(row.holdAmount)!;
         });
       }
       // Bitget's assets endpoint is a paged list of current holdings, not a
@@ -828,7 +830,7 @@ export async function fetchBitgetFixedSnapshot(
     const asset = row.productCoin as SupportedAsset;
     if (row.periodType !== "fixed"
       || !bitgetFixedIdentityId(row.productId, row.period)
-      || strictBitgetNumber(row.holdAmount) === undefined) malformedHoldings.add(asset);
+      || holdingAmount(row.holdAmount) === undefined) malformedHoldings.add(asset);
   }
   for (const key of duplicateOfferIds) malformedProducts.add(key.slice(0, key.indexOf(":")));
   const holdingsListComplete = holdingsPage?.complete === true && malformedHoldings.size === 0;
@@ -851,7 +853,7 @@ export async function fetchBitgetFixedSnapshot(
       const id = bitgetFixedIdentityId(row.productId, row.period);
       if (!id) continue;
       if (duplicateOfferIds.has(`${asset}:${id}`)) continue;
-      const parsedAmount = strictBitgetNumber(row.holdAmount);
+      const parsedAmount = holdingAmount(row.holdAmount);
       if (parsedAmount === undefined) continue;
       const amount = parsedAmount;
       if (isBitgetVipLevel(row.productLevel) && amount <= 0) continue;
@@ -1194,21 +1196,24 @@ function bitgetFixedIdentityId(productId: string | undefined, period: string | u
   return `${id}@${Number(days.toPrecision(12))}d`;
 }
 
+// A holding must be a readable, non-negative amount; anything else makes the read incomplete.
+function holdingAmount(value: string | number | null | undefined) {
+  const amount = strictBitgetNumber(value);
+  return amount !== undefined && amount >= 0 ? amount : undefined;
+}
+
 function strictBitgetNumber(value: string | number | null | undefined) {
   return parseExchangeNumber(value);
 }
 
 async function signedGet<Data>(path: string, query: URLSearchParams, credentials: BitgetCredentials, options?: { retry?: boolean }) {
-  const timestamp = String(Date.now());
   const queryString = query.toString();
   const requestPath = queryString ? `${path}?${queryString}` : path;
-  const signature = await hmacBase64(`${timestamp}GET${requestPath}`, credentials.apiSecret);
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 7000);
-
-  try {
-    const response = await exchangeFetch(`${credentials.baseUrl ?? "https://api.bitget.com"}${requestPath}`, {
-      signal: controller.signal,
+  const requests = signedExchangeRequests(async () => {
+    const timestamp = String(Date.now());
+    const signature = await hmacBase64(`${timestamp}GET${requestPath}`, credentials.apiSecret);
+    return {
+      input: `${credentials.baseUrl ?? "https://api.bitget.com"}${requestPath}`,
       headers: {
         Accept: "application/json",
         "Content-Type": "application/json",
@@ -1219,7 +1224,12 @@ async function signedGet<Data>(path: string, query: URLSearchParams, credentials
         "ACCESS-PASSPHRASE": credentials.passphrase,
         locale: "en-US",
       },
-    }, options);
+    };
+  });
+
+  try {
+    const first = await requests.next();
+    const response = await exchangeFetch(first.input, first.init, { ...options, rebuild: requests.next });
     const rawBody = await readExchangeText(response);
     let body: BitgetResponse<Data> = {};
     try {
@@ -1235,7 +1245,7 @@ async function signedGet<Data>(path: string, query: URLSearchParams, credentials
     }
     return body;
   } finally {
-    clearTimeout(timer);
+    requests.clear();
   }
 }
 
@@ -1262,24 +1272,6 @@ async function canReachBitgetPublicApi(baseUrl = "https://api.bitget.com") {
   } finally {
     clearTimeout(timer);
   }
-}
-
-async function hmacBase64(payload: string, secret: string) {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
-  return bytesToBase64(new Uint8Array(signature));
-}
-
-function bytesToBase64(bytes: Uint8Array) {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary);
 }
 
 function finiteNumber(value: string | number | undefined) {

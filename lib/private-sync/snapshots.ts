@@ -10,7 +10,15 @@ import type { BinanceAccountSnapshot, PrivateResult } from "./types";
 import { fetchBitgetWalletHolding } from "@/lib/integrations/bitget-wallet";
 
 /** Read all configured platform scopes concurrently; this layer never writes data. */
-export async function fetchPrivateSnapshots(credentials: Awaited<ReturnType<typeof loadCredentials>>, wallet?: { address: string } | null) {
+export async function fetchPrivateSnapshots(
+  credentials: Awaited<ReturnType<typeof loadCredentials>>,
+  wallet?: { address: string } | null,
+  // Accounts whose stored credential could not be read; reported as errors, never as not configured.
+  unreadable: readonly string[] = [],
+) {
+  const runPrivate = <T,>(platform: string, configured: boolean, task: () => Promise<T>): Promise<PrivateResult<T>> => (
+    unreadable.includes(platform) ? unreadablePrivate<T>(platform) : runConfiguredPrivate(platform, configured, task)
+  );
   const publicSnapshotPromise = withSyncPlatform("public", fetchPublicRateSnapshot);
   const binanceGlobalCredential = credentials["binance-global"];
   const binanceGlobalJob = runPrivate(
@@ -131,7 +139,14 @@ export async function fetchPrivateSnapshots(credentials: Awaited<ReturnType<type
   return { publicSnapshot, binanceGlobalResult, binanceBahrainResult, bybitGlobalResult, bitgetResult, okxResult, walletHoldingResult };
 }
 
-function runPrivate<T>(platform: string, configured: boolean, task: () => Promise<T>): Promise<PrivateResult<T>> {
+function unreadablePrivate<T>(platform: string): Promise<PrivateResult<T>> {
+  return withSyncPlatform(platform, async () => {
+    syncDiagnostic("platform_read_error", { errorKind: "credential_unreadable" }, true);
+    return { snapshot: null, status: "error" as const };
+  });
+}
+
+function runConfiguredPrivate<T>(platform: string, configured: boolean, task: () => Promise<T>): Promise<PrivateResult<T>> {
   if (!configured) return Promise.resolve({ snapshot: null, status: "not_configured" });
   return withSyncPlatform(platform, async () => {
     const startedAt = Date.now();

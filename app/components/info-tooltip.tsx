@@ -3,9 +3,11 @@
 import { useEffect, useId, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { POPOVER_HOVER_CLOSE_DELAY_MS, POPOVER_HOVER_OPEN_DELAY_MS } from "@/app/components/popover-timing";
+import { isRestoringFocus } from "@/app/components/focus-restore";
 import { useAnchoredPopover } from "@/app/components/use-anchored-popover";
 import { useDismissiblePopover } from "@/app/components/use-dismissible-popover";
 import { usePopoverPresence } from "@/app/components/use-transition-presence";
+import { useWindowRefocus } from "@/app/components/use-window-refocus";
 
 type InfoTooltipProps =
   | { trigger: "text"; label: string; children: string }
@@ -30,8 +32,8 @@ export function InfoTooltip(props: InfoTooltipProps) {
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const touchActivation = useRef(false);
-  const skipReturnFocus = useRef(false);
   const keyboardFocus = useRef(false);
+  const windowRefocus = useWindowRefocus();
   const [open, setOpen] = useState(false);
   const { present, dismissImmediately } = usePopoverPresence(open, setOpen, tooltipRef);
   const position = useAnchoredPopover(open, dismissImmediately, triggerRef, tooltipRef, trigger === "action" ? "end" : "start");
@@ -65,13 +67,24 @@ export function InfoTooltip(props: InfoTooltipProps) {
     setOpen(false);
   }
 
+  function blur(event: FocusEvent<HTMLElement>) {
+    // A tooltip that keyboard focus was showing comes back when the tab or window is active again.
+    windowRefocus.blur(event.currentTarget, keyboardFocus.current && open);
+    close();
+  }
+
   function focus(event: FocusEvent<HTMLElement>) {
-    if (!skipReturnFocus.current) {
-      keyboardFocus.current = event.currentTarget.matches(":focus-visible");
-      show();
+    // Focus handed back by a closing dialog is not a new interaction; keep how it was opened.
+    if (isRestoringFocus()) return;
+    const restore = windowRefocus.focus();
+    if (restore !== null) {
+      // The browser re-focuses the element when the tab or window becomes active again. A mouse-focused
+      // trigger (after a click or a closed dialog) stays quiet.
+      if (restore) show();
+      return;
     }
-    // Preserve how the dialog was opened: restored focus can match :focus-visible even after a mouse click.
-    skipReturnFocus.current = false;
+    keyboardFocus.current = event.currentTarget.matches(":focus-visible");
+    show();
   }
 
   function scheduleClose() {
@@ -116,18 +129,15 @@ export function InfoTooltip(props: InfoTooltipProps) {
             onPointerMove={props.opensDialog ? scheduleHoverOpen : undefined}
             onPointerLeave={scheduleClose}
             onFocus={focus}
-            onBlur={close}
-            onClick={(event) => {
+            onBlur={blur}
+            onClick={() => {
               close();
               if (props.disabled || !props.onActivate) return;
-              if (props.opensDialog) {
-                // A dialog can return focus and uncover a stationary pointer without a new tooltip interaction.
-                skipReturnFocus.current = document.activeElement === event.currentTarget;
-                dismissImmediately();
-              }
+              // A dialog can return focus and uncover a stationary pointer without a new tooltip interaction.
+              if (props.opensDialog) dismissImmediately();
               props.onActivate();
             }}>{props.icon}</button>
-      : <button {...anchor} type="button" className="icon-button info-tooltip-trigger" aria-label={props.label} onPointerEnter={scheduleHoverOpen} onPointerLeave={scheduleClose} onFocus={focus} onBlur={close} onClick={show}>
+      : <button {...anchor} type="button" className="icon-button info-tooltip-trigger" aria-label={props.label} onPointerEnter={scheduleHoverOpen} onPointerLeave={scheduleClose} onFocus={focus} onBlur={blur} onClick={show}>
           <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7" /><path d="M10 9v5M10 6v.1" /></svg>
         </button>}
     {present && createPortal(

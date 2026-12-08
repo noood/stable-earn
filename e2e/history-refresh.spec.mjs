@@ -19,13 +19,11 @@ async function previewSnapshotFixture(page, productId, initialEvents = []) {
       const response = await route.fetch();
       fixture = await response.json();
       fixture.changeEvents = fixture.changeEvents.filter((item) => item.productId !== productId).concat(initialEvents);
-      fixture.cache.cooldownUntil = null;
       return route.fulfill({ response, json: fixture });
     }
     expect(request.method()).toBe("POST");
     const payload = structuredClone(fixture);
     payload.changeEvents = payload.changeEvents.filter((item) => item.productId !== productId).concat(refreshedEvents);
-    payload.cache.cooldownUntil = null;
     return route.fulfill({ status: 200, json: payload });
   });
   await page.goto(`/private?previewAt=${encodeURIComponent(fixedTime)}`);

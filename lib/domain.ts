@@ -1,5 +1,8 @@
 export const assets = ["USDT", "USDC", "USDGO", "BTC"] as const;
 export type Asset = typeof assets[number];
+export function isAsset(value: unknown): value is Asset {
+  return (assets as readonly unknown[]).includes(value);
+}
 type Exchange = "binance" | "bybit" | "bitget" | "bitget-wallet" | "okx" | "mexc";
 type Region = "global" | "bahrain" | "eu" | "philippines" | "uk" | "morph";
 

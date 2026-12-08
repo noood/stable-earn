@@ -1,4 +1,4 @@
-import type { Asset } from "./domain";
+import { assets, type Asset } from "./domain";
 
 /** How the project can obtain a field, independent of routine-sync coverage. */
 export type PlatformApiMode = "unsupported" | "public" | "authenticated";
@@ -17,7 +17,7 @@ export type CapabilityApiReference = {
   emptyHoldingEvidence: string | null;
 };
 
-export const monitoredAssets = ["USDT", "USDC", "USDGO", "BTC"] as const satisfies readonly Asset[];
+export const monitoredAssets: readonly Asset[] = assets;
 
 export type PlatformCapability = {
   accountId: string;

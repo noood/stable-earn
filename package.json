@@ -21,10 +21,13 @@
     "check": "npm run verify && npm run build"
   },
   "dependencies": {
+    "@vitejs/plugin-rsc": "0.5.38",
     "jose": "^6.2.18",
     "next": "16.4.6",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "react-server-dom-webpack": "19.3.1",
+    "vinext": "1.4.6"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "1.70.2",
@@ -36,13 +39,10 @@
     "@types/react-dom": "19.3.0",
     "@vinext/cloudflare": "1.4.0",
     "@vitejs/plugin-react": "6.3.0",
-    "@vitejs/plugin-rsc": "0.5.38",
     "eslint": "9.39.4",
     "eslint-config-next": "16.4.6",
-    "react-server-dom-webpack": "19.3.1",
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3",
-    "vinext": "1.4.6",
     "vite": "8.3.5",
     "wrangler": "4.168.0"
   },

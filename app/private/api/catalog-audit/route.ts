@@ -3,6 +3,8 @@ import { auditCatalogIdentities } from "@/lib/catalog-identity-audit";
 import { getDatabase, getUserIdentity } from "@/lib/db";
 import { privateResponseHeaders } from "@/lib/request-security";
 
+export const dynamic = "force-dynamic";
+
 /**
  * Authenticated, read-only catalog audit. This intentionally returns identity
  * metadata and references only; it never returns product payloads or writes D1.

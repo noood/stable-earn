@@ -13,6 +13,7 @@ export default defineConfig({
   use: {
     baseURL: "http://127.0.0.1:3001", browserName: "chromium", headless: true,
     screenshot: "only-on-failure", trace: "retain-on-failure", viewport: { width: 1280, height: 900 },
+    timezoneId: "Asia/Shanghai",
   },
   webServer: {
     command: "npx wrangler dev --config dist/server/wrangler.json --local --ip 127.0.0.1 --port 3001 --inspector-port 0 --persist-to .wrangler/production-e2e",

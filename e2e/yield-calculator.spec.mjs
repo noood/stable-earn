@@ -84,6 +84,61 @@ test("calculator eases out, resets on reopen and keeps the tooltip closed on foc
   await expect(tooltip).toBeVisible();
 });
 
+// A browser that becomes active again re-focuses the element that held focus: blur while it is still
+// document.activeElement, then focus. Replay that pair without moving the real pointer or focus.
+const simulateTabReturn = (locator) => locator.evaluate((element) => {
+  element.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  element.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+});
+
+test("returning to the tab does not reopen the tooltip of a mouse-focused trigger", async ({ page }) => {
+  await pauseCalculatorExit(page);
+  await page.goto("/");
+  const button = calculatorButton(page);
+  const backdrop = calculatorBackdrop(page);
+  const tooltip = page.getByRole("tooltip");
+  await button.click();
+  await calculator(page).getByRole("button", { name: "关闭", exact: true }).click();
+  await backdrop.evaluate((element) => element.getAnimations().forEach((animation) => animation.finish()));
+  await expect(backdrop).toHaveCount(0);
+  await expect(button).toBeFocused();
+  await page.mouse.move(0, 0);
+  await simulateTabReturn(button);
+  await page.waitForTimeout(250);
+  await expect(tooltip).toHaveCount(0);
+  // A second return, and a return after a plain click, stay quiet too.
+  await simulateTabReturn(button);
+  await page.waitForTimeout(250);
+  await expect(tooltip).toHaveCount(0);
+});
+
+test("returning to the tab restores a tooltip that keyboard focus was showing", async ({ page }) => {
+  await page.goto("/");
+  const button = calculatorButton(page);
+  const tooltip = page.getByRole("tooltip");
+  await page.keyboard.press("Tab");
+  await button.focus();
+  await expect(tooltip).toHaveText("根据剩余额度规划新资金分配");
+  await simulateTabReturn(button);
+  await expect(tooltip).toBeVisible();
+});
+
+test("a stale tab-return note expires instead of swallowing a later real focus", async ({ page }) => {
+  await page.goto("/");
+  const button = calculatorButton(page);
+  const tooltip = page.getByRole("tooltip");
+  await button.click();
+  await calculator(page).getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(button).toBeFocused();
+  await page.mouse.move(0, 0);
+  // The tab went away (blur noted) but the browser never re-fired focus on this element.
+  await button.evaluate((element) => element.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.waitForTimeout(200);
+  await button.evaluate((element) => element.dispatchEvent(new FocusEvent("focusin", { bubbles: true })));
+  await expect(tooltip).toHaveText("根据剩余额度规划新资金分配");
+});
+
 test("mobile calculator fades as one layer without moving the panel or page", async ({ page }) => {
   await page.setViewportSize({ width: 418, height: 843 });
   await pauseCalculatorExit(page);

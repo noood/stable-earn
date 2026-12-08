@@ -1,3 +1,4 @@
+import { assets } from "./domain";
 import { nextScheduledRefreshAt, SYNC_ATTEMPT_WINDOW_MS, type ScheduledRefreshState } from "./sync-cache";
 
 export const serverReadFailureMessage = "服务器读取失败，数据无法显示。";
@@ -74,9 +75,9 @@ function failureTarget(value: string) {
     .find((candidate) => value.startsWith(candidate));
   if (!platform) return value.replace(/（.*$/, "").trim();
   const scope = value.slice(platform.length);
-  const assets = ["USDT", "USDC", "USDGO", "BTC"].filter((asset) => scope.includes(asset));
+  const noticeAssets = assets.filter((asset) => scope.includes(asset));
   const area = ["定期产品", "定期持仓", "产品接口", "持仓接口"].find((name) => scope.includes(name));
-  return [platform, assets.join("/"), area?.replace("接口", "")].filter(Boolean).join(" ");
+  return [platform, noticeAssets.join("/"), area?.replace("接口", "")].filter(Boolean).join(" ");
 }
 
 type RefreshStatus = {

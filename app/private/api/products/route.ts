@@ -21,6 +21,8 @@ import { legacyFailures, normalizeLegacyNote } from "@/lib/private-sync/status";
 import { recordDueManualMaturities, refreshPrivateProductsCache } from "@/lib/private-sync/service";
 import { withStartupServerTiming, type StartupServerTiming } from "@/lib/startup-timing";
 
+export const dynamic = "force-dynamic";
+
 type DailyRefreshDiagnostic = {
   state: "completed" | "waiting" | "skipped" | "failed" | "interrupted";
   reason?: "refresh_in_progress" | "scheduled_retry_window" | "already_attempted_today";
