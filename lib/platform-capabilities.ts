@@ -19,6 +19,16 @@ export type CapabilityApiReference = {
 
 export const monitoredAssets: readonly Asset[] = assets;
 
+// Cash+ is one cross-asset quote, outside the Savings product/holding matrix.
+export const bitgetCashPlusApi = {
+  mode: "authenticated",
+  method: "GET",
+  host: "api.bitget.com",
+  path: "/api/v3/earn/cashplus/subscribe-info",
+  requiredPermission: "统一账户（UTA）管理读取权限",
+  officialDocs: ["https://www.bitget.com/docs/catalog/earn/cashplus#get-cash-subscribe-info"],
+} as const;
+
 export type PlatformCapability = {
   accountId: string;
   exchange: AccountRule["exchange"];

@@ -2,8 +2,9 @@ import { exchangeFetch, logExchangePayload, readExchangeJson, readExchangeText }
 import { signedExchangeRequests } from "@/lib/signed-exchange-requests";
 import { buildPlatformProductIdentity } from "@/lib/product-identity";
 import { syncDiagnostic } from "@/lib/sync-diagnostics";
-import { apiAssetsFor } from "@/lib/platform-capabilities";
+import { apiAssetsFor, bitgetCashPlusApi } from "@/lib/platform-capabilities";
 import { parseExchangeNumber } from "@/lib/exchange-number";
+import type { Asset as SupportedAsset } from "@/lib/domain";
 import type { LiveRate } from "@/lib/live-rates";
 import { hmacBase64 } from "@/lib/hmac-sha256";
 
@@ -91,8 +92,6 @@ export type BitgetSavingsSnapshot = {
 const bitgetAssetPageSize = 100;
 const maxBitgetAssetPages = 50;
 
-type SupportedAsset = "USDT" | "USDC" | "USDGO" | "BTC";
-
 export type BitgetCapabilityProbe = {
   asset: SupportedAsset;
   productApi: {
@@ -108,7 +107,7 @@ export type BitgetCapabilityProbe = {
       apyType: string | null;
       rateShape: "single_rate" | "tiered_rate" | "no_rate";
       eligibleForMonitoring?: boolean;
-      tiers: BitgetNormalizedTier[];
+      tiers: Array<Omit<BitgetNormalizedTier, "apr"> & { apr?: number }>;
       aprStatus: "available" | "unavailable";
       capacityStatus: "available" | "unavailable";
       tierStructureStatus: "complete" | "incomplete";
@@ -122,288 +121,118 @@ export type BitgetCapabilityProbe = {
 type BitgetCapabilityHoldingProbe = {
   status: "complete" | "incomplete" | "error";
   complete: boolean;
-  pageCount: number;
-  rowCount: number;
-  rows: Array<{
-    productId: string | null;
-    periodType: string | null;
-    period: string | null;
-    productLevel: string | null;
-    hasPositiveHolding: boolean;
-    tiers: BitgetNormalizedTier[];
-  }>;
   diagnostic?: string;
 };
-
-/**
- * One-off, read-only capability check. It does not write the catalog, holdings,
- * cache, or history; the caller decides whether this asset belongs in routine sync.
- */
-export async function probeBitgetAsset(
-  credentials: BitgetCredentials,
-  asset: SupportedAsset,
-): Promise<BitgetCapabilityProbe> {
-  const [productResult, flexibleAssetsResult, fixedAssetsResult] = await Promise.allSettled([
-    fetchBitgetCapabilityProducts(credentials, asset),
-    fetchBitgetAssetPages(credentials, "flexible"),
-    fetchBitgetAssetPages(credentials, "fixed"),
-  ]);
-
-  return buildBitgetCapabilityProbe(asset, productResult, flexibleAssetsResult, fixedAssetsResult);
-}
 
 /** Query each coin's products while fetching shared flexible and fixed holdings once. */
 export async function probeBitgetAssets(
   credentials: BitgetCredentials,
   assets: readonly SupportedAsset[],
 ): Promise<BitgetCapabilityProbe[]> {
-  const [productResults, flexibleAssetsResult, fixedAssetsResult] = await Promise.all([
+  const [products, [flexible, fixed]] = await Promise.all([
     Promise.allSettled(assets.map((asset) => fetchBitgetCapabilityProducts(credentials, asset))),
-    Promise.allSettled([fetchBitgetAssetPages(credentials, "flexible")]).then(([result]) => result),
-    Promise.allSettled([fetchBitgetAssetPages(credentials, "fixed")]).then(([result]) => result),
+    Promise.allSettled([fetchBitgetAssetPages(credentials, "flexible"), fetchBitgetAssetPages(credentials, "fixed")]),
   ]);
-  return assets.map((asset, index) => buildBitgetCapabilityProbe(
-    asset,
-    productResults[index],
-    flexibleAssetsResult,
-    fixedAssetsResult,
-  ));
+  const holdingsApi = holdingProbeStatus(flexible, "flexible");
+  const fixedHoldingsApi = holdingProbeStatus(fixed, "fixed");
+  return assets.map((asset, index) => ({
+    asset, productApi: buildBitgetProductProbe(asset, products[index]), holdingsApi, fixedHoldingsApi,
+  }));
 }
 
-/**
- * Read-only product/API-shape evidence for APR and capacity rules.
- * This deliberately does not call the savings-assets/holdings endpoints.
- */
-export async function probeBitgetProductEvidence(credentials: BitgetCredentials) {
-  const assets: SupportedAsset[] = ["USDT", "USDC", "BTC", "USDGO"];
-  const products: Array<{
-    asset: SupportedAsset;
-    status: "returned" | "empty" | "invalid_shape" | "error";
-    rowCount: number;
-    rows: BitgetProductEvidenceRow[];
-    diagnostic?: string;
-  }> = [];
-  const representatives = new Map<string, BitgetProductEvidenceRow>();
-  let requestsStarted = 0;
-
-  for (const asset of assets) {
-    requestsStarted += 1;
-    try {
-      const response = await signedGet<BitgetProductRow[]>(
-        "/api/v2/earn/savings/product",
-        new URLSearchParams({ coin: asset, filter: "available_and_held" }),
-        credentials,
-      );
-      if (!Array.isArray(response.data)) {
-        products.push({ asset, status: "invalid_shape", rowCount: 0, rows: [] });
-        continue;
-      }
-
-      const scopedRows = response.data.filter((row) => row.coin?.toUpperCase() === asset);
-      const rows = scopedRows.map(sanitizeBitgetProductEvidenceRow);
-      products.push({ asset, status: rows.length ? "returned" : "empty", rowCount: rows.length, rows });
-
-      for (const row of rows) {
-        if (!row.productId || (row.periodType !== "flexible" && row.periodType !== "fixed")) continue;
-        const shape = row.apyType || "unknown";
-        const key = `${row.periodType}:${shape}`;
-        if (!representatives.has(key) && representatives.size < 4) representatives.set(key, row);
-      }
-    } catch (error) {
-      products.push({ asset, status: "error", rowCount: 0, rows: [], diagnostic: bitgetEvidenceErrorKind(error) });
-    }
-  }
-
-  const subscriptionDetails: Array<{
-    asset: SupportedAsset;
-    periodType: "flexible" | "fixed";
-    productId: string;
-    apyType: string | null;
-    status: "returned" | "invalid_shape" | "error";
-    data?: BitgetSubscriptionEvidence;
-    diagnostic?: string;
-  }> = [];
-  for (const row of representatives.values()) {
-    if (requestsStarted >= 8) break;
-    requestsStarted += 1;
-    const periodType = row.periodType as "flexible" | "fixed";
-    try {
-      const response = await signedGet<BitgetSubscriptionEvidence>(
-        "/api/v2/earn/savings/subscribe-info",
-        new URLSearchParams({ productId: row.productId!, periodType }),
-        credentials,
-      );
-      if (!response.data || typeof response.data !== "object" || Array.isArray(response.data)) {
-        subscriptionDetails.push({
-          asset: row.asset as SupportedAsset,
-          periodType,
-          productId: row.productId!,
-          apyType: row.apyType,
-          status: "invalid_shape",
-        });
-        continue;
-      }
-      subscriptionDetails.push({
-        asset: row.asset as SupportedAsset,
-        periodType,
-        productId: row.productId!,
-        apyType: row.apyType,
-        status: "returned",
-        data: sanitizeBitgetSubscriptionEvidence(response.data),
-      });
-    } catch (error) {
-      subscriptionDetails.push({
-        asset: row.asset as SupportedAsset,
-        periodType,
-        productId: row.productId!,
-        apyType: row.apyType,
-        status: "error",
-        diagnostic: bitgetEvidenceErrorKind(error),
-      });
-    }
-  }
-
-  return {
-    scope: "Bitget Savings product APR and subscription capacity fields",
-    dataChangesCommitted: false,
-    includesHoldingAmounts: false,
-    requestLimit: 8,
-    requestsStarted,
-    products,
-    subscriptionDetails,
-  };
+// Savings holdings are paginated by term, not by coin. Validate each read once
+// and discard all position details before forming any diagnostic result.
+function holdingProbeStatus(
+  result: PromiseSettledResult<BitgetAssetCollection>, periodType: "flexible" | "fixed",
+): BitgetCapabilityHoldingProbe {
+  if (result.status === "rejected") return { status: "error", complete: false, diagnostic: endpointDiagnostic(result.reason) };
+  if (!result.value.complete) return { status: "incomplete", complete: false, diagnostic: "pagination_incomplete" };
+  const valid = result.value.rows.every((row) => row?.productCoin && row.periodType === periodType
+    && typeof row.productId === "string" && normalizeExternalProductId(row.productId)
+    && holdingAmount(row.holdAmount) !== undefined
+    && (periodType !== "fixed" || (typeof row.period === "string" && parseBitgetTermDays(row.period) !== undefined)));
+  return valid ? { status: "complete", complete: true }
+    : { status: "incomplete", complete: false, diagnostic: "missing_product_identity" };
 }
 
-/**
- * Narrow, read-only follow-up for one product. It verifies that the product ID
- * is currently listed for the requested coin before asking for its subscription
- * detail, and never calls a holdings endpoint.
- */
-export async function probeBitgetProductCapacity(
-  credentials: BitgetCredentials,
-  asset: SupportedAsset,
-  productId: string,
+/** Inspect one Savings offer before filtering. Never infer account eligibility from a product-only read. */
+export async function diagnoseBitgetProduct(
+  credentials: BitgetCredentials, asset: SupportedAsset, productId: string, includeCapacity: boolean,
 ) {
-  const productResponse = await signedGet<BitgetProductRow[]>(
-    "/api/v2/earn/savings/product",
-    new URLSearchParams({ coin: asset, filter: "available_and_held" }),
-    credentials,
-  );
-  if (!Array.isArray(productResponse.data)) {
-    return {
-      scope: "Single Bitget product remaining amount evidence",
-      asset,
-      productId,
-      dataChangesCommitted: false,
-      includesHoldingAmounts: false,
-      includesRemainingAmountField: false,
-      requestLimit: 2,
-      requestsStarted: 1,
-      status: "invalid_product_list" as const,
-    };
-  }
-
-  const row = productResponse.data.find((candidate) => candidate.coin?.toUpperCase() === asset
-    && candidate.productId?.trim() === productId
-    && candidate.periodType === "flexible");
-  if (!row) {
-    return {
-      scope: "Single Bitget product remaining amount evidence",
-      asset,
-      productId,
-      dataChangesCommitted: false,
-      includesHoldingAmounts: false,
-      includesRemainingAmountField: false,
-      requestLimit: 2,
-      requestsStarted: 1,
-      status: "product_not_found" as const,
-    };
-  }
-
-  const detailResponse = await signedGet<BitgetSubscriptionEvidence>(
-    "/api/v2/earn/savings/subscribe-info",
-    new URLSearchParams({ productId, periodType: "flexible" }),
-    credentials,
-  );
-  if (!detailResponse.data || typeof detailResponse.data !== "object" || Array.isArray(detailResponse.data)) {
-    return {
-      scope: "Single Bitget product remaining amount evidence",
-      asset,
-      productId,
-      dataChangesCommitted: false,
-      includesHoldingAmounts: false,
-      includesRemainingAmountField: false,
-      requestLimit: 2,
-      requestsStarted: 2,
-      status: "invalid_subscription_detail" as const,
-      product: sanitizeBitgetProductEvidenceRow(row),
-    };
-  }
-
-  return {
-    scope: "Single Bitget product remaining amount evidence",
-    asset,
-    productId,
-    dataChangesCommitted: false,
-    includesHoldingAmounts: false,
-    includesRemainingAmountField: detailResponse.data.remainingAmount !== undefined,
-    remainingAmountScope: "official_description_is_ambiguous" as const,
-    requestLimit: 2,
-    requestsStarted: 2,
-    status: "returned" as const,
-    product: sanitizeBitgetProductEvidenceRow(row),
-    subscriptionDetail: sanitizeBitgetSubscriptionEvidence(detailResponse.data),
-  };
-}
-
-/** Compare a single USDC product in the upstream list with the product-only
- * selection used by sync. No holdings or business data are read or written. */
-export async function probeBitgetUsdcProductTrace(credentials: BitgetCredentials, productId: string) {
   const base = {
-    scope: "Bitget USDC product list trace",
-    asset: "USDC" as const,
-    productId,
-    includesHoldingAmounts: false,
-    dataChangesCommitted: false,
-    requestsStarted: 1,
+    asset, productId, includesHoldingAmounts: false, dataChangesCommitted: false, requestsStarted: 1,
   };
   let response: BitgetResponse<BitgetProductRow[]>;
   try {
-    response = await signedGet<BitgetProductRow[]>(
-      "/api/v2/earn/savings/product",
-      new URLSearchParams({ coin: "USDC", filter: "available_and_held" }),
-      credentials,
-      { retry: false },
-    );
+    response = await fetchBitgetCapabilityProducts(credentials, asset, { retry: false });
   } catch (error) {
     return { ...base, ...bitgetProductProbeFailure(error) };
   }
-  if (!Array.isArray(response.data)) return { ...base, status: "invalid_product_list" as const };
+  if (!Array.isArray(response.data)) return { ...base, status: "invalid_product_list" };
 
-  // Compare before applying coin/type/status filters or normalizing the ID.
   const matches = response.data.filter((row) => row && typeof row === "object"
     && String(row.productId ?? "").trim() === productId);
-  if (!matches.length) return { ...base, status: "product_not_in_response" as const };
+  if (!matches.length) return { ...base, status: "product_not_in_response" };
 
-  const productRows = matches.filter((row) => typeof row.productId === "string");
+  const scoped = matches.filter((row) => row.coin === asset);
+  const trace = {
+    ...base, status: "product_in_response", matchingRows: matches.length,
+    matchingAsset: scoped.length > 0, idIsString: matches.every((row) => typeof row.productId === "string"),
+  };
+  // Never pick an arbitrary term or request a detail for a different coin.
+  if (scoped.length !== 1) {
+    return { ...trace, selection: scoped.length ? "ambiguous_product" : "asset_mismatch" };
+  }
+
+  const row = scoped[0]!;
+  const periodType = row.periodType;
+  const fixed = periodType === "fixed";
+  if (typeof row.productId !== "string" || (periodType !== "flexible" && !fixed)
+    || (fixed && (typeof row.period !== "string" || !bitgetFixedIdentityId(productId, row.period)))) {
+    return { ...trace, selection: "invalid_identity" };
+  }
+
+  let product;
   try {
-    // VIP selection depends on holdings; deliberately provide none and label
-    // the result accordingly rather than fetching private position data.
-    const selected = mergeBitgetRows("USDC", productRows, []).find((row) => row.externalProductId === productId);
-    return {
-      ...base,
-      status: "product_in_response" as const,
-      matchingRows: matches.length,
-      idIsString: productRows.length === matches.length,
-      matchingUsdc: matches.some((row) => row.coin === "USDC"),
-      matchingFlexible: matches.some((row) => row.periodType === "flexible"),
-      matchingOffline: matches.some((row) => row.status === "off_line"),
-      matchingVip: matches.some((row) => isBitgetVipLevel(typeof row.productLevel === "string" ? row.productLevel : undefined)),
-      selectedWithoutHoldings: Boolean(selected?.hasProductRow),
-      ...(selected ? { aprStatus: selected.aprStatus, capacityStatus: selected.capacityStatus, tierStructureStatus: selected.tierStructureStatus } : {}),
+    const offline = row.status === "off_line";
+    const vip = isBitgetVipLevel(row.productLevel);
+    const selected = fixed ? !offline && !vip
+      : mergeBitgetRows(asset, scoped, []).some((item) => item.externalProductId === productId && item.hasProductRow);
+    const schedule = normalizeTierSchedule(row.apyList, row.apyType);
+    product = {
+      ...trace, product: sanitizeBitgetProductEvidenceRow(row),
+      matchingOffline: offline, matchingVip: vip, selectedWithoutHoldings: selected,
+      selection: offline ? "offline" : vip ? "vip_requires_holding" : selected ? "selected" : "filtered",
+      aprStatus: schedule.aprStatus, capacityStatus: schedule.capacityStatus, tierStructureStatus: schedule.tierStructureStatus,
     };
   } catch {
-    return { ...base, status: "product_in_response" as const, matchingRows: matches.length, processingStatus: "error" as const };
+    return { ...trace, selection: "processing_error" };
+  }
+  if (!includeCapacity) return product;
+
+  const result = { ...product, requestsStarted: 2 };
+  try {
+    const { data } = await signedGet<BitgetSubscriptionEvidence>(
+      "/api/v2/earn/savings/subscribe-info", new URLSearchParams({ productId, periodType }), credentials, { retry: false },
+    );
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      return { ...result, capacity: { status: "invalid_subscription_detail" } };
+    }
+    const detail = sanitizeBitgetSubscriptionEvidence(data);
+    const fields = ["singleMinAmount", "singleMaxAmount", "remainingAmount"] as const;
+    const returned = fields.filter((key) => data[key] !== undefined);
+    const unreadable = returned.some((key) => detail[key] === undefined);
+    return {
+      ...result,
+      capacity: {
+        status: !returned.length ? "empty" : unreadable ? "partial" : "returned",
+        includesRemainingAmountField: data.remainingAmount !== undefined,
+        remainingAmountScope: "official_description_is_ambiguous",
+        ...detail,
+      },
+    };
+  } catch (error) {
+    return { ...result, capacity: bitgetProductProbeFailure(error) };
   }
 }
 
@@ -423,7 +252,7 @@ export async function probeBitgetCashPlusProduct(credentials: BitgetCredentials)
   let data: { cashPlusApr?: unknown; subscribeCoinList?: Array<{ coin?: unknown } | null> } | undefined;
   try {
     const response = await signedGet<typeof data>(
-      "/api/v3/earn/cashplus/subscribe-info", new URLSearchParams(), credentials,
+      bitgetCashPlusApi.path, new URLSearchParams(), credentials,
       { retry: false },
     );
     data = response.data;
@@ -448,19 +277,8 @@ export async function probeBitgetCashPlusProduct(credentials: BitgetCredentials)
     status: complete ? (coins.size > 0 ? "returned" : "empty") : "partial",
     aprPercent,
     coins: [...coins],
-  };
+  } as const;
 }
-
-type BitgetProductEvidenceRow = {
-  asset: string;
-  productId: string | null;
-  periodType: string | null;
-  period: string | null;
-  apyType: string | null;
-  apyList: Array<{ rateLevel: string | null; minStepVal: string | number | null; maxStepVal: string | number | null; currentApy: string | number | null }>;
-  status: string | null;
-  productLevel: string | null;
-};
 
 type BitgetSubscriptionEvidence = {
   singleMinAmount?: string;
@@ -469,152 +287,109 @@ type BitgetSubscriptionEvidence = {
   apyList?: BitgetApyRow[];
 };
 
-function sanitizeBitgetProductEvidenceRow(row: BitgetProductRow): BitgetProductEvidenceRow {
+function safeNumericField(value: unknown) {
+  return parseExchangeNumber(value) === undefined ? undefined : String(value);
+}
+
+function sanitizeApyList(rows: BitgetApyRow[] | undefined) {
+  return Array.isArray(rows) ? rows.map((tier) => ({
+    rateLevel: safeNumericField(tier?.rateLevel),
+    minStepVal: safeNumericField(tier?.minStepVal),
+    maxStepVal: safeNumericField(tier?.maxStepVal),
+    currentApy: safeNumericField(tier?.currentApy),
+  })) : [];
+}
+
+function sanitizeBitgetProductEvidenceRow(row: BitgetProductRow) {
   return {
-    asset: row.coin?.toUpperCase() ?? "",
-    productId: row.productId?.trim() || null,
-    periodType: row.periodType ?? null,
-    period: row.period ?? null,
-    apyType: row.apyType ?? null,
-    apyList: Array.isArray(row.apyList) ? row.apyList.map((tier) => ({
-      rateLevel: tier.rateLevel ?? null,
-      minStepVal: tier.minStepVal ?? null,
-      maxStepVal: tier.maxStepVal ?? null,
-      currentApy: tier.currentApy ?? null,
-    })) : [],
-    status: row.status ?? null,
-    productLevel: row.productLevel ?? null,
+    periodType: row.periodType,
+    termDays: row.periodType === "fixed" ? parseBitgetTermDays(row.period) : undefined,
+    apyType: row.apyType === "single" || row.apyType === "ladder" ? row.apyType : null,
+    apyList: sanitizeApyList(row.apyList),
+    status: typeof row.status === "string" ? row.status : null,
+    productLevel: typeof row.productLevel === "string" ? row.productLevel : null,
   };
 }
 
-function sanitizeBitgetSubscriptionEvidence(data: BitgetSubscriptionEvidence): BitgetSubscriptionEvidence {
+function sanitizeBitgetSubscriptionEvidence(data: BitgetSubscriptionEvidence) {
   return {
-    singleMinAmount: data.singleMinAmount,
-    singleMaxAmount: data.singleMaxAmount,
-    remainingAmount: data.remainingAmount,
-    apyList: Array.isArray(data.apyList) ? data.apyList.map((tier) => ({
-      rateLevel: tier.rateLevel,
-      minStepVal: tier.minStepVal,
-      maxStepVal: tier.maxStepVal,
-      currentApy: tier.currentApy,
-    })) : [],
+    singleMinAmount: safeNumericField(data.singleMinAmount),
+    singleMaxAmount: safeNumericField(data.singleMaxAmount),
+    remainingAmount: safeNumericField(data.remainingAmount),
+    apyList: sanitizeApyList(data.apyList),
   };
 }
 
-function bitgetEvidenceErrorKind(error: unknown) {
-  if (error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name)) return "timeout";
-  const match = error instanceof Error ? error.message.match(/\((\d{3}\/[^)]+)\)/) : null;
-  return match?.[1] ?? "request_failed";
-}
-
-function fetchBitgetCapabilityProducts(credentials: BitgetCredentials, asset: SupportedAsset) {
+function fetchBitgetCapabilityProducts(credentials: BitgetCredentials, asset: SupportedAsset, options?: { retry?: boolean }) {
   return signedGet<BitgetProductRow[]>(
     "/api/v2/earn/savings/product",
     new URLSearchParams({ coin: asset, filter: "available_and_held" }),
-    credentials,
+    credentials, options,
   );
 }
 
-function buildBitgetCapabilityProbe(
+function buildBitgetProductProbe(
   asset: SupportedAsset,
   productResult: PromiseSettledResult<BitgetResponse<BitgetProductRow[]>>,
-  flexibleAssetsResult: PromiseSettledResult<BitgetAssetCollection>,
-  fixedAssetsResult: PromiseSettledResult<BitgetAssetCollection>,
-): BitgetCapabilityProbe {
-  const productApi: BitgetCapabilityProbe["productApi"] = productResult.status === "rejected"
-    ? { status: "error", rowCount: 0, eligibleFlexibleCount: 0, rows: [], diagnostic: endpointDiagnostic(productResult.reason) }
-    : (() => {
-      const dataIsList = Array.isArray(productResult.value.data);
-      const rows: BitgetProductRow[] = dataIsList ? productResult.value.data as BitgetProductRow[] : [];
-      const scopedRows = rows.filter((row) => row.coin === asset);
-      const wrongCoinRows = rows.some((row) => row.coin !== asset);
-      const fixedIdentityCounts = new Map<string, number>();
-      for (const row of scopedRows) {
-        if (row.periodType !== "fixed") continue;
-        const identity = bitgetFixedIdentityId(row.productId, row.period);
-        if (identity) fixedIdentityCounts.set(identity, (fixedIdentityCounts.get(identity) ?? 0) + 1);
-      }
-      const duplicateFixedIdentity = [...fixedIdentityCounts.values()].some((count) => count > 1);
-      const malformedRows = scopedRows.some((row) => (
-        !normalizeExternalProductId(row.productId)
-        || !["flexible", "fixed"].includes(row.periodType ?? "")
-        || (row.periodType === "fixed" && parseBitgetTermDays(row.period) === undefined)
-      )) || duplicateFixedIdentity;
-      const normalizedRows = scopedRows.map((row) => {
-        const eligibleForMonitoring = row.periodType === "flexible"
-          ? row.status !== "off_line" && !isBitgetVipLevel(row.productLevel)
-          : undefined;
-        const schedule = normalizeTierSchedule(row.apyList, row.apyType);
-        const tiers = schedule.tiers;
-        return {
-          productId: row.periodType === "fixed"
-            ? bitgetFixedIdentityId(row.productId, row.period) ?? null
-            : normalizeExternalProductId(row.productId) ?? null,
-          periodType: row.periodType ?? null,
-          period: row.period ?? null,
-          status: row.status ?? null,
-          productLevel: row.productLevel ?? null,
-          apyType: row.apyType ?? null,
-          rateShape: tiers.length === 0 ? "no_rate" as const
-            : row.apyType === "single" ? "single_rate" as const
-              : row.apyType === "ladder" || tiers.length > 1 ? "tiered_rate" as const : "single_rate" as const,
-          ...(eligibleForMonitoring !== undefined ? { eligibleForMonitoring } : {}),
-          tiers,
-          aprStatus: schedule.aprStatus,
-          capacityStatus: schedule.capacityStatus,
-          tierStructureStatus: schedule.tierStructureStatus,
-        };
-      });
-      const eligibleFlexibleCount = normalizedRows.filter((row) => row.eligibleForMonitoring === true && row.tiers.length > 0).length;
-      return {
-        status: !dataIsList || wrongCoinRows || malformedRows ? "partial" : scopedRows.length > 0 ? "returned" : "empty",
-        rowCount: scopedRows.length,
-        eligibleFlexibleCount,
-        rows: normalizedRows,
-        ...(!dataIsList ? { diagnostic: "missing_product_list" } : wrongCoinRows ? { diagnostic: "product_scope_mismatch" } : duplicateFixedIdentity ? { diagnostic: "duplicate_fixed_product_identity" } : malformedRows ? { diagnostic: "missing_required_fields" } : {}),
-      };
-    })();
-
-  const buildHoldings = (
-    result: PromiseSettledResult<BitgetAssetCollection>,
-    periodType: "flexible" | "fixed",
-  ): BitgetCapabilityHoldingProbe => result.status === "rejected"
-    ? { status: "error", complete: false, pageCount: 0, rowCount: 0, rows: [], diagnostic: endpointDiagnostic(result.reason) }
-    : (() => {
-      const collection = result.value;
-      const rows = collection.rows
-        .filter((row) => row.productCoin === asset && row.periodType === periodType)
-        .map((row) => ({
-          productId: periodType === "fixed"
-            ? bitgetFixedIdentityId(row.productId, row.period) ?? null
-            : normalizeExternalProductId(row.productId) ?? null,
-          periodType: row.periodType ?? null,
-          period: row.period ?? null,
-          productLevel: row.productLevel ?? null,
-          hasPositiveHolding: finiteNumber(row.holdAmount) > 0,
-          tiers: normalizeAssetTiers(row.apy),
-        }));
-      const identityComplete = collection.rows.every((row) => row.productCoin && row.periodType
-        && normalizeExternalProductId(row.productId)
-        && holdingAmount(row.holdAmount) !== undefined
-        && row.periodType === periodType
-        && (periodType !== "fixed" || parseBitgetTermDays(row.period) !== undefined));
-      const complete = collection.complete && identityComplete;
-      return {
-        status: complete ? "complete" : "incomplete",
-        complete,
-        pageCount: collection.pageCount,
-        rowCount: rows.length,
-        rows,
-        ...(!collection.complete ? { diagnostic: "pagination_incomplete" } : !identityComplete ? { diagnostic: "missing_product_identity" } : {}),
-      };
-    })();
-
+): BitgetCapabilityProbe["productApi"] {
+  if (productResult.status === "rejected") {
+    return { status: "error", rowCount: 0, eligibleFlexibleCount: 0, rows: [], diagnostic: endpointDiagnostic(productResult.reason) };
+  }
+  const rows = productResult.value.data;
+  if (!Array.isArray(rows)) {
+    return { status: "partial", rowCount: 0, eligibleFlexibleCount: 0, rows: [], diagnostic: "missing_product_list" };
+  }
+  const scopedRows = rows.filter((row) => row?.coin === asset);
+  const wrongCoinRows = scopedRows.length !== rows.length;
+  const fixedIdentityCounts = new Map<string, number>();
+  for (const row of scopedRows) {
+    if (row.periodType !== "fixed") continue;
+    const identity = bitgetFixedIdentityId(row.productId, row.period);
+    if (identity) fixedIdentityCounts.set(identity, (fixedIdentityCounts.get(identity) ?? 0) + 1);
+  }
+  const duplicateFixedIdentity = [...fixedIdentityCounts.values()].some((count) => count > 1);
+  const malformedRows = scopedRows.some((row) => (
+    !normalizeExternalProductId(row.productId)
+    || !["flexible", "fixed"].includes(row.periodType ?? "")
+    || (row.periodType === "fixed" && parseBitgetTermDays(row.period) === undefined)
+  )) || duplicateFixedIdentity;
+  const normalizedRows = scopedRows.map((row) => {
+    const eligibleForMonitoring = row.periodType === "flexible"
+      ? row.status !== "off_line" && !isBitgetVipLevel(row.productLevel)
+      : undefined;
+    // Sync keeps zero placeholders for cache recovery. Only the diagnostic
+    // report needs to omit individual unobserved rates while keeping bounds.
+    const missingRateIndexes = new Set<number>();
+    const schedule = normalizeTierSchedule(row.apyList, row.apyType, missingRateIndexes);
+    const tiers = missingRateIndexes.size
+      ? schedule.tiers.map(({ apr, ...bounds }, index) => missingRateIndexes.has(index) ? bounds : { ...bounds, apr })
+      : schedule.tiers;
+    return {
+      productId: row.periodType === "fixed"
+        ? bitgetFixedIdentityId(row.productId, row.period) ?? null
+        : normalizeExternalProductId(row.productId) ?? null,
+      periodType: row.periodType ?? null,
+      period: row.period ?? null,
+      status: row.status ?? null,
+      productLevel: row.productLevel ?? null,
+      apyType: row.apyType ?? null,
+      rateShape: !tiers.some((tier) => "apr" in tier) ? "no_rate" as const
+        : row.apyType === "single" ? "single_rate" as const
+          : row.apyType === "ladder" || tiers.length > 1 ? "tiered_rate" as const : "single_rate" as const,
+      ...(eligibleForMonitoring !== undefined ? { eligibleForMonitoring } : {}),
+      tiers,
+      aprStatus: schedule.aprStatus,
+      capacityStatus: schedule.capacityStatus,
+      tierStructureStatus: schedule.tierStructureStatus,
+    };
+  });
+  const eligibleFlexibleCount = normalizedRows.filter((row) => row.eligibleForMonitoring === true && row.rateShape !== "no_rate").length;
   return {
-    asset,
-    productApi,
-    holdingsApi: buildHoldings(flexibleAssetsResult, "flexible"),
-    fixedHoldingsApi: buildHoldings(fixedAssetsResult, "fixed"),
+    status: wrongCoinRows || malformedRows ? "partial" : scopedRows.length > 0 ? "returned" : "empty",
+    rowCount: scopedRows.length,
+    eligibleFlexibleCount,
+    rows: normalizedRows,
+    ...(wrongCoinRows ? { diagnostic: "product_scope_mismatch" } : duplicateFixedIdentity ? { diagnostic: "duplicate_fixed_product_identity" } : malformedRows ? { diagnostic: "missing_required_fields" } : {}),
   };
 }
 
@@ -1058,7 +833,7 @@ function normalizeTiers(rows: BitgetApyRow[] | undefined, apyType?: string) {
   return normalizeTierSchedule(rows, apyType).tiers;
 }
 
-function normalizeTierSchedule(rows: BitgetApyRow[] | undefined, apyType?: string) {
+function normalizeTierSchedule(rows: BitgetApyRow[] | undefined, apyType?: string, missingRateIndexes?: Set<number>) {
   const unavailable = {
     tiers: [] as BitgetNormalizedTier[],
     aprStatus: "unavailable" as const,
@@ -1085,6 +860,7 @@ function normalizeTierSchedule(rows: BitgetApyRow[] | undefined, apyType?: strin
   const tiers: BitgetNormalizedTier[] = ordered.flatMap((tier, index): BitgetNormalizedTier[] => {
     // A placeholder is never an observed zero: aprStatus below carries the
     // failure while retaining readable boundaries for field-level recovery.
+    if (tier.apr === undefined || tier.apr < 0) missingRateIndexes?.add(index);
     const apr = tier.apr !== undefined && tier.apr >= 0 ? tier.apr : 0;
     if (tier.max === -1) {
       return index === ordered.length - 1 ? [{ min: tier.min, max: null, apr, maxStatus: "unlimited" as const }] : [{ min: tier.min, max: null, apr }];

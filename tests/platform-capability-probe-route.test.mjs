@@ -142,3 +142,59 @@ test("an upstream failure returns a safe error instead of a partial report", asy
   assert.equal(result.status, 502);
   assert.deepEqual(await result.json(), { error });
 });
+
+function scopedRequest(query) {
+  return new Request("https://app.example/private/api/diagnostics/platform-capabilities?" + query, {
+    method: "POST", headers: { origin: "https://app.example" },
+  });
+}
+
+test("invalid or ambiguous filters cannot start a broader probe", async () => {
+  const { post, calls } = routeWithMocks();
+  for (const query of [
+    "asset=USDGO", "accountId=other", "accountId=bitget-global&asset=ETH", "accountId=bitget-global&asset=",
+    "accountId=bitget-global&asset=USDC&asset=BTC", "accountId=bitget-global&productType=cashplus&asset=USDT",
+    "accountId=bitget-global&mode=cashplus", "accountId=bitget-global&accountId=okx-global",
+  ]) {
+    assert.equal((await post(scopedRequest(query))).status, 400, query);
+  }
+  assert.equal(calls.database, 0);
+  assert.equal(calls.probe.length, 0);
+});
+
+test("Bitget scoping limits the credential read and does not mix reports while a check is active", async () => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const { post, calls } = routeWithMocks({ unreadable: ["okx-global"], probeImpl: async () => {
+    await gate;
+    return { checkedItemCount: 4 };
+  } });
+  const query = "accountId=bitget-global&asset=USDGO";
+  const first = post(scopedRequest(query));
+  const same = post(scopedRequest(query));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.credentials.length, 1);
+  assert.deepEqual(calls.credentials[0].slice(1), ["owner", "bitget-global"]);
+  assert.deepEqual(calls.probe[0][1], { accountId: "bitget-global", asset: "USDGO" });
+  for (const other of [request(), scopedRequest("accountId=bitget-global&asset=USDT"), scopedRequest("accountId=bitget-global&productType=cashplus")]) {
+    assert.equal((await post(other)).status, 409);
+  }
+  release();
+  assert.equal((await first).status, 200);
+  assert.equal((await same).status, 200);
+  assert.equal(calls.probe.length, 1);
+  const quote = await post(scopedRequest("accountId=bitget-global&productType=cashplus"));
+  assert.equal(quote.status, 200);
+  assert.deepEqual(calls.probe[1][1], { accountId: "bitget-global", productType: "cashplus" });
+  const broken = routeWithMocks({ credentials: {}, unreadable: ["bitget-global"] });
+  assert.equal((await broken.post(scopedRequest(query))).status, 409);
+  assert.equal(broken.calls.probe.length, 0);
+});
+
+test("a scoped check shares the general per-user rate limit", async () => {
+  const { post, calls } = routeWithMocks({ report: { requestSafety: { stopReason: "rate_limited" } } });
+  assert.equal((await post(scopedRequest("accountId=bitget-global&productType=cashplus"))).status, 200);
+  assert.equal((await post(request())).status, 429);
+  assert.equal((await post(scopedRequest("accountId=bitget-global&asset=USDGO"))).status, 429);
+  assert.equal(calls.probe.length, 1);
+});

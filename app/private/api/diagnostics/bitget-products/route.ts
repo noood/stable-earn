@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { loadCredential } from "@/lib/credentials";
 import { getDatabase, getUserIdentity } from "@/lib/db";
-import { probeBitgetCashPlusProduct, probeBitgetProductCapacity, probeBitgetProductEvidence, probeBitgetUsdcProductTrace } from "@/lib/integrations/bitget";
+import { isAsset } from "@/lib/domain";
+import { diagnoseBitgetProduct } from "@/lib/integrations/bitget";
 import { isSameOriginDiagnostic, privateResponseHeaders } from "@/lib/request-security";
 
 export const dynamic = "force-dynamic";
@@ -9,11 +10,10 @@ export const dynamic = "force-dynamic";
 const activeProbes = new Map<string, { key: string; promise: Promise<unknown> }>();
 const lastProbeAt = new Map<string, number>();
 const cooldownMs = 30_000;
-const supportedAssets = new Set(["USDT", "USDC", "BTC", "USDGO"]);
 
 function cooldownResponse(remainingSeconds: number) {
   return NextResponse.json(
-    { error: "刚完成一次 Bitget 产品资料检查，请稍后再试。" },
+    { error: "刚完成一次 Bitget 单产品检查，请稍后再试。" },
     { status: 429, headers: { ...privateResponseHeaders, "Retry-After": String(remainingSeconds) } },
   );
 }
@@ -32,31 +32,25 @@ async function handleDiagnostic(request: Request) {
     return NextResponse.json({ error: "请求来源无效。" }, { status: 403, headers: privateResponseHeaders });
   }
 
-  const url = new URL(request.url);
-  const targetAsset = url.searchParams.get("asset");
-  const targetProductId = url.searchParams.get("productId");
-  const mode = url.searchParams.get("mode");
-  if (mode === "cashplus") {
-    if (url.searchParams.has("asset") || url.searchParams.has("productId")) {
-      return NextResponse.json({ error: "现金宝检测无需指定币种或产品 ID。" }, { status: 400, headers: privateResponseHeaders });
-    }
-  } else if (mode && (mode !== "trace" || targetAsset !== "USDC" || !targetProductId || !/^\d{1,24}$/.test(targetProductId))) {
-    return NextResponse.json({ error: "产品追踪仅支持指定 USDC 和数字 productId。" }, { status: 400, headers: privateResponseHeaders });
-  }
-  if ((targetAsset || targetProductId)
-    && (!targetAsset || !supportedAssets.has(targetAsset) || !targetProductId || !/^\d{1,24}$/.test(targetProductId))) {
+  const params = new URL(request.url).searchParams;
+  const asset = params.get("asset");
+  const productId = params.get("productId");
+  const capacity = params.get("capacity");
+  if (!isAsset(asset) || !productId || !/^\d{1,24}$/.test(productId)
+    || (capacity !== null && capacity !== "1")
+    || [...params.keys()].some((key) => !["asset", "productId", "capacity"].includes(key) || params.getAll(key).length !== 1)) {
     return NextResponse.json(
-      { error: "单产品诊断需要有效的 asset 和数字 productId。" },
+      { error: "请指定一个支持的币种和数字产品 ID。检查申购额度时加上 capacity=1。" },
       { status: 400, headers: privateResponseHeaders },
     );
   }
 
   try {
-    const probeKey = `${mode ?? "default"}:${targetAsset ?? ""}:${targetProductId ?? ""}`;
+    const probeKey = [asset, productId, capacity].join(":");
     const existing = activeProbes.get(identity.userId);
     if (existing) {
       if (existing.key === probeKey) return probeResultResponse(await existing.promise);
-      return NextResponse.json({ error: "已有 Bitget 产品资料检查正在进行，请稍后再试。" }, { status: 429, headers: privateResponseHeaders });
+      return NextResponse.json({ error: "已有 Bitget 单产品检查正在进行，请稍后再试。" }, { status: 429, headers: privateResponseHeaders });
     }
 
     const remainingMs = (lastProbeAt.get(identity.userId) ?? 0) + cooldownMs - Date.now();
@@ -64,7 +58,7 @@ async function handleDiagnostic(request: Request) {
 
     const probe = (async () => {
       const credential = await loadCredential(await getDatabase(), identity.userId, "bitget-global");
-      if (!credential?.apiKey || !credential.apiSecret || !credential.passphrase) {
+      if (!credential?.apiKey?.trim() || !credential.apiSecret?.trim() || !credential.passphrase?.trim()) {
         return { error: "尚未配置完整的 Bitget API 只读凭证。", status: 409 };
       }
 
@@ -73,12 +67,7 @@ async function handleDiagnostic(request: Request) {
         apiSecret: credential.apiSecret,
         passphrase: credential.passphrase,
       };
-      if (mode === "cashplus") return probeBitgetCashPlusProduct(credentials);
-      if (targetAsset && targetProductId) {
-        if (mode === "trace") return probeBitgetUsdcProductTrace(credentials, targetProductId);
-        return probeBitgetProductCapacity(credentials, targetAsset as "USDT" | "USDC" | "BTC" | "USDGO", targetProductId);
-      }
-      return probeBitgetProductEvidence(credentials);
+      return diagnoseBitgetProduct(credentials, asset, productId, capacity === "1");
     })();
     activeProbes.set(identity.userId, { key: probeKey, promise: probe });
     lastProbeAt.set(identity.userId, Date.now());
@@ -88,7 +77,7 @@ async function handleDiagnostic(request: Request) {
 
     return probeResultResponse(await probe);
   } catch {
-    return NextResponse.json({ error: "Bitget 产品资料只读诊断未能完成；请稍后重试。" }, { status: 502, headers: privateResponseHeaders });
+    return NextResponse.json({ error: "Bitget 单产品诊断未能完成，请稍后重试。" }, { status: 502, headers: privateResponseHeaders });
   }
 }
 

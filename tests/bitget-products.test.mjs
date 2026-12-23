@@ -272,8 +272,8 @@ test("Bitget treats null APR as missing and rejects numeric prefixes", async () 
   const [result] = await probeBitgetAssets({ apiKey: "key", apiSecret: "secret", passphrase: "pass" }, ["USDT"]);
 
   assert.equal(result.productApi.status, "returned");
-  assert.deepEqual(result.productApi.rows.find((row) => row.productId === "null-apr").tiers, [{ min: 0, max: 1000, apr: 0 }]);
-  assert.deepEqual(result.productApi.rows.find((row) => row.productId === "malformed-apr").tiers, [{ min: 0, max: 1000, apr: 0 }]);
+  assert.deepEqual(result.productApi.rows.find((row) => row.productId === "null-apr").tiers, [{ min: 0, max: 1000 }]);
+  assert.deepEqual(result.productApi.rows.find((row) => row.productId === "malformed-apr").tiers, [{ min: 0, max: 1000 }]);
   assert.equal(result.productApi.rows.find((row) => row.productId === "null-apr").aprStatus, "unavailable");
   assert.equal(result.productApi.rows.find((row) => row.productId === "malformed-apr").aprStatus, "unavailable");
   assert.deepEqual(result.productApi.rows.find((row) => row.productId === "null-open-boundary").tiers, [

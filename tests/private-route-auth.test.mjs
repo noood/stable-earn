@@ -50,7 +50,21 @@ const files = routeFiles(apiRoot).sort();
 const urlFor = (file) => `https://stable.example/private/api/${relative(apiRoot, file).split(sep).slice(0, -1).join("/")}`;
 
 test("route discovery finds the private API routes", () => {
-  assert.ok(files.length >= 12, `expected at least 12 routes, found ${files.length}`);
+  // Review additions and removals by name so intentional diagnostic cleanup
+  // does not leave a stale route-count threshold in the auth suite.
+  assert.deepEqual(files.map((file) => relative(apiRoot, file).split(sep).join("/")), [
+    "catalog-audit/route.ts",
+    "credentials/route.ts",
+    "diagnostics/binance-locked-products/route.ts",
+    "diagnostics/binance-usdc-tiers/route.ts",
+    "diagnostics/bitget-products/route.ts",
+    "diagnostics/platform-capabilities/route.ts",
+    "holdings/route.ts",
+    "product-history/route.ts",
+    "products/route.ts",
+    "session/route.ts",
+    "wallet/route.ts",
+  ]);
   for (const file of files) assert.ok(exportedMethods(file).length > 0, `${file} exports no HTTP handler`);
 });
 

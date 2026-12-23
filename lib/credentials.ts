@@ -55,11 +55,12 @@ export async function loadCredentials(db: D1Database, userId: string) {
  * Like loadCredentials, but one undecryptable or invalid row only marks that
  * account as unreadable. Neither the error nor the stored row is exposed.
  */
-export async function loadCredentialsSettled(db: D1Database, userId: string) {
-  const result = await db
-    .prepare("SELECT account_id, ciphertext, iv FROM exchange_credentials WHERE user_id = ?")
-    .bind(userId)
-    .all<CredentialRow>();
+export async function loadCredentialsSettled(db: D1Database, userId: string, accountId?: CredentialAccountId) {
+  const select = "SELECT account_id, ciphertext, iv FROM exchange_credentials WHERE user_id = ?";
+  const query = accountId
+    ? db.prepare(select + " AND account_id = ?").bind(userId, accountId)
+    : db.prepare(select).bind(userId);
+  const result = await query.all<CredentialRow>();
   const credentials: Partial<Record<CredentialAccountId, StoredCredential>> = {};
   const unreadable: CredentialAccountId[] = [];
   await Promise.all(result.results.map(async (row) => {
