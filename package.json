@@ -21,7 +21,7 @@
     "check": "npm run verify && npm run build"
   },
   "dependencies": {
-    "@vitejs/plugin-rsc": "0.5.38",
+    "@vitejs/plugin-rsc": "0.5.41",
     "jose": "^6.2.18",
     "next": "16.4.6",
     "react": "19.3.1",
