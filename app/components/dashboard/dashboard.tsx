@@ -81,6 +81,7 @@ type ApiResult = {
   fallbackUpdatedAt?: string | null;
   identityChanges?: Record<string, { state: "new" | "unchanged" | "changed"; previousKey?: string; currentKey?: string }>;
   failures?: string[];
+  configuredWalletChains?: string[];
   cache?: {
     state: "fresh" | "updated" | "stale" | "syncing" | "error";
     updatedAt: string | null;
@@ -159,7 +160,10 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   const [apiSettingsMounted, setApiSettingsMounted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [hasSyncFailure, setHasSyncFailure] = useState(false);
-  const [syncFailures, setSyncFailures] = useState<string[]>([]);
+  const [{ failures: syncFailures, configuredWalletChains }, setSyncFailureState] = useState<{
+    failures: string[];
+    configuredWalletChains?: string[];
+  }>({ failures: [] });
   const [apiFieldNotices, setApiFieldNotices] = useState<NonNullable<ApiResult["apiFieldNotices"]>>([]);
   const [syncing, setSyncing] = useState(false);
   const [refreshingExchange, setRefreshingExchange] = useState(false);
@@ -181,7 +185,8 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   const holdingsRef = useRef<HoldingMap>(holdings);
   const [metricRoll, setMetricRoll] = useState<DashboardMetricRoll | null>({ id: 0 });
   const currentMetricValues = useRef<DashboardMetricTexts | null>(null);
-  const manualMetricRollId = useRef(0);
+  const metricRollId = useRef(0);
+  const latestMetricSnapshotAt = useRef(Number.NEGATIVE_INFINITY);
   const [attentionFlash, setAttentionFlash] = useState<number>();
   const attentionFlashId = useRef(0);
   const valueViewVersion = useRef(0);
@@ -314,7 +319,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
       setHoldingsReady(true);
       const cacheRead = await refreshRates(loaded, { cacheOnly: true });
       if (generation !== productRequestGenerationRef.current) return false;
-      if (dailyRefreshPendingRef.current) return await refreshRates(holdingsRef.current);
+      if (dailyRefreshPendingRef.current) return await refreshRates(holdingsRef.current, { suppressMetricRoll: true });
       return cacheRead;
     } finally {
       if (generation === productRequestGenerationRef.current) {
@@ -394,7 +399,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function refreshRates(baseHoldings: HoldingMap = holdings, options?: { manual?: boolean; response?: Promise<Response>; silent?: boolean; cacheOnly?: boolean; startedAt?: number }) {
+  async function refreshRates(baseHoldings: HoldingMap = holdings, options?: { manual?: boolean; response?: Promise<Response>; silent?: boolean; cacheOnly?: boolean; startedAt?: number; suppressMetricRoll?: boolean }) {
     if (refreshInFlightRef.current) return false;
     refreshInFlightRef.current = true;
     const generation = productRequestGenerationRef.current;
@@ -458,7 +463,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
           setSyncCache(errorData.cache);
           setSyncing(false);
           setHasSyncFailure(true);
-          setSyncFailures(["产品和持仓数据更新失败"]);
+          setSyncFailureState({ failures: ["产品和持仓数据更新失败"] });
           setLastUpdated(errorData.cache.updatedAt);
           setClock(Date.now());
           return true;
@@ -476,7 +481,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
       const failures = data.failures?.filter(Boolean) ?? [];
       setSyncing(data.cache?.state === "syncing");
       setHasSyncFailure(hardFailure || data.partial || failures.length > 0);
-      setSyncFailures(failures);
+      setSyncFailureState({ failures, configuredWalletChains: data.configuredWalletChains });
       setApiFieldNotices(data.apiFieldNotices ?? []);
       setRateFallbacks(data.rateFallbacks ?? {});
       setApiHoldingProductIds(new Set(data.holdingSourceIds ?? Object.keys(data.holdingUpdates ?? {})));
@@ -518,10 +523,16 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
       }
       const completedInSameView = viewVersion === valueViewVersion.current && !hardFailure
         && data.cache?.state !== "syncing";
-      if (options?.manual && completedInSameView && currentMetricValues.current) {
-        setMetricRoll({ id: ++manualMetricRollId.current, from: currentMetricValues.current });
-      } else if (!options?.cacheOnly) {
-        setMetricRoll((roll) => roll?.target ? null : roll);
+      // A poll can discover a sync committed elsewhere. Seeing the same cache again must not replay it.
+      const snapshotAt = Date.parse(data.cache?.updatedAt ?? "");
+      const newSnapshot = snapshotAt > latestMetricSnapshotAt.current;
+      if (newSnapshot) latestMetricSnapshotAt.current = snapshotAt;
+      if (!options?.cacheOnly) {
+        if (newSnapshot && completedInSameView && !data.dailyRefreshPending && !options?.suppressMetricRoll && currentMetricValues.current) {
+          setMetricRoll({ id: ++metricRollId.current, from: currentMetricValues.current });
+        } else if (newSnapshot || !completedInSameView) {
+          setMetricRoll((roll) => roll?.target ? null : roll);
+        }
       }
       if (isLaterRefresh && completedInSameView) setAttentionFlash(++attentionFlashId.current);
       const updatedAt = data.cache?.updatedAt
@@ -538,7 +549,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
       setSyncing(false);
       if (!options?.silent) {
         setHasSyncFailure(true);
-        setSyncFailures(["页面数据读取失败"]);
+        setSyncFailureState({ failures: ["页面数据读取失败"] });
       }
       return false;
     } finally {
@@ -861,9 +872,10 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   });
   const hasTopNotice = hasSyncFailure || uniqueMissingApiFieldNotices.length > 0;
   const pageReadFailed = syncFailures.includes("页面数据读取失败");
+  const backgroundUpdating = localPreview ? syncing : scheduledRefreshPending(clock, syncCache);
   const { updating, dataBlocked, initialLoading, historyAvailable, canEdit } = dashboardReadState({
     isDemo, opening: openingLoading, requesting: loading || refreshingExchange,
-    backgroundUpdating: localPreview ? syncing : scheduledRefreshPending(clock, syncCache),
+    backgroundUpdating,
     personalReady: holdingsReady, personalError: personalDataError,
     productReady: productSnapshotReady, productReadFailed: pageReadFailed, lastUpdated,
   });
@@ -875,9 +887,14 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     highYieldLeft: dataBlocked ? "—" : highYieldLeft === Number.POSITIVE_INFINITY ? "不限" : formatAmount(highYieldLeft),
     tierOneOverflow: dataBlocked ? "—" : formatAmount(tierOneOverflow),
   };
-  // Keep the initial demo values or the completed response as the roll target.
+  // Roll from zero on the first settled display. A saved snapshot shown while waiting is a static baseline.
   if (metricRoll && !metricRoll.target && !initialLoading) {
-    if (editing || (!isDemo && !historyAvailable)) setMetricRoll(null);
+    const initialSyncPending = metricRoll.id === 0 && !isDemo && (dailyRefreshPendingRef.current || syncing || backgroundUpdating);
+    const failedSnapshot = syncCache?.state === "error" || syncCache?.state === "stale";
+    if (editing || failedSnapshot || dataBlocked) setMetricRoll(null);
+    else if (initialSyncPending) {
+      if (historyAvailable) setMetricRoll(null);
+    } else if (!isDemo && !historyAvailable) setMetricRoll(null);
     else {
       const from = metricRoll.from && { ...metricRoll.from };
       if (from) {
@@ -960,7 +977,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
       : localPreview
         ? hasSyncFailure ? "暂无成功测试数据，" : "暂无成功测试数据。"
         : scheduledRefreshFailed ? "" : hasSyncFailure ? "暂无成功数据，" : "暂无成功数据。";
-  const failureSummary = syncFailureSummary(syncFailures);
+  const failureSummary = syncFailureSummary(syncFailures, configuredWalletChains);
   const retrySavedData = dataBlocked || !holdingsReady;
   const refreshDisabled = savingHoldings || updating || personalDataLoading || manualRefreshInProgress;
   const showSyncFailureRefresh = !updating && (hasTopNotice || scheduledRefreshFailed);
@@ -1057,6 +1074,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
 
         <DashboardProductTableSection
           editing={editing}
+          rowMotionScope={initialLoading || dataBlocked ? undefined : `${asset}:${editing}`}
           tableBusy={initialLoading}
           title={<h2 className="table-toolbar-title"><InfoTooltip trigger="text" label={`${asset} 持仓`}>{catalogRuleText}</InfoTooltip></h2>}
           actions={

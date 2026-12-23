@@ -82,6 +82,7 @@ test("consecutive RPC failures keep the old holding and its original chain time"
       const next = await f.refresh();
       assert.equal(next.partial, true);
       assert.deepEqual(next.failures, ["Bitget Wallet · Morph（持仓接口读取失败）"]);
+      assert.deepEqual(next.configuredWalletChains, ["Morph"]);
       assert.equal(next.holdingUpdates[id], 123.456789);
       assert.equal(next.holdingSyncStates[id], "error");
       assert.equal(next.holdingFallbacks[id], holdingTime);

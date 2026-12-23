@@ -49,6 +49,19 @@ test("uses the supplied table order when draft APRs become equal", () => {
   assert.deepEqual(placements(result), [["z", 30]]);
 });
 
+test("USD combines the three stablecoins at face value and excludes BTC before ranking", () => {
+  const result = calculate([
+    product("usdt", 30, 8),
+    product("btc", 100, 99, { asset: "BTC" }),
+    product("usdc", 20, 9, { asset: "USDC" }),
+    product("usdgo", 30, 7, { asset: "USDGO" }),
+  ], 65, { asset: "USD", holdings: { usdc: 5 } });
+  assert.deepEqual(placements(result), [["usdc", 15], ["usdt", 30], ["usdgo", 20]]);
+  assert.equal(result.available, 75);
+  assert.equal(result.allocated, 65);
+  assert.equal(result.remaining, 0);
+});
+
 test("uses an explicitly unlimited first tier, even if its existing holding is unknown", () => {
   const result = calculate([
     product("low", 300, 7),

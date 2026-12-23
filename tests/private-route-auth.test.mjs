@@ -69,6 +69,21 @@ for (const file of files) {
       assert.equal(response.status, exception?.unauthenticated ?? 401);
     });
 
+    if (method === "GET" && rel.startsWith("diagnostics/")) {
+      test(`${rel} GET requires unambiguous same-origin evidence before accessing storage`, async () => {
+        const route = loadRoute(file, { userId: "user" });
+        for (const headers of [
+          {}, { "sec-fetch-site": "none" }, { "sec-fetch-site": "same-site" }, { "sec-fetch-site": "cross-site" },
+          { origin: "null" }, { origin: "https://other.stable.example" },
+          { "sec-fetch-site": "same-origin", origin: "https://other.stable.example" },
+          { "sec-fetch-site": "same-site", origin: "https://stable.example" },
+        ]) {
+          const response = await route.GET(new Request(urlFor(file), { headers }));
+          assert.equal(response.status, 403, JSON.stringify(headers));
+          assert.equal(response.headers.get("cache-control"), "private, no-store");
+        }
+      });
+    }
     if (!mutating.has(method)) continue;
     test(`${rel} ${method} rejects cross-site and origin-less requests`, async () => {
       const route = loadRoute(file, { userId: "user", email: "user@example.test" });

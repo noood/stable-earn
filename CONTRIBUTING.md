@@ -48,8 +48,9 @@
 npm run test:file -- tests/data-states.test.mjs
 npx eslint lib/product-status.ts app/components/dashboard/product-row.tsx
 
-# 首次运行浏览器测试前安装 Chromium
-npx playwright install chromium
+# 首次运行浏览器测试前安装 Chromium 和 WebKit
+npx playwright install chromium webkit
+npm run test:e2e -- e2e/mobile-webkit.spec.mjs
 npm run test:e2e -- --grep "known quota|known first tier"
 ```
 
@@ -67,7 +68,9 @@ npm run audit:security
 
 `check` 包含 lint、类型检查、离线测试及生产构建。审计中，生产依赖失败会阻止该检查通过；开发工具告警会展示。只有将相应检查配置为 `main` 的必需状态，才会阻止不合格的 PR 合并。
 
-生产构建的历史摘要、按需加载、数字滚轮、预览隔离与声明文件另用以下命令验证：
+移动端 WebKit 用例模拟 iPhone，覆盖触屏点按、导航横滑、变更记录、下拉菜单、日历和数据源设置。系统级点按高亮的实际观感仍需在 iPhone Safari 上确认。
+
+以下命令验证生产构建的历史摘要、按需加载、数字滚轮、预览隔离、声明文件及移动端 WebKit 计算器交互。
 
 ```bash
 npm run build
@@ -79,6 +82,8 @@ npx playwright test --config=playwright.production.config.mjs
 ### 工具链兼容
 
 当前使用 ESLint 9 和 TypeScript 5，准确版本见 [package.json](package.json)。ESLint 9 已停止维护，升级前需确认 Next 配套的 import、jsx-a11y、React 插件支持 ESLint 10。升级 TypeScript 前先核对 `typescript-eslint` 的支持范围。升级时用干净安装验证依赖树和检查命令。
+
+Cloudflare Vite 插件和 Miniflare 在本地开发时都使用 `ws`。项目将这两条依赖统一到已修复的 `8.23.1`。升级工具链时，若两条路径都已采用修复版本，可移除覆盖并重新运行依赖审计和本地浏览器测试。相关告警见 [GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr)。
 
 ### 截图基线
 

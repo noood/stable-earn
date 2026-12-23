@@ -106,21 +106,10 @@ function loadProbe({ malformedNumbers = false } = {}) {
         const accountId = account === "eu" ? "bybit-eu" : "bybit-global";
         return {
           holdings: Object.fromEntries(assets.map((asset) => [`${accountId}:${asset}:flexible:by-flex-${asset}`, 45.67])),
-          sync: { successfulAssets: assets, failedAssets: [] },
+          sync: { successfulAssets: assets, failedAssets: [], partialAssets: [] },
         };
       },
-      fetchBybitShortFixedSnapshots: async () => ({
-        rates: ["USDT", "USDC", "USDGO", "BTC"].map((asset) => ({
-          externalProductId: `by-fixed-${asset}`,
-          apr: 3.4,
-          rateShape: "single_rate",
-          tiers: [{ min: 0, max: 1000, apr: 3.4 }],
-          catalog: { asset },
-        })),
-        holdings: Object.fromEntries(["USDT", "USDC", "USDGO", "BTC"].map((asset) => [`bybit-global:${asset}:fixed:by-fixed-${asset}`, 10.25])),
-        sync: { products: true, holdings: true },
-      }),
-      probeBybitFixedHoldings: async () => [{ productId: "eu-fixed-1", coin: "USDC", duration: "90d", status: "InProgress", hasPositiveHolding: true }],
+      scanBybitFixedHoldings: async () => ({ rows: [], complete: true }),
     },
     "@/lib/integrations/okx": {
       fetchOkxSavingsHoldings: async () => ({ holdings: {}, observedAssets: ["USDT", "USDGO"], invalidAssets: ["USDT"], snapshotComplete: false }),
@@ -339,4 +328,84 @@ test("capability report groups safe upstream failure details without exposing re
   assert.equal(json.includes("do-not-include-this"), false);
   assert.equal(json.includes("private upstream response"), false);
   assert.equal(json.includes("request-1"), false);
+});
+
+test("a failed public request stops the queue and reports the original platform without leaking the payload", async () => {
+  for (const [response, reason] of [
+    [() => Response.json({ retCode: 10001, retMsg: "sensitive error" }), "公开接口请求失败"],
+    [() => new Response("sensitive error", { status: 403 }), "公开接口拒绝访问"],
+    [() => new Response("sensitive error"), "返回的数据无法读取"],
+    [() => { const error = new Error("sensitive error"); error.name = "TimeoutError"; throw error; }, "请求超时"],
+  ]) {
+    let requests = 0;
+    const load = moduleLoader({}, { fetch: async () => {
+      requests++;
+      if (requests === 1) return response();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return Response.json({ retCode: 0, result: { list: [] } });
+    } });
+    const result = await load("@/lib/platform-capability-probe").probePlatformCapabilities({});
+    assert.equal(result.status, 502);
+    assert.match(result.error, new RegExp("Bybit Global " + reason + "，本次检测已停止。"));
+    assert.doesNotMatch(result.error, /sensitive/);
+    assert.equal("checks" in result, false);
+    assert.ok(requests > 0 && requests <= 4, "only in-flight calls and one freed slot before body parsing");
+  }
+});
+
+test("the first throttled exchange remains identified and cooldown information survives", async () => {
+  let requests = 0;
+  const load = moduleLoader({}, { fetch: async () => {
+    requests++;
+    return new Response("{}", { status: 429, headers: { "Retry-After": "90" } });
+  } });
+  const result = await load("@/lib/platform-capability-probe").probePlatformCapabilities({});
+  assert.equal(requests, 3);
+  assert.equal(result.requestSafety.stopReason, "rate_limited");
+  assert.equal(result.requestSafety.rateLimitedPlatform, "Bybit Global");
+  assert.equal(result.requestSafety.retryAfterSeconds, 90);
+});
+
+test("an adapter error without an HTTP response still stops the settings check", async () => {
+  const load = moduleLoader({
+    "@/lib/integrations/bybit": {
+      scanBybitFlexibleProducts: async () => ({ rows: [], rowCount: 0, complete: true }),
+      scanBybitFixedProducts: async () => ({ rows: [], complete: true }),
+    },
+    "@/lib/integrations/bitget": { probeBitgetAssets: async () => { throw new Error("sensitive"); } },
+  });
+  const result = await load("@/lib/platform-capability-probe").probePlatformCapabilities({
+    "bitget-global": { apiKey: "test", apiSecret: "test", passphrase: "test" },
+  });
+  assert.deepEqual(result, { status: 502, error: "Bitget 接口检查失败，本次检测已停止。请稍后重试。" });
+});
+
+test("authenticated failures identify the exchange even when the adapter catches the error", async () => {
+  for (const [account, payload, reason] of [
+    ["bybit-global", { retCode: 10005 }, "Bybit Global API 权限不足"],
+    ["bybit-global", { retCode: 10003 }, "Bybit Global API 凭证无效"],
+    ["binance-bahrain", { code: -2015 }, "Binance Bahrain 拒绝访问"],
+    ["bitget-global", { code: "40037" }, "Bitget API 凭证无效"],
+    ["okx-global", { code: "50111" }, "OKX API 凭证无效"],
+  ]) {
+    const load = moduleLoader({}, { fetch: async (input) => {
+      if (new URL(input).pathname.endsWith("/product") && new URL(input).pathname.startsWith("/v5/earn/")) {
+        return Response.json({ retCode: 0, result: { list: [] } });
+      }
+      return Response.json({ ...payload, msg: "upstream sensitive details" });
+    } });
+    const result = await load("@/lib/platform-capability-probe").probePlatformCapabilities({
+      [account]: { apiKey: "test", apiSecret: "test", passphrase: "test" },
+    });
+    assert.equal(result.status, 502, account);
+    assert.ok(result.error.startsWith(reason + "，本次检测已停止。"), result.error);
+    assert.doesNotMatch(result.error, /sensitive/);
+  }
+});
+
+test("an exchange rate limit in an HTTP 200 response also triggers cooldown", async () => {
+  const load = moduleLoader({}, { fetch: async () => Response.json({ retCode: 10006 }) });
+  const result = await load("@/lib/platform-capability-probe").probePlatformCapabilities({});
+  assert.equal(result.requestSafety.stopReason, "rate_limited");
+  assert.equal(result.requestSafety.rateLimitedPlatform, "Bybit Global");
 });

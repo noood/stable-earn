@@ -10,7 +10,20 @@ import { usePopoverPresence } from "@/app/components/use-transition-presence";
 import type { Asset } from "@/lib/domain";
 import { plainDecimalText } from "@/lib/input-number-text";
 
-export function InlineSelect({ ariaLabel, value, options, disabled, className = "", emptyValueLabel, iconOnly = false, anchorToParent = false, onChange }: { ariaLabel: string; value: string; options: Array<{ value: string; label: string }>; disabled: boolean; className?: string; emptyValueLabel?: string; iconOnly?: boolean; anchorToParent?: boolean; onChange: (value: string) => void }) {
+type InlineSelectProps = {
+  ariaLabel: string;
+  value: string;
+  options: Array<{ value: string; label: string; icon?: ReactNode; description?: string }>;
+  disabled: boolean;
+  className?: string;
+  menuClassName?: string;
+  emptyValueLabel?: string;
+  iconOnly?: boolean;
+  anchorToParent?: boolean;
+  onChange: (value: string) => void;
+};
+
+export function InlineSelect({ ariaLabel, value, options, disabled, className = "", menuClassName = "", emptyValueLabel, iconOnly = false, anchorToParent = false, onChange }: InlineSelectProps) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
@@ -19,7 +32,8 @@ export function InlineSelect({ ariaLabel, value, options, disabled, className = 
   const { present, dismissImmediately } = usePopoverPresence(open, setOpen, menuRef);
   const position = useAnchoredPopover(open, dismissImmediately, buttonRef, menuRef, iconOnly ? "end" : "start", anchorToParent);
   const selectedIndex = options.findIndex((option) => option.value === value);
-  const selectedLabel = options[selectedIndex]?.label ?? (value === "" ? emptyValueLabel ?? "" : value);
+  const selected = options[selectedIndex];
+  const selectedLabel = selected?.label ?? (value === "" ? emptyValueLabel ?? "" : value);
   const activeOption = options[activeIndex];
   useDismissiblePopover(open, setOpen, buttonRef, menuRef, { closeOnScroll: false });
 
@@ -93,7 +107,7 @@ export function InlineSelect({ ariaLabel, value, options, disabled, className = 
         onClick={() => open ? setOpen(false) : openMenu()}
         onKeyDown={handleKeyDown}
       >
-        {!iconOnly && <span>{selectedLabel}</span>}
+        {!iconOnly && <span className={selected?.icon ? "inline-select-label-with-icon" : undefined}>{selected?.icon}{selectedLabel}</span>}
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
       </button>
       {iconOnly && <span id={`${menuId}-value`} className="sr-only">{selectedLabel}</span>}
@@ -101,7 +115,7 @@ export function InlineSelect({ ariaLabel, value, options, disabled, className = 
         <div
           ref={menuRef}
           id={menuId}
-          className="surface-popover anchored-popover inline-select-menu popover-motion popover-slide"
+          className={`surface-popover anchored-popover inline-select-menu popover-motion popover-slide ${menuClassName}`}
           data-open={open}
           data-side={position.side}
           inert={!open}
@@ -116,13 +130,22 @@ export function InlineSelect({ ariaLabel, value, options, disabled, className = 
             id={`${menuId}-option-${index}`}
             role="option"
             aria-selected={option.value === value}
+            aria-describedby={option.description ? `${menuId}-description-${index}` : undefined}
             data-active={index === activeIndex}
             onMouseDown={(event) => event.preventDefault()}
-            onMouseMove={() => setActiveIndex(index)}
-            onClick={() => selectOption(index)}
+            onPointerMove={(event) => {
+              if (event.pointerType !== "touch" && event.buttons === 0) setActiveIndex(index);
+            }}
+            onClick={(event) => {
+              if (!event.defaultPrevented && event.target instanceof Node && event.currentTarget.contains(event.target)) selectOption(index);
+            }}
           >
-            <span>{option.label}</span>
+            <span className={option.icon ? "inline-select-label-with-icon" : undefined}>
+              {option.icon}
+              {open && option.description ? <InfoTooltip trigger="text" label={option.label} preferredSide="above" popoverClassName="inline-select-option-tooltip">{option.description}</InfoTooltip> : option.label}
+            </span>
             <span className="inline-select-check" aria-hidden="true">{option.value === value && <CheckIcon />}</span>
+            {option.description && <span id={`${menuId}-description-${index}`} hidden>{option.description}</span>}
           </div>)}
         </div>,
         document.body,
@@ -170,7 +193,7 @@ function ManualNumberInput({ label, value, readOnlyValue, placeholder, suffix, n
 }
 
 export function HoldingInput({ value, asset, disabled, onChange, maxDecimals = 8, leadingControl, trailingContent, id, ariaLabel = `${asset} 产品持仓`, describedBy, valueLabel }: {
-  value: number; asset: Asset; disabled: boolean; onChange: (value: number) => void;
+  value: number; asset: Asset | "USD"; disabled: boolean; onChange: (value: number) => void;
   maxDecimals?: number; leadingControl?: ReactNode; trailingContent?: ReactNode; id?: string; ariaLabel?: string; describedBy?: string; valueLabel?: string;
 }) {
   const [displayValue, setDisplayValue] = useState(value > 0 ? plainDecimalText(value, maxDecimals) : "");

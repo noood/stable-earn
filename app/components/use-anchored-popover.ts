@@ -10,6 +10,7 @@ export function useAnchoredPopover<TTrigger extends HTMLElement, TPanel extends 
   panelRef: RefObject<TPanel | null>,
   align: "start" | "end" = "start",
   anchorToParent = false,
+  preferredSide: "above" | "below" = "below",
 ) {
   const [position, setPosition] = useState({ top: 0, left: 0, side: "below" as "above" | "below" });
 
@@ -27,8 +28,9 @@ export function useAnchoredPopover<TTrigger extends HTMLElement, TPanel extends 
       const gap = spacingPixels(rootStyle, "--space-2");
       const preferredLeft = align === "end" ? anchor.right - bounds.width : anchor.left;
       const left = Math.max(gutter, Math.min(preferredLeft, window.innerWidth - bounds.width - gutter));
-      const side = window.innerHeight - anchor.bottom >= bounds.height + gap || anchor.top < bounds.height + gap
-        ? "below" : "above";
+      const fitsBelow = window.innerHeight - anchor.bottom >= bounds.height + gap;
+      const fitsAbove = anchor.top >= bounds.height + gap + gutter;
+      const side = fitsAbove && (preferredSide === "above" || !fitsBelow) ? "above" : "below";
       const preferredTop = side === "below" ? anchor.bottom + gap : anchor.top - bounds.height - gap;
       const top = Math.max(gutter, Math.min(preferredTop, window.innerHeight - bounds.height - gutter));
       setPosition((current) => current.top === top && current.left === left && current.side === side ? current : { top, left, side });
@@ -51,7 +53,7 @@ export function useAnchoredPopover<TTrigger extends HTMLElement, TPanel extends 
       sizeObserver?.disconnect();
       visibilityObserver?.disconnect();
     };
-  }, [align, anchorToParent, onAnchorHidden, open, panelRef, triggerRef]);
+  }, [align, anchorToParent, onAnchorHidden, open, panelRef, preferredSide, triggerRef]);
 
   return position;
 }

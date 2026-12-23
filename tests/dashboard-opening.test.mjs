@@ -26,7 +26,7 @@ function payload(state = "fresh", failures = [], updatedAt = oldTime) {
 async function open({ personalFailure = false, cacheFailure = false, dailyFailure = false, daily = true, result = payload("updated") } = {}) {
   const requests = [], methods = [], writes = [], phases = [];
   let duringDaily;
-  const state = { setOpeningLoading: true, setHoldingsReady: false, setSyncFailures: [] };
+  const state = { setOpeningLoading: true, setHoldingsReady: false, setSyncFailureState: { failures: [] } };
   const deps = {
     isDemo: false, holdingsEndpoint: "/holdings", productsEndpoint: "/products", emptyHoldings: {},
     localPreview: false, readLocalPreviewOverrides: () => ({}), saveLocalPreviewOverrides: () => {},
@@ -37,6 +37,8 @@ async function open({ personalFailure = false, cacheFailure = false, dailyFailur
     personalDataReadyRef: { current: false }, personalDataLoadingRef: { current: false },
     dailyRefreshPendingRef: { current: daily }, refreshInFlightRef: { current: false }, productRequestGenerationRef: { current: 0 },
     valueRefreshPreview: false, valueViewVersion: { current: 0 },
+    latestMetricSnapshotAt: { current: Number.NEGATIVE_INFINITY },
+    metricRollId: { current: 0 }, currentMetricValues: { current: null },
     manualProductPayload: product => product,
     fetch: async (url, options) => {
       requests.push(url);
@@ -56,7 +58,7 @@ async function open({ personalFailure = false, cacheFailure = false, dailyFailur
     return dashboardReadState({ isDemo: false, opening: state.setOpeningLoading,
       requesting: Boolean(state.setLoading || state.setRefreshingExchange), backgroundUpdating: false,
       personalReady: state.setHoldingsReady, personalError: Boolean(state.setPersonalDataError),
-      productReady: Boolean(state.setProductSnapshotReady), productReadFailed: state.setSyncFailures.includes("页面数据读取失败"),
+      productReady: Boolean(state.setProductSnapshotReady), productReadFailed: state.setSyncFailureState.failures.includes("页面数据读取失败"),
       lastUpdated: state.setLastUpdated ?? null });
   }
   for (const [, name] of code.matchAll(/\b(set[A-Z]\w*)\(/g)) deps[name] = value => { state[name] = value; phases.push(view()); };
@@ -93,7 +95,7 @@ test("no daily refresh preserves partial cache warnings and performs no holding 
   // A visit that was already claimed simply returns the stored snapshot.
   const result = payload("fresh", ["Bitget（持仓接口未完整返回）"]);
   const run = await open({ result });
-  assert.deepEqual(run.state.setSyncFailures, result.failures);
+  assert.deepEqual(run.state.setSyncFailureState.failures, result.failures);
   assert.equal(run.state.setHasSyncFailure, true);
   assert.equal(run.view.dataBlocked, false);
   assert.equal(run.writes.length, 0);

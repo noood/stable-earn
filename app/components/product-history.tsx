@@ -351,8 +351,10 @@ export function ProductHistory({ productId, events, summary, loadPage, onEventsR
       aria-haspopup="dialog"
       aria-expanded={open}
       aria-controls={open ? `${instanceId}-history` : undefined}
-      onMouseEnter={scheduleHoverOpen}
-      onMouseLeave={scheduleClose}
+      onPointerEnter={(event) => {
+        if (event.pointerType !== "touch" && event.buttons === 0) scheduleHoverOpen();
+      }}
+      onPointerLeave={(event) => { if (event.pointerType !== "touch") scheduleClose(); }}
       onFocus={(event) => {
         cancelScheduledClose();
         const restore = windowRefocus.focus();
@@ -385,8 +387,12 @@ export function ProductHistory({ productId, events, summary, loadPage, onEventsR
         aria-label="产品变更记录"
         tabIndex={-1}
         style={{ top: position.top, left: position.left }}
-        onMouseEnter={() => { cancelScheduledClose(); cancelScheduledHoverOpen(); }}
-        onMouseLeave={scheduleClose}
+        onPointerEnter={(event) => {
+          if (event.pointerType === "touch") return;
+          cancelScheduledClose();
+          cancelScheduledHoverOpen();
+        }}
+        onPointerLeave={(event) => { if (event.pointerType !== "touch") scheduleClose(); }}
         onFocus={() => { cancelScheduledClose(); cancelScheduledHoverOpen(); }}
         onBlur={(event) => {
           const next = event.relatedTarget;

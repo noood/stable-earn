@@ -1,7 +1,9 @@
 import { assets } from "./domain";
+import { accountDisplayNames } from "./platform-display";
 import { nextScheduledRefreshAt, SYNC_ATTEMPT_WINDOW_MS, type ScheduledRefreshState } from "./sync-cache";
 
 export const serverReadFailureMessage = "服务器读取失败，数据无法显示。";
+const walletDisplayName = accountDisplayNames["bitget-wallet-morph"];
 
 export function completedDataSummary(
   timestamp: string,
@@ -38,19 +40,33 @@ export function dashboardReadState(input: {
     canEdit: input.isDemo || (complete && !updating) };
 }
 
-export function syncFailureSummary(failures: string[]): string {
+export function syncFailureSummary(failures: string[], configuredWalletChains: readonly string[] = []): string {
   failures = failures.map((failure) => sanitizeSyncFailure(normalizePlatformLabels(failure)));
   if (failures.includes("页面数据读取失败")) return serverReadFailureMessage;
-  const incomplete = failures.filter(isIncompleteFailure);
-  const actualFailures = failures.filter((value) => !isIncompleteFailure(value));
   if (failures.some((value) => value === "公开交易所" || value.includes("数据更新失败"))) {
     return "本次产品和持仓数据更新失败";
   }
+  const incomplete: string[] = [];
+  const actualFailures: string[] = [];
+  const failedWalletChains = new Set<string>();
+  for (const failure of failures) {
+    // Match the stored diagnostic and the older slash-separated label.
+    const walletChain = failure.match(/^Bitget Wallet\s*[·/]\s*([^（]+?)(?:\s*（持仓接口读取失败）|\s+持仓)$/)?.[1];
+    if (walletChain) failedWalletChains.add(walletChain);
+    else if (isIncompleteFailure(failure)) incomplete.push(failure);
+    else actualFailures.push(failure);
+  }
+  const configuredChains = new Set(configuredWalletChains);
+  const allWalletChainsFailed = configuredChains.size > 1 && [...configuredChains].every((chain) => failedWalletChains.has(chain));
+  const walletFailure = allWalletChainsFailed
+    ? `${walletDisplayName} 各链持仓均暂无法更新`
+    : failedWalletChains.size ? `${walletDisplayName} 的 ${[...failedWalletChains].join("、")} 链持仓暂无法更新` : "";
   const messages = [
     incomplete.length ? incomplete.map(formatIncompleteFailure).join("、") : "",
     actualFailures.length
       ? ([...new Set(actualFailures.map(failureTarget).filter(Boolean))].map((target) => `${target} API 暂不可用`).join("、") || "交易所 API 暂不可用")
       : "",
+    walletFailure,
   ].filter(Boolean);
   return messages.join("，");
 }
@@ -71,13 +87,14 @@ function isIncompleteFailure(value: string) {
 }
 
 function failureTarget(value: string) {
-  const platform = ["Binance Global", "Binance Bahrain", "Bybit Global", "Bybit EU", "Bitget Wallet · Morph", "Bitget", "OKX", "MEXC"]
+  const platform = ["Binance Global", "Binance Bahrain", "Bybit Global", "Bybit EU", walletDisplayName, "Bitget", "OKX", "MEXC"]
     .find((candidate) => value.startsWith(candidate));
   if (!platform) return value.replace(/（.*$/, "").trim();
   const scope = value.slice(platform.length);
   const noticeAssets = assets.filter((asset) => scope.includes(asset));
-  const area = ["定期产品", "定期持仓", "产品接口", "持仓接口"].find((name) => scope.includes(name));
-  return [platform, noticeAssets.join("/"), area?.replace("接口", "")].filter(Boolean).join(" ");
+  const area = ["定期产品", "定期持仓", "产品接口", "持仓接口"].find((name) => scope.includes(name))?.replace("接口", "")
+    ?? (platform === walletDisplayName && scope.includes("持仓") ? "持仓" : undefined);
+  return [platform, noticeAssets.join("/"), area].filter(Boolean).join(" ");
 }
 
 type RefreshStatus = {

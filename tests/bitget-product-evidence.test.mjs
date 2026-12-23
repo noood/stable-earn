@@ -3,7 +3,7 @@ import test from "node:test";
 import { moduleLoader } from "./helpers/load-ts.mjs";
 
 function routeWithMocks({ identity = { userId: "owner" }, credential = { apiKey: "secret-key", apiSecret: "secret", passphrase: "pass" }, traceProbe } = {}) {
-  const calls = { credentials: [], probes: [], targetedProbes: [], traces: [] };
+  const calls = { credentials: [], probes: [], targetedProbes: [], traces: [], cashPlus: [] };
   const probe = {
     scope: "Bitget Savings product APR and subscription capacity fields",
     dataChangesCommitted: false,
@@ -30,6 +30,10 @@ function routeWithMocks({ identity = { userId: "owner" }, credential = { apiKey:
       loadCredential: async (...args) => { calls.credentials.push(args); return credential; },
     },
     "@/lib/integrations/bitget": {
+      probeBitgetCashPlusProduct: async (...args) => {
+        calls.cashPlus.push(args);
+        return { status: "returned", aprPercent: 4.5, coins: ["USDT", "USDC"] };
+      },
       probeBitgetProductEvidence: async (...args) => {
         calls.probes.push(args);
         return probe;
@@ -43,10 +47,6 @@ function routeWithMocks({ identity = { userId: "owner" }, credential = { apiKey:
         return traceProbe ? traceProbe(...args) : { status: "product_not_in_response" };
       },
     },
-    "@/lib/request-security": {
-      isSameOriginMutation: (request) => request.headers.get("origin") === new URL(request.url).origin,
-      privateResponseHeaders: { "Cache-Control": "private, no-store" },
-    },
   });
   return { post: load("@/app/private/api/diagnostics/bitget-products/route").POST,
     get: load("@/app/private/api/diagnostics/bitget-products/route").GET, calls, probe };
@@ -55,9 +55,87 @@ function routeWithMocks({ identity = { userId: "owner" }, credential = { apiKey:
 function request(method = "GET", origin = undefined, query = "") {
   return new Request(`https://app.example/private/api/diagnostics/bitget-products${query}`, {
     method,
-    headers: origin ? { origin } : undefined,
+    headers: origin ? { origin } : { "sec-fetch-site": "same-origin" },
   });
 }
+
+test("Cash+ mode uses only the saved Bitget credential and shares the diagnostic cooldown", async () => {
+  const query = "?mode=cashplus";
+  const run = (route) => route.post(request("POST", "https://app.example", query));
+  const anonymous = routeWithMocks({ identity: null });
+  assert.equal((await run(anonymous)).status, 401);
+  assert.equal(anonymous.calls.credentials.length, 0);
+  const unconfigured = routeWithMocks({ credential: null });
+  assert.equal((await run(unconfigured)).status, 409);
+  assert.equal(unconfigured.calls.cashPlus.length, 0);
+
+  const route = routeWithMocks();
+  assert.equal((await route.post(request("POST", "https://other.example", query))).status, 403);
+  assert.equal((await route.post(request("POST", "https://app.example", `${query}&asset=USDC`))).status, 400);
+  assert.equal(route.calls.credentials.length, 0);
+  const response = await run(route);
+  assert.deepEqual(await response.json(), { status: "returned", aprPercent: 4.5, coins: ["USDT", "USDC"] });
+  assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+  assert.deepEqual(route.calls.credentials[0].slice(1), ["owner", "bitget-global"]);
+  assert.equal(route.calls.cashPlus.length, 1);
+  assert.equal(route.calls.probes.length, 0);
+  assert.equal((await route.get(request())).status, 429);
+});
+
+test("Cash+ reads one signed v3 product endpoint and keeps only APR and coin symbols", async () => {
+  const calls = [];
+  let reply = { code: "00000", data: {
+    cashPlusApr: "0.045", subscribeCoinList: [{ coin: "USDT", balance: "private" }, { coin: "USDC" }],
+    profitSourceCoin: "USDGO", balance: "private", other: "private",
+  } };
+  let httpStatus = 200;
+  let networkError;
+  const load = moduleLoader({
+    "@/lib/exchange-fetch": {
+      exchangeFetch: async (url, init, options) => {
+        calls.push({ url, method: init?.method ?? "GET", options });
+        assert.equal(init.headers["ACCESS-KEY"], "key");
+        assert.ok(init.headers["ACCESS-SIGN"]);
+        if (networkError) throw networkError;
+        return new Response(JSON.stringify(reply), { status: httpStatus });
+      },
+      readExchangeText: async (response) => response.text(),
+      logExchangePayload: () => {},
+    },
+    "@/lib/sync-diagnostics": { syncDiagnostic: () => {} },
+    "@/lib/platform-capabilities": { apiAssetsFor: () => [] },
+  });
+  const { probeBitgetCashPlusProduct } = load("@/lib/integrations/bitget");
+  const probe = () => probeBitgetCashPlusProduct({ apiKey: "key", apiSecret: "secret", passphrase: "pass" });
+  assert.deepEqual(await probe(), {
+    status: "returned", aprPercent: 4.5, coins: ["USDT", "USDC"],
+    dataChangesCommitted: false, includesHoldingAmounts: false,
+  });
+  assert.equal(calls.length, 1);
+
+  reply = { code: "00000", data: { subscribeCoinList: [] } };
+  assert.equal((await probe()).status, "empty");
+  reply = { code: "00000", data: { cashPlusApr: "0", subscribeCoinList: [{ coin: "USDC" }] } };
+  assert.equal((await probe()).aprPercent, 0);
+  reply = { code: "00000", data: { cashPlusApr: "0.045", subscribeCoinList: [{ coin: "USDC" }, null] } };
+  assert.deepEqual(await probe(), {
+    status: "partial", aprPercent: 4.5, coins: ["USDC"],
+    dataChangesCommitted: false, includesHoldingAmounts: false,
+  });
+  reply = { code: "00000", data: { subscribeCoinList: [{ coin: "USDC" }] } };
+  assert.equal((await probe()).status, "partial");
+
+  httpStatus = 400;
+  reply = { code: "40006", msg: "upstream message should stay private" };
+  assert.deepEqual(await probe(), {
+    status: "request_failed", errorKind: "upstream_response", httpStatus: 400, apiCode: "40006",
+    dataChangesCommitted: false, includesHoldingAmounts: false,
+  });
+  networkError = new TypeError("private error");
+  assert.equal((await probe()).errorKind, "network_or_type_error");
+  assert.ok(calls.every(({ url, method, options }) => url === "https://api.bitget.com/api/v3/earn/cashplus/subscribe-info"
+    && method === "GET" && options.retry === false));
+});
 
 test("Bitget product diagnostic is authenticated, same-origin, and does not expose credentials", async () => {
   const unauthorized = routeWithMocks({ identity: null });

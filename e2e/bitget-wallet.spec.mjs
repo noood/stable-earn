@@ -64,7 +64,8 @@ async function installLocalBgwPreview(page, { product = bgwProduct(), manualApr 
     payload.holdingSyncStates[productId] = cached ? "error" : "synced";
     if (cached) {
       payload.holdingFallbacks[productId] = sourceAt;
-      payload.failures = [...(payload.failures ?? []), "Bitget Wallet / Morph 持仓"];
+      payload.failures = [...(payload.failures ?? []), "Bitget Wallet · Morph（持仓接口读取失败）"];
+      payload.configuredWalletChains = ["Morph"];
       payload.partial = true;
     }
     if (beforeProductFulfill) await beforeProductFulfill(payload, route.request());
@@ -193,7 +194,7 @@ test("BGW direct APR is consistent in the row, portfolio and daily estimate", as
   await expect(metric("总持仓 · USDC")).toHaveText("10,000.00");
   await expect(metric("组合有效 APR")).toHaveText("6.72%");
   await expect(metric("预计每日收益 · USDC")).toHaveText("1.84");
-  await expect(metric("最佳首档 APR · Bitget Wallet")).toHaveText("6.72%");
+  await expect(metric("最佳 APR · Bitget Wallet")).toHaveText("6.72%");
   await expect(metric("剩余高息额度")).toHaveText("不限");
   await expect(page.locator(".metrics-panel")).not.toContainText("APY");
 });
@@ -214,6 +215,8 @@ test("failed RPC refresh retains the independent manual APR across page reloads"
     cached: true,
   });
   const row = await openBgwPreview(page);
+  const notice = page.locator(".sync-notice-message");
+  await expect(notice).toContainText("Bitget Wallet 的 Morph 链持仓暂无法更新");
   await expect(row.locator(".product-meta").filter({ hasText: "手动填写" })).toHaveCount(0);
   await expect(row.locator("td").nth(3)).toHaveText(`${referenceApr.toFixed(2)}%`);
   await page.reload();

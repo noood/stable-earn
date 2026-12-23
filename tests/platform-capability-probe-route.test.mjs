@@ -3,7 +3,9 @@ import test from "node:test";
 import { moduleLoader } from "./helpers/load-ts.mjs";
 import { sqliteDb } from "./helpers/sqlite-db.mjs";
 
-function routeWithMocks({ identity = { userId: "owner" }, credentials = { "bitget-global": { apiKey: "secret-key", apiSecret: "secret", passphrase: "pass" } }, report = { dataChangesCommitted: false, includesHoldingAmounts: false, checkedScopeCount: 56, checkedItemCount: 112, checks: [] }, probeImpl } = {}) {
+const { credentialAccounts } = moduleLoader({ "cloudflare:workers": { env: {} } })("@/lib/credentials");
+
+function routeWithMocks({ unreadable = [], storageError, identity = { userId: "owner" }, credentials = { "bitget-global": { apiKey: "secret-key", apiSecret: "secret", passphrase: "pass" } }, report = { dataChangesCommitted: false, includesHoldingAmounts: false, checkedScopeCount: 56, checkedItemCount: 112, checks: [] }, probeImpl } = {}) {
   const calls = { database: 0, credentials: [], probe: [] };
   const db = sqliteDb();
   const load = moduleLoader({
@@ -20,7 +22,12 @@ function routeWithMocks({ identity = { userId: "owner" }, credentials = { "bitge
       getUserIdentity: async () => identity,
     },
     "@/lib/credentials": {
-      loadCredentials: async (...args) => { calls.credentials.push(args); return credentials; },
+      credentialAccounts,
+      loadCredentialsSettled: async (...args) => {
+        calls.credentials.push(args);
+        if (storageError) throw storageError;
+        return { credentials, unreadable };
+      },
     },
     "@/lib/platform-capability-probe": {
       probePlatformCapabilities: async (...args) => {
@@ -98,4 +105,40 @@ test("rate-limited capability checks enter a short per-user cooldown", async () 
   assert.match(second.headers.get("Retry-After"), /^60$/);
   assert.match(secondBody.error, /触发了平台限流/);
   assert.equal(calls.probe.length, 1);
+});
+
+test("unreadable credentials block even public checks, naming accounts in settings order and allowing retry", async () => {
+  const unreadable = ["okx-global", "bitget-global"];
+  const { post, calls } = routeWithMocks({ credentials: { "binance-global": { apiKey: "key", apiSecret: "private" } }, unreadable });
+  const result = await post(request());
+  assert.equal(result.status, 409);
+  assert.deepEqual(await result.json(), { error: "Bitget、OKX 凭证无法读取，API 检测未开始。请检查 API 配置。" });
+  assert.equal(calls.probe.length, 0);
+  unreadable.length = 0;
+  assert.equal((await post(request())).status, 200);
+  assert.equal(calls.probe.length, 1);
+});
+
+test("incomplete saved credentials are not treated as unconfigured accounts", async () => {
+  const { post, calls } = routeWithMocks({ credentials: { "bitget-global": { apiKey: "secret", apiSecret: "value" } } });
+  const result = await post(request());
+  assert.equal(result.status, 409);
+  assert.deepEqual(await result.json(), { error: "Bitget 凭证无法读取，API 检测未开始。请检查 API 配置。" });
+  assert.equal(calls.probe.length, 0);
+});
+
+test("storage failure is not attributed to a credential and does not expose internal errors", async () => {
+  const { post, calls } = routeWithMocks({ storageError: new Error("sensitive database error") });
+  const result = await post(request());
+  assert.equal(result.status, 502);
+  assert.deepEqual(await result.json(), { error: "API 检测未能完成，请稍后重试。" });
+  assert.equal(calls.probe.length, 0);
+});
+
+test("an upstream failure returns a safe error instead of a partial report", async () => {
+  const error = "Bybit Global 请求超时，本次检测已停止。请稍后重试。";
+  const { post } = routeWithMocks({ report: { status: 502, error } });
+  const result = await post(request());
+  assert.equal(result.status, 502);
+  assert.deepEqual(await result.json(), { error });
 });

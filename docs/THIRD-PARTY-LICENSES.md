@@ -1,6 +1,6 @@
 # 第三方依赖许可证盘点
 
-锁文件统计于 2026-11-30 核对，共 648 个依赖包条目（不含根项目）。Worker 产物盘点使用 Vite 的 `build.license` 模块报告和 `npm ls --omit=dev sharp caniuse-lite`。更新依赖或改变分发方式时，应重新核对锁文件和构建产物。
+锁文件统计于 2026-12-23 核对，共 653 个依赖包条目（不含根项目）。Worker 产物盘点使用 Vite 的 `build.license` 模块报告和 `npm ls --omit=dev sharp caniuse-lite`。更新依赖或改变分发方式时，应重新核对锁文件和构建产物。
 
 ## 项目自身许可
 
@@ -9,6 +9,7 @@
 ## 静态品牌资源
 
 - `public/bitcoin.svg` 使用 Wikimedia Commons 的 [Bitcoin.svg](https://commons.wikimedia.org/wiki/File:Bitcoin.svg)。Commons 将该图标标记为公有领域（简单图形/文字，不满足版权原创性门槛）；页面同时提醒 Bitcoin 标志可能在部分司法辖区受商标保护。项目仅将其用作 BTC 资产标识，不表示与 Bitcoin Foundation 或其他组织存在关联。
+- `public/usd-flag.png` 是收益试算的 USD 图标，使用 [Flagcdn 的美国国旗 PNG](https://flagcdn.com/w80/us.png)。美国国旗图案见 [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Flag_of_the_United_States.svg)。
 - `public/GitHub_Lockup_Black_Clearspace.svg` 是页脚指向项目源码仓库的 GitHub 组合标识。使用时参考 [GitHub 官方品牌规范](https://brand.github.com/foundations/logo)和[GitHub Logo Policy](https://docs.github.com/en/site-policy/other-site-policies/github-logo-policy)；该标识用于指示 GitHub 仓库，不表示 GitHub 认可本项目，也不表示项目许可证覆盖 GitHub 的名称或商标。
 - `public/usdgo.svg` 是 USDGO 标识，页面将其用作资产图标。用户于 2026-10-21 确认来源为 [USDGO 官网](https://www.usdgo.com/)；具体原始素材 URL 尚未核实。已从官网页脚打开并读取 [Terms and Conditions](https://static.usdgo.com/static/assets/pdf/terms.pdf)（标注 January 2026）：第 4 条仅授予个人、信息用途的网站访问使用许可，未经同意不得修改、复制、抓取或制作网站衍生内容，相关标识权利属于 OSL Group 或其许可方。该条款不是对本项目再分发图标的明确授权；仅注明来源不能补足授权。公开分发前应取得适用许可，或经用户同意改用不复制官方标识的通用占位图形/资产文字；不能仅换个下载网站就认为权利问题已解决。这是发布风险处理建议，不是对具体使用是否构成侵权的法律定性。
 
@@ -68,7 +69,7 @@ Google Fonts 的 [Geist OFL](https://github.com/google/fonts/blob/main/ofl/geist
 
 | 许可证元数据 | 包数 | 初步处理 |
 |---|---:|---|
-| MIT | 522 | 通常保留版权与许可证文本 |
+| MIT | 527 | 通常保留版权与许可证文本 |
 | Apache-2.0 | 48 | 保留许可证及 NOTICE（若上游提供） |
 | MPL-2.0 | 16 | 当前均标记为开发依赖；分发相关文件或修改时保留 MPL 条款和声明 |
 | ISC | 19 | 保留许可文本和版权声明 |

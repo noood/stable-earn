@@ -53,13 +53,13 @@ export function MetricsPanel(props: Pick<ComponentPropsWithoutRef<"section">, "c
   return <section ref={panelRef} className="metrics-panel card mb-4 overflow-hidden" {...props} />;
 }
 
-function MetricLabel({ label, description }: { label: string; description?: string }) {
-  return <p className="text-muted type-caption">{description ? <InfoTooltip trigger="text" label={label}>{description}</InfoTooltip> : label}</p>;
+type MetricLabelProps = { label: string; description?: string };
+
+function MetricLabel({ label, description }: MetricLabelProps) {
+  return <p className="text-muted type-caption">{description ? <InfoTooltip trigger="text" label={label} preferredSide="above">{description}</InfoTooltip> : label}</p>;
 }
 
-export function Metric({ label, description, value, highlight = false, valueTone = "default", motion }: {
-  label: string;
-  description?: string;
+export function Metric({ label, description, value, highlight = false, valueTone = "default", motion }: MetricLabelProps & {
   value: string;
   highlight?: boolean;
   valueTone?: "default" | "danger";
@@ -76,7 +76,7 @@ export function Metric({ label, description, value, highlight = false, valueTone
   </div>;
 }
 
-export function MetricSkeleton({ highlight = false, label, description }: { highlight?: boolean; label?: string; description?: string }) {
+export function MetricSkeleton({ highlight = false, label, description }: Partial<MetricLabelProps> & { highlight?: boolean }) {
   return <div className={`metric-item ${highlight ? "metric-item-highlight" : ""}`}>
     {label ? <MetricLabel label={label} description={description} /> : <span className="skeleton-block skeleton-label" aria-hidden="true" />}
     <span className="skeleton-block skeleton-value" aria-hidden="true" />

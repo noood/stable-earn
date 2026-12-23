@@ -8,8 +8,10 @@ const responses = new WeakMap<Response, { requestId: string; startedAt: number }
 const capabilityProbeRequestLimit = 40;
 const capabilityProbeConcurrencyLimit = 3;
 
-type ProbeRequestStopReason = "request_limit" | "rate_limited";
+type ProbeRequestStopReason = "request_limit" | "rate_limited" | "request_failed";
 type ProbeRequestGuard = {
+  stopOnError: boolean;
+  failedRequestId?: string;
   requestsStarted: number;
   activeRequests: number;
   waiters: Array<() => void>;
@@ -19,8 +21,9 @@ type ProbeRequestGuard = {
 const probeRequestContext = new AsyncLocalStorage<ProbeRequestGuard>();
 
 /** Run one capability scan with bounded outbound requests and no automatic retries. */
-export async function withCapabilityProbeRequestGuard<T>(task: () => Promise<T>) {
+export async function withCapabilityProbeRequestGuard<T>(task: () => Promise<T>, { stopOnError = false } = {}) {
   const guard: ProbeRequestGuard = {
+    stopOnError,
     requestsStarted: 0,
     activeRequests: 0,
     waiters: [],
@@ -33,8 +36,18 @@ export async function withCapabilityProbeRequestGuard<T>(task: () => Promise<T>)
     requestLimit: capabilityProbeRequestLimit,
     concurrencyLimit: capabilityProbeConcurrencyLimit,
     stopReason: guard.stopReason,
+    ...(guard.failedRequestId ? { failedRequestId: guard.failedRequestId } : {}),
     ...(guard.retryAfterSeconds !== undefined ? { retryAfterSeconds: guard.retryAfterSeconds } : {}),
   };
+}
+
+// Only the settings check opts in. Adapters may catch errors internally or
+// switch hosts, so close the queue as soon as a request is known to have failed.
+export function stopCapabilityProbeOnError(requestId?: string) {
+  const guard = probeRequestContext.getStore();
+  if (!guard?.stopOnError || guard.stopReason) return;
+  guard.failedRequestId = requestId;
+  stopProbeRequests(guard, "request_failed");
 }
 
 export async function exchangeFetch(
@@ -44,8 +57,7 @@ export async function exchangeFetch(
 ) {
   const probeGuard = probeRequestContext.getStore();
   let response = await guardedFetch(input, init, 1, probeGuard);
-  // Capability reports are best-effort diagnostics: do not amplify rate limits
-  // or server errors with automatic retries.
+  // Diagnostics never retry a failed request.
   if (probeGuard) return response;
   if (options.retry === false) return response;
   if (!isRetryableStatus(response.status)) return response;
@@ -62,9 +74,19 @@ async function guardedFetch(input: string, init: RequestInit | undefined, reques
   if (!guard) return fetchWithDiagnostics(input, init, requestAttempt);
   await acquireProbeRequestSlot(guard);
   try {
+    if (guard.stopReason) throw new Error(`capability_probe_stopped:${guard.stopReason}`);
+    // Count only requests actually sent, not reserved slots that may be stopped.
+    if (guard.requestsStarted >= capabilityProbeRequestLimit) {
+      stopProbeRequests(guard, "request_limit");
+      throw new Error("capability_probe_stopped:request_limit");
+    }
+    guard.requestsStarted += 1;
     const response = await fetchWithDiagnostics(input, init, requestAttempt);
     if (response.status === 418 || response.status === 429) {
+      if (guard.stopReason !== "rate_limited") guard.failedRequestId = responses.get(response)?.requestId;
       stopProbeRequests(guard, "rate_limited", retryAfterSeconds(response.headers.get("Retry-After")));
+    } else if (!response.ok) {
+      stopCapabilityProbeOnError(responses.get(response)?.requestId);
     }
     return response;
   } finally {
@@ -76,13 +98,8 @@ async function guardedFetch(input: string, init: RequestInit | undefined, reques
 async function acquireProbeRequestSlot(guard: ProbeRequestGuard) {
   while (true) {
     if (guard.stopReason) throw new Error(`capability_probe_stopped:${guard.stopReason}`);
-    if (guard.requestsStarted >= capabilityProbeRequestLimit) {
-      stopProbeRequests(guard, "request_limit");
-      throw new Error("capability_probe_stopped:request_limit");
-    }
     if (guard.activeRequests < capabilityProbeConcurrencyLimit) {
       guard.activeRequests += 1;
-      guard.requestsStarted += 1;
       return;
     }
     await new Promise<void>((resolve) => guard.waiters.push(resolve));
@@ -113,6 +130,7 @@ const knownPaths = new Set([
   "/sapi/v1/simple-earn/locked/list", "/sapi/v1/simple-earn/locked/position",
   "/v5/earn/product", "/v5/earn/position", "/v5/earn/fixed-term/product", "/v5/earn/fixed-term/position",
   "/api/v2/earn/savings/product", "/api/v2/earn/savings/assets", "/api/v2/public/time",
+  "/api/v3/earn/cashplus/subscribe-info",
   "/api/v5/finance/savings/balance",
 ]);
 
@@ -135,6 +153,7 @@ async function fetchWithDiagnostics(input: string, init: RequestInit | undefined
       ...responseDiagnostics(response), durationMs: Date.now() - startedAt }, !response.ok);
     return response;
   } catch (error) {
+    stopCapabilityProbeOnError(requestId);
     syncDiagnostic("exchange_http", { ...target, outcome: diagnosticErrorKind(error, init?.signal?.aborted), durationMs: Date.now() - startedAt }, true);
     throw error;
   }
@@ -147,6 +166,7 @@ export function logExchangePayload(response: Response, body: unknown, rawText = 
   const rawCode = record?.retCode ?? record?.code;
   const apiCode = rawCode === undefined ? "absent" : /^-?\d{1,10}$/.test(String(rawCode)) ? String(rawCode) : "non_numeric";
   const failed = !record || (apiCode !== "absent" && apiCode !== "0" && apiCode !== "00000");
+  if (failed) stopCapabilityProbeOnError(request.requestId);
   syncDiagnostic("exchange_payload", {
     requestId: request.requestId, httpStatus: response.status, apiCode,
     ...(isAccessFailure(response.status) ? { accessReason: accessFailureReason(response.status,
@@ -174,6 +194,7 @@ async function readExchangeBody<T>(response: Response, read: () => Promise<T>, d
     return await read();
   } catch (error) {
     const request = responses.get(response);
+    stopCapabilityProbeOnError(request?.requestId);
     if (request) syncDiagnostic("exchange_body_error", {
       requestId: request.requestId, httpStatus: response.status,
       ...(isAccessFailure(response.status) ? { accessReason: accessFailureReason(response.status, diagnosticText()) } : {}),

@@ -283,3 +283,39 @@ test("successful responses omit missing or malformed upstream traces", async () 
     assert.equal(f.logs[0].httpStatus, 200);
   }
 });
+
+test("settings stop-on-error is isolated from simultaneous best-effort probes and later syncs", async () => {
+  const calls = [];
+  const f = fixture(async (input) => {
+    calls.push(input);
+    return Response.json({ code: "40037" });
+  });
+  const scan = (name, stopOnError) => f.withCapabilityProbeRequestGuard(async () => {
+    const request = async () => f.readExchangeJson(await f.exchangeFetch("https://api.bitget.com/" + name));
+    await request();
+    return Promise.allSettled([request(), request()]);
+  }, { stopOnError });
+  const [settings, maintenance] = await Promise.all([scan("settings", true), scan("maintenance", false)]);
+  assert.equal(settings.stopReason, "request_failed");
+  assert.equal(settings.requestsStarted, 1);
+  assert.ok(settings.result.every((entry) => entry.status === "rejected"));
+  assert.equal(maintenance.stopReason, null);
+  assert.equal(maintenance.requestsStarted, 3);
+  await f.exchangeFetch("https://api.bitget.com/sync");
+  assert.equal(calls.length, 5);
+});
+
+test("an in-flight rate limit takes precedence over an earlier failure for cooldown", async () => {
+  let calls = 0;
+  const f = fixture(async () => {
+    if (++calls === 1) return new Response("", { status: 500 });
+    await Promise.resolve();
+    return new Response("", { status: 429, headers: { "Retry-After": "100" } });
+  });
+  const guarded = await f.withCapabilityProbeRequestGuard(() => Promise.allSettled(
+    Array.from({ length: 10 }, () => f.exchangeFetch("https://api.bitget.com/test")),
+  ), { stopOnError: true });
+  assert.equal(calls, 3);
+  assert.equal(guarded.stopReason, "rate_limited");
+  assert.equal(guarded.retryAfterSeconds, 100);
+});
