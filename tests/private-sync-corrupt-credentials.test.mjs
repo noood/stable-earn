@@ -84,6 +84,11 @@ test("loadCredentialsSettled isolates unreadable rows; strict loadCredentials st
   assert.deepEqual(Object.keys(settled.credentials), ["binance-global"]);
   assert.deepEqual(settled.credentials["binance-global"].apiKey, "BN-KEY");
   assert.deepEqual(settled.unreadable, ["bitget-global"]);
+  const onlyBitget = await credentials.loadCredentialsSettled(f.db, "user", "bitget-global");
+  assert.deepEqual(onlyBitget, { credentials: {}, unreadable: ["bitget-global"] });
+  const onlyBinance = await credentials.loadCredentialsSettled(f.db, "user", "binance-global");
+  assert.deepEqual(onlyBinance.credentials, settled.credentials);
+  assert.deepEqual(onlyBinance.unreadable, []);
   await assert.rejects(credentials.loadCredentials(f.db, "user"));
 });
 

@@ -63,7 +63,6 @@ const privatePositionFieldsByEvent: Record<string, readonly string[]> = {
   bitget_holdings_normalized: ["holdings"],
   bitget_holding_mapping: ["adapterHoldings", "adapterToCatalog", "freshCatalogHoldings", "cachedCatalogHoldings", "finalCatalogHoldings", "finalFallbacks"],
   bitget_fixed_rows: ["positionRowCount", "positionRows"],
-  bitget_capability_probe: ["holdingsApiRowCount", "holdingsApiPages"],
 };
 
 function safeRuntimeRecord(record: DiagnosticRecord) {

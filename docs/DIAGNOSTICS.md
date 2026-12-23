@@ -6,7 +6,7 @@
 
 - `/private` 页面返回静态页面外壳，不在页面路由本身验证应用登录；用户数据 API 会验证应用身份。部署环境可再用 Cloudflare Access 保护页面和 API，配置要求见[部署说明](DEPLOYMENT.md)。
 - 下表的专项探针会使用当前用户已保存的交易所只读凭证调用交易所接口。不要为了探针创建带交易/提现权限的密钥。
-- 专项探针不写入产品、持仓、缓存或历史数据。`bitget-usdgo` 会写入脱敏的应用诊断日志；能力检查器只在检测到平台限流时记录用户冷却时间。
+- API 检测和专项探针都不写入产品、持仓、缓存或历史数据。能力检查器只在检测到平台限流时记录用户冷却时间。
 - 探针是维护/排查入口，不承诺为长期稳定 API；路径会随对应代码版本部署而存在。不要向用户文档或外部服务宣传这些路由。
 - 手动探针可能触发交易所限流。每次排查只运行所需的最窄范围，不要为了单个币种运行全平台检查。
 
@@ -16,32 +16,56 @@
 | --- | --- | --- | --- |
 | 页面启动诊断 | 私有页面 URL 加 `?diagnostics=1`；已有查询参数时用 `&diagnostics=1` | 测量页面启动、账户读取与每日刷新，展示浏览器及服务端计时、资源和可用 D1 指标；含义与限制见[页面启动指标](#页面启动指标与限制)。不提供上游响应正文或交易所子请求明细 | 仅诊断模式返回状态与计时；浏览器内临时显示，不保存或上报面板内容，不改变刷新和页面状态 |
 | 平台能力检查器 | “数据源设置 → API 检测”；`POST /private/api/diagnostics/platform-capabilities` | 检查已知接口的产品、APR 和持仓读取能力 | Bybit 公开产品接口无需凭证，账户接口只使用已配置的凭证。限流时保存用户的冷却时间。报告不写入产品或持仓 |
-| Bitget 产品专项探针 | `GET` 或 `POST /private/api/diagnostics/bitget-products` | 默认检查 Bitget 产品资料；可用 `?asset=USDC&productId=...` 指定单产品容量检查；`?mode=trace&asset=USDC&productId=...` 对照单个产品在上游列表与产品筛选中的状态 | 只读产品接口，不读取持仓；当前 Worker 实例内每用户 30 秒冷却，不保证跨实例或实例重启后仍生效 |
-| Bitget 现金宝 | 「数据源设置 → 配置 API → Bitget 更多操作 → 检查现金宝」；`POST /private/api/diagnostics/bitget-products?mode=cashplus` | 使用已保存的 Bitget 凭证，只请求一次 UTA v3 的 `GET /api/v3/earn/cashplus/subscribe-info`，显示 APR、申购币种或错误码 | 与 Bitget 产品专项探针共用冷却；只读产品资料，不读取持仓、不写入同步数据 |
+| Bitget 单产品诊断 | `GET` 或 `POST /private/api/diagnostics/bitget-products`，必填币种和产品 ID | 核对[产品筛选、利率档位和申购额度](#bitget-单产品诊断) | 不读持仓。每次最多两次只读请求，当前 Worker 实例内每用户冷却 30 秒 |
 | Binance 定期产品专项探针 | `GET` 或 `POST /private/api/diagnostics/binance-locked-products` | 检查已配置 Binance Global/Bahrain 账号的定期产品 APR、额度和申购状态；不会请求持仓 | 每个已配置账号最多一次产品列表请求；当前 Worker 实例内每用户 30 秒冷却，不保证跨实例或实例重启后仍生效 |
 | Binance 活期档位专项探针 | `GET` 或 `POST /private/api/diagnostics/binance-usdc-tiers?asset=USDC` | 检查指定币种的活期 APR 档位。支持 USDC、USDT、BTC，默认 USDC | 每个已配置 Binance 账号最多一次公开产品列表请求，不读持仓或写业务数据。当前 Worker 实例内，同一用户正在检查其他币种时返回 429，开始检查后的 30 秒内也限制再次发起。跨实例和重启后无法保证此限制 |
-| Bitget USDGO 专项探针 | `POST /private/api/diagnostics/bitget-usdgo` | 一次读取 Bitget USDGO 产品与持仓接口能力，返回脱敏状态/计数 | 不写 D1 业务数据；会记录脱敏应用诊断字段；没有跨请求冷却 |
 
 所有专项探针都要求应用登录。表中三个支持 GET 的入口还要确认请求来自当前应用，避免其他页面借用登录状态消耗交易所请求额度。请在已登录的同源页面发起请求。GET 需要与目标地址同源的 `Origin`，或在没有该头时提供 `Sec-Fetch-Site: same-origin`。如果带有 `Sec-Fetch-Site`，其值必须为 `same-origin`。地址栏直接打开、同站其他子域名发起、来源缺失或互相矛盾的请求都会被拒绝。POST 始终需要匹配的 `Origin`。
 
 ## API 检测遇到错误时
 
-1. 先在服务端读取并校验已保存的凭证。任何已配置账户的凭证无法读取或缺少必填项时，返回 409 并列出相关平台。此时不会向交易所发送请求，包括公开产品请求。
+1. 先在服务端读取并校验已保存的凭证。检查范围内已配置账户的凭证无法读取或缺少必填项时，返回 409 并列出相关平台。此时不会向交易所发送请求，包括公开产品请求。
 2. 凭证可读后，最多同时发送 3 个只读请求，单次最多 40 个。确认网络请求失败、平台拒绝访问或响应无法解析时，停止发出后续请求，已发出的请求可能仍会完成。页面显示平台、可确认的原因和处理建议，不返回原始错误或凭证。触发平台限流时保留冷却倒计时。
 3. 未配置、不支持、没有产品或没有持仓均不触发停止。接口成功但个别字段不完整时，报告仍可标为部分返回。检测中止后不提供报告下载，重试会重新检查全部适用接口。
 
-上述停止规则仅用于设置页的 API 检测。日常同步和专项探针仍按各自的规则处理。
+以上规则适用于全量和指定范围的 API 检测。现金宝的账户模式限制见下文。日常同步和单产品诊断按各自的规则处理。
 
 ## 如何选择
 
 1. 页面打不开、启动卡住或 UI 显示初始化错误：先用页面启动诊断；它只能说明浏览器到应用接口的状态，不能证明上游交易所实际返回了什么。
 2. 要确认项目内已知 API 能力或多平台同步状态：从设置页运行平台能力检查器。它范围较广，只有确实需要跨平台盘点时才运行。
-3. 已把问题缩小到某平台/币种/产品时：选择上表对应的专项探针，避免重复运行通用检查器。
+3. 排查单个平台或币种时，优先缩小通用检测范围。只有需要核对具体产品的筛选过程或额外查询申购详情时，才使用 Bitget 单产品诊断。
 4. 要判断线上上游响应内容：以应用明确记录且脱敏的诊断字段为证据；Worker 请求日志中的 URL、HTTP 状态或 `outcome=ok` 本身不能说明产品数据字段是否正确。
 
-Bitget USDC 单产品追踪只请求一次产品列表，报告目标 ID 是否在原始列表、筛选条件及不带持仓时的选择结果，或安全分类的请求错误；不返回完整列表或凭证。VIP 产品是否保留还可能取决于持仓，此探针不检查持仓。列表中没有目标只证明本次指定请求未返回，不能单独证明产品下架、接口有缺陷或其他请求条件也没有该产品。探针检查的是运行时刻的结果，不能还原过去未记录的响应。
+## Bitget 通用检测
 
-现金宝检测仅在 Bitget 已配置时从平台行发起。它区分有数据、成功但空、部分返回和请求失败。失败时返回可安全展示的 HTTP 状态和 Bitget 数字错误码，便于核对当前凭证的权限。现金宝产品接口要求 UTA 管理的读取权限，见[官方文档](https://www.bitget.com/docs/catalog/earn/cashplus#get-cash-subscribe-info)。
+页面只保留「数据源设置 → API 检测 → 检测」。内部排查时，在同一个 `POST /private/api/diagnostics/platform-capabilities` 地址后加查询参数。以下示例都要求登录和同源请求。
+
+| 要查什么 | 查询参数 | Bitget 请求范围 |
+| --- | --- | --- |
+| 所有平台 | 不加参数 | 四种币的 Savings 产品、活期与定期持仓、现金宝 |
+| 只查 Bitget | `?accountId=bitget-global` | 同上，只读取 Bitget 的凭证 |
+| 只查 USDGO | `?accountId=bitget-global&asset=USDGO` | 一次该币产品列表，活期和定期持仓各一组分页，不查现金宝 |
+| 只查现金宝 | `?accountId=bitget-global&productType=cashplus` | 一次申购信息，不查 Savings 或持仓 |
+
+币种支持 USDT、USDC、USDGO、BTC。每个币种只查一次 Savings 产品列表，按返回的期限区分活期和定期。持仓接口按期限返回整个账户的分页，各币种共用同一次读取。报告中的持仓项仅给出接口状态，不展示是否有持仓、持仓数量、持仓产品 ID 或金额。无效参数返回 400，不会扩大查询范围。同一用户在当前实例中同时请求相同范围时共用一次检查，范围不同时返回 409。
+
+### 如何读报告
+
+- `checks` 记录普通活期和定期，默认全量 112 项，单查 Bitget 16 项，单查一种币 4 项。产品的 `empty` 表示这次没返回该币该期限的产品。持仓的 `checked` 只说明接口调用成功。
+- 产品行的 `aprStatus`、`capacityStatus` 和 `tierStructureStatus` 分别表示利率、额度和档位结构是否可用。若某档利率缺失，保留可读的区间和其他档位，缺失档不填 `apy`。明确返回的 0% 保留为 `0`。
+- `additionalChecks` 单列现金宝（`productType: "cashplus"`），不计入上述项数。只查现金宝时 `checks` 为空。现金宝仅探测，不加入日常同步或收益计算。
+- 现金宝使用 [Bitget UTA 申购信息](https://www.bitget.com/docs/catalog/earn/cashplus#get-cash-subscribe-info) 的 `GET /api/v3/earn/cashplus/subscribe-info`，需要统一账户管理读取权限。`result.aprPercent` 以百分数表示，`4.5` 表示 4.5%。`result.coins` 只列申购币种，不把收益来源币种加入列表。申购列表为空记为 `empty`，列表缺失、币种无效或有币种却缺少可读 APR 时记为 `partial`。
+- 现金宝在其他检查完成后执行，共用 40 次请求上限。仅该接口返回 Bitget `40084`（HTTP 400 或 200）时，记录 `not_applicable`（当前账户模式不适用），保留错误码并允许下载。凭证、权限、网络错误和平台限流仍按通用规则处理。未配置时不请求，记录 `not_configured`。
+
+## Bitget 单产品诊断
+
+仅供内部排查。用 `GET` 或 `POST /private/api/diagnostics/bitget-products?asset=USDC&productId=123`，把示例参数换成目标币种和 Bitget 原始数字 ID（1–24 位）。若定期产品的报告 ID 为 `123@7d`，传 `123`。四种币与通用检测相同。
+
+1. 通过 `GET /api/v2/earn/savings/product` 读取该币种的 `available_and_held` 列表。`product_not_in_response` 只说明本次列表没有这个 ID，无法据此断定产品下架。`product_in_response` 时检查匹配币种、期限、VIP、下线状态及利率档位。
+2. `selection` 和 `selectedWithoutHoldings` 说明不考虑持仓时适配器如何筛选。下线或 VIP 专属产品可能被排除。实际页面还受持仓、缓存和[目录门槛](DATA-STATES.md#目录与身份)影响。诊断不读取这些账户数据。
+3. 需要核对申购额度时在同一次请求加 `&capacity=1`。只有目标币种和产品 ID 唯一匹配、期限身份有效时，才按实际活期或定期追加一次 `GET /api/v2/earn/savings/subscribe-info`。同一 ID 对应多条时返回 `ambiguous_product`，不猜测期限。申购详情失败时保留列表检查结果，单独看 `capacity.status`。不自动抽样。
+4. `singleMinAmount` 和 `singleMaxAmount` 是单笔申购限制。`remainingAmount` 的适用范围未确认，不当作高息额度或持仓，详见[额度规则](API-APR-CAPACITY-RULES.md)。
 
 ## 私人页服务端读取日志
 
@@ -88,9 +112,8 @@ Bitget USDC 单产品追踪只请求一次产品列表，报告目标 ID 是否�
 - 页面诊断：`app/components/startup-diagnostics.tsx`；`e2e/private-shell.spec.mjs`
 - 服务端读取与数据库初始化诊断：`lib/startup-timing.ts`、`lib/db.ts`；`tests/startup-timing.test.mjs`、`tests/database-init-diagnostics.test.mjs`
 - 平台能力检查器：`lib/platform-capability-probe.ts`、`app/private/api/diagnostics/platform-capabilities/route.ts`；`tests/platform-capability-probe.test.mjs`、`tests/platform-capability-probe-route.test.mjs`
-- Bitget 产品：`app/private/api/diagnostics/bitget-products/route.ts`；`tests/bitget-product-evidence.test.mjs`
+- Bitget 单产品诊断与通用检测共用 `lib/integrations/bitget.ts`。单产品入口见 `app/private/api/diagnostics/bitget-products/route.ts`，测试见 `tests/bitget-product-evidence.test.mjs` 和 `tests/bitget-probe.test.mjs`。
 - Binance 定期产品：`app/private/api/diagnostics/binance-locked-products/route.ts`；`tests/binance-locked-product-diagnostic-route.test.mjs`
 - Binance 活期档位：`app/private/api/diagnostics/binance-usdc-tiers/route.ts`；`tests/binance-usdc-tier-diagnostic-route.test.mjs`
-- Bitget USDGO：`app/private/api/diagnostics/bitget-usdgo/route.ts`；`tests/bitget-usdgo-probe-route.test.mjs`
 
 添加、改名或删除诊断入口时，同步更新本索引和对应测试；若专项探针不再使用，应在同一变更中审查并移除其路由、实现和测试，避免留下无法解释的入口。

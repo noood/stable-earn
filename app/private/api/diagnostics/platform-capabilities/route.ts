@@ -2,17 +2,34 @@ import type { D1Database } from "@cloudflare/workers-types";
 import { NextResponse } from "next/server";
 import { credentialAccounts, loadCredentialsSettled } from "@/lib/credentials";
 import { getDatabase, getUserIdentity } from "@/lib/db";
-import { probePlatformCapabilities } from "@/lib/platform-capability-probe";
+import { isAsset } from "@/lib/domain";
+import { probePlatformCapabilities, type CapabilityProbeScope } from "@/lib/platform-capability-probe";
 import { isSameOriginMutation, privateResponseHeaders } from "@/lib/request-security";
 
 export const dynamic = "force-dynamic";
 
-const activeCapabilityProbes = new Map<string, ReturnType<typeof runCapabilityProbe>>();
+const activeCapabilityProbes = new Map<string, { key: string; promise: ReturnType<typeof runCapabilityProbe> }>();
 const fallbackCooldownSeconds = 60;
 
-async function runCapabilityProbe(userId: string, db: D1Database) {
-  const { credentials, unreadable } = await loadCredentialsSettled(db, userId);
+// An invalid narrow query must never fall back to an all-platform scan.
+function requestedScope(params: URLSearchParams): CapabilityProbeScope | undefined | null {
+  if (!params.size) return undefined;
+  const accountId = params.get("accountId");
+  if (accountId !== "bitget-global" || params.getAll("accountId").length !== 1) return null;
+  if (params.size === 1) return { accountId };
+  if (params.size !== 2) return null;
+  const asset = params.get("asset");
+  if (isAsset(asset)) return { accountId, asset };
+  if (params.get("productType") === "cashplus") return { accountId, productType: "cashplus" };
+  return null;
+}
+
+async function runCapabilityProbe(userId: string, db: D1Database, scope?: CapabilityProbeScope) {
+  const { credentials, unreadable } = scope
+    ? await loadCredentialsSettled(db, userId, scope.accountId)
+    : await loadCredentialsSettled(db, userId);
   const invalid = credentialAccounts.filter(({ id, requiresPassphrase }) => {
+    if (scope && id !== scope.accountId) return false;
     const saved = credentials[id];
     if (!saved) return unreadable.includes(id);
     const fields = [saved.apiKey, saved.apiSecret, ...(requiresPassphrase ? [saved.passphrase] : [])];
@@ -22,19 +39,20 @@ async function runCapabilityProbe(userId: string, db: D1Database) {
     const platforms = invalid.map(({ label }) => label).join("、");
     return { error: `${platforms} 凭证无法读取，API 检测未开始。请检查 API 配置。`, status: 409 };
   }
-  return probePlatformCapabilities(credentials);
+  return probePlatformCapabilities(credentials, scope);
 }
 
-function getOrStartCapabilityProbe(userId: string, db: D1Database) {
+function getOrStartCapabilityProbe(userId: string, db: D1Database, scope?: CapabilityProbeScope) {
+  const key = JSON.stringify(scope ?? null);
   const active = activeCapabilityProbes.get(userId);
-  if (active) return active;
+  if (active) return active.key === key ? active.promise : { error: "已有其他范围的 API 检测正在进行，请稍后再试。", status: 409 };
 
-  const probe = runCapabilityProbe(userId, db);
-  activeCapabilityProbes.set(userId, probe);
-  void probe.finally(() => {
-    if (activeCapabilityProbes.get(userId) === probe) activeCapabilityProbes.delete(userId);
+  const promise = runCapabilityProbe(userId, db, scope);
+  activeCapabilityProbes.set(userId, { key, promise });
+  void promise.finally(() => {
+    if (activeCapabilityProbes.get(userId)?.promise === promise) activeCapabilityProbes.delete(userId);
   }).catch(() => undefined);
-  return probe;
+  return promise;
 }
 
 function cooldownResponse(remainingSeconds: number) {
@@ -50,6 +68,9 @@ export async function POST(request: Request) {
   if (!identity) return NextResponse.json({ error: "请先登录。" }, { status: 401, headers: privateResponseHeaders });
   if (!isSameOriginMutation(request)) return NextResponse.json({ error: "请求来源无效。" }, { status: 403, headers: privateResponseHeaders });
 
+  const scope = requestedScope(new URL(request.url).searchParams);
+  if (scope === null) return NextResponse.json({ error: "API 检测范围无效。" }, { status: 400, headers: privateResponseHeaders });
+
   try {
     const db = await getDatabase();
     const cooldown = await db.prepare(`SELECT cooldown_until FROM capability_probe_cooldowns WHERE user_id = ?`)
@@ -58,7 +79,7 @@ export async function POST(request: Request) {
       return cooldownResponse(Math.ceil((cooldown.cooldown_until - Date.now()) / 1000));
     }
 
-    const report = await getOrStartCapabilityProbe(identity.userId, db);
+    const report = await getOrStartCapabilityProbe(identity.userId, db, scope);
     if (report.error !== undefined) {
       return NextResponse.json({ error: report.error }, { status: report.status, headers: privateResponseHeaders });
     }

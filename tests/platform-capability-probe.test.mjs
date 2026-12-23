@@ -45,6 +45,7 @@ function loadProbe({ malformedNumbers = false } = {}) {
       },
     },
     "@/lib/integrations/bitget": {
+      probeBitgetCashPlusProduct: async () => ({ status: "returned", aprPercent: 4.5, coins: ["USDT", "USDC"] }),
       probeBitgetAssets: async (_credential, assets) => assets.map((asset) => {
         const malformed = malformedNumbers && asset === "USDT";
         return {
@@ -153,7 +154,10 @@ test("capability probe returns all scopes without exposing holding amounts or cr
   assert.equal(json.includes("hasPositiveHolding"), false);
   assert.equal(json.includes("identityComparison"), false);
   assert.equal(json.includes("onchain_earn"), false);
-  assert.equal("additionalProbes" in result, false);
+  assert.equal(result.additionalChecks.length, 1);
+  assert.equal(result.additionalChecks[0].productType, "cashplus");
+  assert.equal(result.additionalChecks[0].dailySyncStatus, "仅探测");
+  assert.deepEqual(result.additionalChecks[0].result.coins, ["USDT", "USDC"]);
   assert.equal(getOnchainCalls(), 0);
 
   const check = (accountId, asset, productType, item) => result.checks.find((entry) => (
@@ -228,6 +232,8 @@ test("capability probe returns all scopes without exposing holding amounts or cr
   assert.equal(mexc.regionalEvidence.every((entry) => entry.apiSupport === "不支持"), true);
 
   const withoutCredentials = await probe({});
+  assert.equal(withoutCredentials.additionalChecks[0].result.status, "not_configured");
+  assert.equal(withoutCredentials.additionalChecks[0].result.checkedAt, null);
   const euFlexibleHolding = withoutCredentials.checks.find((entry) => entry.accountId === "bybit-eu" && entry.asset === "USDC" && entry.productType === "flexible" && entry.item === "holding");
   const euFixedHolding = withoutCredentials.checks.find((entry) => entry.accountId === "bybit-eu" && entry.asset === "USDC" && entry.productType === "fixed" && entry.item === "holding");
   assert.equal(euFlexibleHolding.result.status, "unsupported");
@@ -408,4 +414,159 @@ test("an exchange rate limit in an HTTP 200 response also triggers cooldown", as
   const result = await load("@/lib/platform-capability-probe").probePlatformCapabilities({});
   assert.equal(result.requestSafety.stopReason, "rate_limited");
   assert.equal(result.requestSafety.rateLimitedPlatform, "Bybit Global");
+});
+
+const bitgetTarget = { accountId: "bitget-global" };
+const cashPlusPath = "/api/v3/earn/cashplus/subscribe-info";
+const bitgetCredentials = { "bitget-global": { apiKey: "private-key", apiSecret: "private-secret", passphrase: "private-pass" } };
+
+function bitgetProbe({ cashPlus, savings, assetPages = 1 } = {}) {
+  const requests = [];
+  const load = moduleLoader({}, { fetch: async (input) => {
+    const url = new URL(input);
+    requests.push(url);
+    if (url.pathname.startsWith("/v5/earn/")) return Response.json({ retCode: 0, result: { list: [] } });
+    if (url.pathname === cashPlusPath) return cashPlus();
+    if (url.pathname === "/api/v2/earn/savings/product") {
+      return savings ? savings() : Response.json({ code: "00000", data: [] });
+    }
+    if (url.pathname === "/api/v2/earn/savings/assets") {
+      const page = Number(url.searchParams.get("idLessThan") ?? 0) + 1;
+      const periodType = url.searchParams.get("periodType");
+      const row = { productCoin: "USDGO", productId: "private-product", holdAmount: "123.45", periodType, period: "7d" };
+      return Response.json({ code: "00000", data: { resultList: Array(page < assetPages ? 100 : 1).fill(row), endId: String(page) } });
+    }
+    throw new Error("unexpected request");
+  } });
+  return { requests, run: load("@/lib/platform-capability-probe").probePlatformCapabilities };
+}
+
+test("Cash+ 40084 is scoped to the last quote and leaves the whole report downloadable", async () => {
+  for (const status of [400, 200]) {
+    const { run, requests } = bitgetProbe({
+      cashPlus: () => Response.json({ code: "40084", msg: "private-upstream" }, { status }),
+    });
+    const report = await run(bitgetCredentials);
+    assert.equal(report.checkedItemCount, 112);
+    assert.equal(report.requestSafety.stopReason, null);
+    assert.equal(report.requestSafety.requestsStarted, requests.length);
+    assert.deepEqual(report.apiFailureSummary, []);
+    assert.equal(requests.filter((url) => url.pathname === cashPlusPath).length, 1);
+    assert.equal(requests.at(-1).pathname, cashPlusPath);
+    assert.equal(requests.filter((url) => url.pathname.endsWith("/savings/product")).length, 4);
+    assert.equal(requests.filter((url) => url.pathname.endsWith("/savings/assets")).length, 2);
+    assert.equal(requests.some((url) => url.pathname.endsWith("/savings/subscribe-info")), false);
+    const [quote] = report.additionalChecks;
+    assert.equal(quote.api.path, cashPlusPath);
+    assert.equal(quote.result.checkedAt, report.generatedAt);
+    assert.equal(quote.result.status, "not_applicable");
+    assert.equal(quote.result.label, "当前账户模式不适用");
+    assert.equal(quote.result.httpStatus, status);
+    assert.equal(quote.result.apiCode, "40084");
+    assert.doesNotMatch(JSON.stringify(report), /private-|123\.45|hasPositiveHolding/);
+  }
+});
+
+test("a narrow Bitget coin scan only queries its product list and the shared holding pages", async () => {
+  for (const asset of ["USDT", "USDC", "USDGO", "BTC"]) {
+    const { run, requests } = bitgetProbe();
+    const report = await run({ ...bitgetCredentials, "binance-global": bitgetCredentials["bitget-global"] }, { ...bitgetTarget, asset });
+    assert.equal(report.checkedItemCount, 4);
+    assert.equal(report.checkedScopeCount, 2);
+    assert.equal(report.requestSafety.requestsStarted, 3);
+    assert.deepEqual(report.additionalChecks, []);
+    assert.ok(report.checks.every((check) => check.accountId === "bitget-global" && check.asset === asset));
+    assert.ok(report.checks.every((check) => check.result.status === (check.item === "holding" ? "checked" : "empty")));
+    assert.equal(requests.length, 3);
+    assert.ok(requests.every((url) => url.host === "api.bitget.com"));
+    assert.equal(requests.find((url) => url.pathname.endsWith("/product")).searchParams.get("coin"), asset);
+    assert.doesNotMatch(JSON.stringify(report), /private-|123\.45|hasPositiveHolding/);
+  }
+});
+
+test("Cash+ only uses a single request and exposes subscription coins, never balances or the profit source", async () => {
+  for (const [data, status] of [
+    [{ cashPlusApr: "0.045", subscribeCoinList: [{ coin: "USDT", balance: "private" }, { coin: "USDC" }] }, "returned"],
+    [{ subscribeCoinList: [] }, "empty"],
+    [{ subscribeCoinList: [{ coin: "USDT" }] }, "partial"],
+    [{ cashPlusApr: "0.045" }, "partial"],
+  ]) {
+    const { run, requests } = bitgetProbe({
+      cashPlus: () => Response.json({ code: "00000", data: { ...data, profitSourceCoin: "USDGO" } }),
+    });
+    const report = await run(bitgetCredentials, { ...bitgetTarget, productType: "cashplus" });
+    assert.deepEqual(requests.map((url) => url.pathname), [cashPlusPath]);
+    assert.deepEqual(report.checks, []);
+    const { result } = report.additionalChecks[0];
+    assert.equal(result.status, status);
+    assert.equal(result.complete, status !== "partial");
+    if (status === "returned") {
+      assert.equal(result.aprPercent, 4.5);
+      assert.deepEqual(result.coins, ["USDT", "USDC"]);
+    }
+    assert.doesNotMatch(JSON.stringify(report), /private|USDGO/);
+  }
+});
+
+test("Cash+ does not bypass real errors, rate limits or the common request budget", async () => {
+  for (const [response, expected] of [
+    [() => Response.json({ code: "40014", msg: "private" }, { status: 400 }), /权限不足/],
+    [() => Response.json({ code: "40084" }, { status: 403 }), /拒绝访问/],
+    [() => { throw new TypeError("private"); }, /连接失败/],
+    [() => new Response("private", { status: 200 }), /返回的数据无法读取/],
+  ]) {
+    const { run } = bitgetProbe({ cashPlus: response });
+    const result = await run(bitgetCredentials, bitgetTarget);
+    assert.equal(result.status, 502);
+    assert.match(result.error, expected);
+    assert.doesNotMatch(result.error, /private/);
+  }
+  const failed = bitgetProbe({ savings: () => Response.json({ code: "40084" }, { status: 400 }) });
+  assert.equal((await failed.run(bitgetCredentials, bitgetTarget)).status, 502);
+  assert.equal(failed.requests.some((url) => url.pathname === cashPlusPath), false);
+  const limited = bitgetProbe({ cashPlus: () => Response.json({ code: "429" }, { status: 429, headers: { "Retry-After": "88" } }) });
+  const report = await limited.run(bitgetCredentials, bitgetTarget);
+  assert.equal(report.requestSafety.stopReason, "rate_limited");
+  assert.equal(report.requestSafety.retryAfterSeconds, 88);
+  assert.equal(report.requestSafety.rateLimitedPlatform, "Bitget");
+  const budget = bitgetProbe({ assetPages: 18 });
+  const stopped = await budget.run(bitgetCredentials, bitgetTarget);
+  assert.equal(budget.requests.length, 40);
+  assert.equal(stopped.requestSafety.stopReason, "request_limit");
+  assert.equal(stopped.additionalChecks[0].result.status, "not_checked");
+  assert.equal(budget.requests.some((url) => url.pathname === cashPlusPath), false);
+});
+
+test("Bitget product fields distinguish missing rates from an actual zero in the shared report", async () => {
+  const { run } = bitgetProbe({ savings: () => Response.json({ code: "00000", data: [null, "0"].map((currentApy, index) => ({
+    coin: "USDGO", periodType: "flexible", productId: String(index + 1), apyType: "single",
+    apyList: [{ minStepVal: "0", maxStepVal: "300", currentApy }],
+  })) }) });
+  const report = await run(bitgetCredentials, { ...bitgetTarget, asset: "USDGO" });
+  const product = report.checks.find((entry) => entry.productType === "flexible" && entry.item === "product_apr");
+  assert.equal(product.result.status, "returned");
+  const [missing, zero] = product.result.rows;
+  assert.equal(missing.rateShape, "no_rate");
+  assert.equal(missing.aprStatus, "unavailable");
+  assert.equal(missing.tiers[0].apy, undefined);
+  assert.equal(missing.tiers[0].max, 300);
+  assert.equal(zero.aprStatus, "available");
+  assert.equal(zero.tiers[0].apy, 0);
+});
+
+test("one unreadable Bitget tier preserves the other observed rates in their sorted ranges", async () => {
+  const { run } = bitgetProbe({ savings: () => Response.json({ code: "00000", data: [{
+    coin: "USDC", periodType: "flexible", productId: "123", apyType: "ladder",
+    apyList: [
+      { minStepVal: "300", maxStepVal: "-1", currentApy: null },
+      { minStepVal: "0", maxStepVal: "300", currentApy: "6.66" },
+    ],
+  }] }) });
+  const report = await run(bitgetCredentials, { ...bitgetTarget, asset: "USDC" });
+  const { result } = report.checks.find((entry) => entry.productType === "flexible" && entry.item === "product_apr");
+  assert.equal(result.rows[0].aprStatus, "unavailable");
+  assert.deepEqual(result.rows[0].tiers, [
+    { min: 0, max: 300, apy: 6.66 },
+    { min: 300, max: null, maxStatus: "unlimited" },
+  ]);
 });

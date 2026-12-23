@@ -33,8 +33,8 @@ test("Bitget USDGO capability probe checks products and holdings without returni
     },
   });
 
-  const { probeBitgetAsset } = load("@/lib/integrations/bitget");
-  const result = await probeBitgetAsset({ apiKey: "key", apiSecret: "secret", passphrase: "pass" }, "USDGO");
+  const { probeBitgetAssets } = load("@/lib/integrations/bitget");
+  const [result] = await probeBitgetAssets({ apiKey: "key", apiSecret: "secret", passphrase: "pass" }, ["USDGO"]);
 
   assert.equal(result.productApi.status, "partial");
   assert.equal(result.productApi.diagnostic, "product_scope_mismatch");
@@ -44,15 +44,9 @@ test("Bitget USDGO capability probe checks products and holdings without returni
   assert.equal(result.productApi.rows[0].eligibleForMonitoring, true);
   assert.equal(result.productApi.rows[1].eligibleForMonitoring, false);
   assert.equal("eligibleForMonitoring" in result.productApi.rows[2], false);
-  assert.equal(result.holdingsApi.status, "complete");
-  assert.equal(result.holdingsApi.rowCount, 1);
-  assert.equal(result.holdingsApi.rows[0].hasPositiveHolding, true);
-  assert.equal("holdAmount" in result.holdingsApi.rows[0], false);
-  assert.equal(result.fixedHoldingsApi.status, "complete");
-  assert.equal(result.fixedHoldingsApi.rowCount, 1);
-  assert.equal(result.fixedHoldingsApi.rows[0].period, "7d");
-  assert.equal(result.fixedHoldingsApi.rows[0].hasPositiveHolding, true);
-  assert.equal("holdAmount" in result.fixedHoldingsApi.rows[0], false);
+  assert.deepEqual(result.holdingsApi, { status: "complete", complete: true });
+  assert.deepEqual(result.fixedHoldingsApi, { status: "complete", complete: true });
+  assert.doesNotMatch(JSON.stringify(result), /hasPositiveHolding|holdAmount|usdc-position|42\.5/);
   assert.equal(requests.filter((url) => url.pathname.endsWith("/savings/assets")).length, 2);
   const productRequest = requests.find((url) => url.pathname.endsWith("/savings/product"));
   assert.equal(productRequest.searchParams.get("coin"), "USDGO");
@@ -109,9 +103,9 @@ test("Bitget fixed product probe matches daily-sync duplicate identity classific
       logExchangePayload: () => {},
     },
   });
-  const { probeBitgetAsset } = load("@/lib/integrations/bitget");
+  const { probeBitgetAssets } = load("@/lib/integrations/bitget");
 
-  const result = await probeBitgetAsset({ apiKey: "key", apiSecret: "secret", passphrase: "pass" }, "USDT");
+  const [result] = await probeBitgetAssets({ apiKey: "key", apiSecret: "secret", passphrase: "pass" }, ["USDT"]);
 
   assert.equal(result.productApi.status, "partial");
   assert.equal(result.productApi.diagnostic, "duplicate_fixed_product_identity");

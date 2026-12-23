@@ -41,7 +41,6 @@ type CapabilityReport = {
 };
 
 type CredentialFeedback = { location: "form" | "list"; text: string; error?: boolean };
-type CashPlusFeedback = { phase: "checking" } | { phase: "done"; text: string; error: boolean };
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -103,7 +102,6 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
   const [passphrase, setPassphrase] = useState("");
   const [busy, setBusy] = useState(false);
   const [apiCheckState, setApiCheckState] = useState(initialApiCheckUiState);
-  const [cashPlusFeedback, setCashPlusFeedback] = useState<CashPlusFeedback | null>(null);
   const [capabilityReport, setCapabilityReport] = useState<CapabilityReport | null>(null);
   const [rateLimitDetected, setRateLimitDetected] = useState(false);
   const [retryWaitSeconds, setRetryWaitSeconds] = useState(0);
@@ -227,7 +225,6 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
     setPassphrase("");
     setSelectedId(null);
     setMessage(null);
-    setCashPlusFeedback(null);
   }, []);
 
   const selected = status?.sources.find((source) => source.id === selectedId) ?? null;
@@ -239,7 +236,6 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
   }
 
   function confirmConfigured(accountId: string, configured: boolean) {
-    if (accountId === "bitget-global") setCashPlusFeedback(null);
     setStatus((current) => current && {
       ...current,
       sources: current.sources.map((source) => source.id === accountId ? { ...source, configured } : source),
@@ -296,36 +292,6 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
       setRemovalError(error instanceof Error ? error.message : "移除失败，请稍后重试。");
     } finally {
       setBusy(false);
-    }
-  }
-
-  async function checkCashPlus() {
-    const failure = "现金宝检测失败，请稍后重试。";
-    setCashPlusFeedback({ phase: "checking" });
-    try {
-      const result = await submitSettings("/private/api/diagnostics/bitget-products?mode=cashplus", {
-        method: "POST", cache: "no-store",
-      }, failure);
-      if (result?.status === "request_failed") {
-        const codes = [
-          typeof result.httpStatus === "number" ? `HTTP ${result.httpStatus}` : null,
-          typeof result.apiCode === "string" && /^\d{1,10}$/.test(result.apiCode) ? `Bitget ${result.apiCode}` : null,
-        ].filter(Boolean).join("，");
-        throw new Error(result.errorKind === "timeout" ? "现金宝 API 请求超时，请稍后重试。"
-          : codes ? `现金宝 API 请求失败（${codes}）。` : "现金宝 API 请求失败，请稍后重试。");
-      }
-
-      const status = result?.status;
-      if (status !== "returned" && status !== "empty" && status !== "partial") throw new Error(failure);
-      const detail = [
-        typeof result?.aprPercent === "number" ? `APR ${result.aprPercent.toFixed(2)}%` : null,
-        Array.isArray(result?.coins) && result.coins.length > 0 ? `申购币种 ${result.coins.join("、")}` : null,
-      ].filter(Boolean).join(" · ");
-      const summary = status === "empty" ? "现金宝查询成功，未返回申购币种。"
-        : status === "partial" ? "现金宝部分数据未返回。" : "现金宝检测成功。";
-      setCashPlusFeedback({ phase: "done", text: detail ? `${summary}${detail}` : summary, error: status === "partial" });
-    } catch (error) {
-      setCashPlusFeedback({ phase: "done", text: error instanceof Error ? error.message : failure, error: true });
     }
   }
 
@@ -402,7 +368,7 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
   }
 
   const probingCapabilities = apiCheckState.phase === "checking";
-  const modalBusy = busy || walletBusy || probingCapabilities || cashPlusFeedback?.phase === "checking";
+  const modalBusy = busy || walletBusy || probingCapabilities;
   const retryWaitLabel = formatRetryWait(retryWaitSeconds);
 
   const removalDialog = pendingWalletRemoval ? (
@@ -434,7 +400,6 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
           {status?.sources.map((source) => {
             const account = accounts.find((item) => item.id === source.id);
             const isSelected = selected?.id === source.id;
-            const canCheckCashPlus = source.id === "bitget-global" && source.configured;
             const statusLabel = source.configured ? "已配置" : "未配置";
             const statusClass = source.configured ? "status-chip-highlight" : "status-chip-muted";
             const openEditor = () => {
@@ -446,12 +411,8 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
             return (
               <SourceRow key={source.id} account={account} label={source.label} statusLabel={statusLabel} statusClass={statusClass} description={source.syncDescription} actions={<>
                 {!source.configured && <ActionButton variant="secondary" disabled={modalBusy || isSelected} onClick={openEditor}>添加</ActionButton>}
-                {source.configured && <SourceRowMenu label={source.label} updateLabel="更新 API 配置" removeLabel="移除 API 配置" disabled={modalBusy || isSelected} onUpdate={openEditor} onRemove={() => { setRemovalError(null); setMessage(null); setPendingRemoval(source); setRemovalOpen(true); }}
-                  extraAction={canCheckCashPlus ? { label: "检查现金宝", run: () => void checkCashPlus() } : undefined} />}
+                {source.configured && <SourceRowMenu label={source.label} updateLabel="更新 API 配置" removeLabel="移除 API 配置" disabled={modalBusy || isSelected} onUpdate={openEditor} onRemove={() => { setRemovalError(null); setMessage(null); setPendingRemoval(source); setRemovalOpen(true); }} />}
               </>}>
-                {canCheckCashPlus && cashPlusFeedback && <FeedbackPanel className="mt-3" tone={cashPlusFeedback.phase === "done" && cashPlusFeedback.error ? "danger" : "neutral"}>
-                  {cashPlusFeedback.phase === "checking" ? "正在检查现金宝…" : cashPlusFeedback.text}
-                </FeedbackPanel>}
                 <SourceEditor open={isSelected}>
                   <form className="api-credential-form mt-4 space-y-4" onSubmit={(event) => { event.preventDefault(); if (isSelected && !modalBusy) void save(); }} autoComplete="off">
                     <div>
@@ -568,7 +529,7 @@ function SourceListSkeleton({ label, rows, showAction = false }: { label: string
   </div>;
 }
 
-function SourceRowMenu({ label, updateLabel, removeLabel, disabled, onUpdate, onRemove, extraAction }: { label: string; updateLabel: string; removeLabel: string; disabled: boolean; onUpdate: () => void; onRemove: () => void; extraAction?: { label: string; run: () => void } }) {
+function SourceRowMenu({ label, updateLabel, removeLabel, disabled, onUpdate, onRemove }: { label: string; updateLabel: string; removeLabel: string; disabled: boolean; onUpdate: () => void; onRemove: () => void }) {
   const menuRef = useDismissibleDetails();
 
   function select(action: () => void) {
@@ -586,7 +547,6 @@ function SourceRowMenu({ label, updateLabel, removeLabel, disabled, onUpdate, on
       </summary>
       <div className="surface-popover api-row-menu-popover popover-motion popover-slide">
         <button type="button" disabled={disabled} onClick={() => select(onUpdate)} className="menu-item menu-item-compact">{updateLabel}</button>
-        {extraAction && <button type="button" disabled={disabled} onClick={() => select(extraAction.run)} className="menu-item menu-item-compact">{extraAction.label}</button>}
         <button type="button" disabled={disabled} onClick={() => select(onRemove)} className="menu-item menu-item-compact menu-item-danger">{removeLabel}</button>
       </div>
     </details>

@@ -1438,7 +1438,7 @@ test("API settings modal keeps its three sections, truthful account copy, and re
   }
 });
 
-test("the configured Bitget row checks Cash+ on its own and shows the result or upstream code", async ({ page }) => {
+test("configured Bitget uses only the shared API check and downloads Cash+ with Savings", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 832 });
   await page.route("**/private/api/credentials", (route) => route.fulfill({ json: {
     sources: [
@@ -1447,42 +1447,35 @@ test("the configured Bitget row checks Cash+ on its own and shows the result or 
     ],
     manualSources: [],
   } }));
-  let finishFirst;
-  const firstCheck = new Promise((resolve) => { finishFirst = resolve; });
   const requests = [];
+  const report = {
+    generatedAt: visualPreviewAt, dataChangesCommitted: false, includesHoldingAmounts: false,
+    checkedScopeCount: 56, checkedItemCount: 112,
+    checks: [{ accountId: "bitget-global", asset: "USDGO", result: { status: "empty" } }],
+    additionalChecks: [{ accountId: "bitget-global", productType: "cashplus",
+      result: { status: "not_applicable", label: "当前账户模式不适用", apiCode: "40084" } }],
+    requestSafety: { requestsStarted: 39, requestLimit: 40, concurrencyLimit: 3, stopReason: null },
+  };
   await page.route("**/private/api/diagnostics/**", async (route) => {
     const url = new URL(route.request().url());
-    requests.push([url.pathname + url.search, route.request().method(), route.request().postData()]);
-    if (requests.length === 1) await firstCheck;
-    await route.fulfill({ json: requests.length === 1
-      ? { status: "returned", aprPercent: 4.5, coins: ["USDT", "USDC"] }
-      : { status: "request_failed", errorKind: "upstream_response", httpStatus: 400, apiCode: "40006" } });
+    requests.push([url.pathname + url.search, route.request().method()]);
+    await route.fulfill({ json: report });
   });
 
   await page.goto("/private?settings=api");
   const dialog = page.getByRole("dialog", { name: "数据源设置" });
   const bitgetRow = dialog.locator(".api-connection-row").filter({ has: page.getByText("Bitget", { exact: true }) });
-  const menu = bitgetRow.getByLabel("Bitget 更多操作", { exact: true });
-  const check = dialog.getByRole("button", { name: "检查现金宝", exact: true });
-  await dialog.getByLabel("Binance Global 更多操作", { exact: true }).click();
-  await expect(check).toHaveCount(0);
+  await bitgetRow.getByLabel("Bitget 更多操作", { exact: true }).click();
+  await expect(bitgetRow.locator(".api-row-menu-popover button")).toHaveText(["更新 API 配置", "移除 API 配置"]);
   await page.keyboard.press("Escape");
-
-  try {
-    await menu.click();
-    await check.click();
-    await expect(bitgetRow.getByRole("status")).toHaveText("正在检查现金宝…");
-    await expect(menu).toHaveAttribute("aria-disabled", "true");
-    finishFirst();
-    await expect(bitgetRow.getByRole("status")).toContainText("APR 4.50% · 申购币种 USDT、USDC");
-
-    await menu.click();
-    await check.click();
-    await expect(bitgetRow.getByRole("alert")).toHaveText("现金宝 API 请求失败（HTTP 400，Bitget 40006）。");
-    expect(requests).toEqual(Array.from({ length: 2 }, () => ["/private/api/diagnostics/bitget-products?mode=cashplus", "POST", null]));
-  } finally {
-    finishFirst();
-  }
+  await dialog.getByRole("button", { name: "检测", exact: true }).click();
+  const download = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: /下载 JSON/ }).click();
+  const stream = await (await download).createReadStream();
+  const chunks = [];
+  for await (const chunk of stream) chunks.push(chunk);
+  expect(JSON.parse(Buffer.concat(chunks).toString())).toEqual(report);
+  expect(requests).toEqual([["/private/api/diagnostics/platform-capabilities", "POST"]]);
 });
 
 test("scrolling the product history popover at its boundary does not scroll the page or close it", async ({ page }) => {

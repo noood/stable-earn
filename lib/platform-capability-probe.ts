@@ -1,15 +1,19 @@
 import { fetchBinanceFlexibleSnapshot, fetchBinanceLockedSnapshot } from "@/lib/integrations/binance";
-import { probeBitgetAssets } from "@/lib/integrations/bitget";
+import { probeBitgetAssets, probeBitgetCashPlusProduct } from "@/lib/integrations/bitget";
 import { bybitGlobalApiBases, fetchBybitFlexibleHoldings, scanBybitFixedHoldings, scanBybitFixedProducts, scanBybitFlexibleProducts } from "@/lib/integrations/bybit";
 import { fetchOkxSavingsHoldings } from "@/lib/integrations/okx";
 import { stopCapabilityProbeOnError, withCapabilityProbeRequestGuard } from "@/lib/exchange-fetch";
 import { parseExchangeNumber } from "@/lib/exchange-number";
-import { isAsset } from "@/lib/domain";
+import { isAsset, type Asset } from "@/lib/domain";
 import type { LiveRate } from "@/lib/live-rates";
-import { apiAssetsFor, availableApiAssetsFor, capabilityApiReference, monitoredAssets, platformCapabilities, type CapabilityProductType, type PlatformApiMode } from "@/lib/platform-capabilities";
+import { apiAssetsFor, availableApiAssetsFor, bitgetCashPlusApi, capabilityApiReference, monitoredAssets, platformCapabilities, type CapabilityProductType, type PlatformApiMode } from "@/lib/platform-capabilities";
 import { accountDisplayNames, capabilityPlatformName } from "@/lib/platform-display";
 import { collectSyncDiagnostics, withSyncPlatform } from "@/lib/sync-diagnostics";
 
+export type CapabilityProbeScope = { accountId: "bitget-global" } & (
+  | { asset?: Asset; productType?: never }
+  | { asset?: never; productType: "cashplus" }
+);
 type ProbeCredential = { apiKey: string; apiSecret: string; passphrase?: string };
 type ProbeStatus = "unsupported" | "not_configured" | "not_checked" | "returned" | "empty" | "checked" | "partial" | "error";
 type RateShape = "single_rate" | "tiered_rate" | "no_rate";
@@ -22,6 +26,9 @@ type SafeApiRow = {
   duration?: string;
   tierCount?: number;
   rateShape?: RateShape;
+  aprStatus?: "available" | "unavailable";
+  capacityStatus?: "available" | "unavailable";
+  tierStructureStatus?: "complete" | "incomplete";
   apr?: number;
   apy?: number;
   baseApr?: number;
@@ -64,18 +71,22 @@ type CapabilityScope = {
 const reportIdLimit = 40;
 
 /**
- * One-off read-only API scan. It calls only known endpoints already used by
- * the application or the Bitget capability probe; it never commits products,
- * holdings, cache entries, or history.
+ * Read-only scan of known endpoints. Never commits products, holdings,
+ * cache entries or history.
  */
-export async function probePlatformCapabilities(credentials: Partial<Record<string, ProbeCredential>>) {
+export async function probePlatformCapabilities(credentials: Partial<Record<string, ProbeCredential>>, target?: CapabilityProbeScope) {
   const generatedAt = new Date().toISOString();
+  const includeCashPlus = !target?.asset;
+  const includeSavings = target?.productType !== "cashplus";
   const credentialReady = (accountId: string) => {
+    if (target && target.accountId !== accountId) return false;
     const credential = credentials[accountId];
     if (!credential?.apiKey || !credential.apiSecret) return false;
     return !["bitget-global", "okx-global"].includes(accountId) || Boolean(credential.passphrase);
   };
-  const scopes: CapabilityScope[] = platformCapabilities.map((capability) => ({
+  const capabilities = target ? platformCapabilities.filter((entry) => includeSavings
+    && entry.accountId === target.accountId && (!target.asset || entry.asset === target.asset)) : platformCapabilities;
+  const scopes: CapabilityScope[] = capabilities.map((capability) => ({
     accountId: capability.accountId,
     asset: capability.asset,
     productType: capability.productType,
@@ -126,10 +137,11 @@ export async function probePlatformCapabilities(credentials: Partial<Record<stri
 
   const guardedProbe = await withCapabilityProbeRequestGuard(() => collectSyncDiagnostics(async () => {
     const jobs: Promise<void>[] = [];
+    const publicAccounts = target ? [] : ["bybit-global", "bybit-eu"] as const;
 
     // Probe every monitored coin through the public Bybit endpoint without
     // expanding routine daily sync coverage or enabling unknown API scopes.
-    for (const accountId of ["bybit-global", "bybit-eu"] as const) {
+    for (const accountId of publicAccounts) {
       for (const asset of availableApiAssetsFor(accountId, "flexible", "productApi")) {
         jobs.push(withSyncPlatform(accountId, async () => {
           try {
@@ -169,7 +181,7 @@ export async function probePlatformCapabilities(credentials: Partial<Record<stri
       }
     }
 
-    for (const accountId of ["bybit-global", "bybit-eu"] as const) {
+    for (const accountId of publicAccounts) {
       jobs.push(withSyncPlatform(accountId, async () => {
         try {
           const scan = await scanBybitFixedProducts(accountId);
@@ -335,14 +347,12 @@ export async function probePlatformCapabilities(credentials: Partial<Record<stri
       }));
     }
 
-    const bitgetCredential = credentials["bitget-global"];
-    if (credentialReady("bitget-global")) {
+    const saved = credentials["bitget-global"];
+    const bitget = saved?.apiKey && saved.apiSecret && saved.passphrase
+      ? { apiKey: saved.apiKey, apiSecret: saved.apiSecret, passphrase: saved.passphrase } : undefined;
+    if (bitget && includeSavings) {
       jobs.push(withSyncPlatform("bitget-global", async () => {
-        const results = await probeBitgetAssets({
-          apiKey: bitgetCredential!.apiKey,
-          apiSecret: bitgetCredential!.apiSecret,
-          passphrase: bitgetCredential!.passphrase!,
-        }, monitoredAssets);
+        const results = await probeBitgetAssets(bitget, target?.asset ? [target.asset] : monitoredAssets);
         for (const result of results) {
           const asset = result.asset;
           for (const productType of ["flexible", "fixed"] as const) {
@@ -360,12 +370,9 @@ export async function probePlatformCapabilities(credentials: Partial<Record<stri
             });
             const holdingApi = productType === "flexible" ? result.holdingsApi : result.fixedHoldingsApi;
             setResult("bitget-global", asset, productType, "holdingApi", {
-              status: holdingApi.status === "error" ? "error" : holdingApi.complete ? holdingApi.rowCount ? "returned" : "empty" : "partial",
-              ids: holdingApi.rows.map((row) => row.productId).filter((id): id is string => Boolean(id)),
-              rows: sanitizeApiRows(holdingApi.rows, "productId", true),
-              rowCount: holdingApi.rowCount,
+              status: holdingApi.status === "error" ? "error" : holdingApi.complete ? "checked" : "partial",
               complete: holdingApi.complete,
-              note: "本次只读探测；不会读取或返回持仓金额。",
+              note: "仅报告接口状态，不公开账户持仓。",
             });
           }
         }
@@ -405,8 +412,13 @@ export async function probePlatformCapabilities(credentials: Partial<Record<stri
     }
 
     await Promise.all(jobs);
+    // Run the optional quote last, under the same request budget. Its expected
+    // Classic-account rejection must not stop any ordinary Savings requests.
+    if (bitget && includeCashPlus && !failedAccount) {
+      return withSyncPlatform("bitget-global", () => probeBitgetCashPlusProduct(bitget));
+    }
   }), { stopOnError: true });
-  const { captured } = guardedProbe.result;
+  const { captured, result: cashPlus } = guardedProbe.result;
 
   for (const record of captured) applyCapturedRecord(record, setResult);
   // A blocked job may finish first. Attribute the failure to the original
@@ -414,10 +426,15 @@ export async function probePlatformCapabilities(credentials: Partial<Record<stri
   const failure = guardedProbe.failedRequestId
     ? summarizePlatformApiFailures(captured.filter((record) => record.requestId === guardedProbe.failedRequestId))[0]
     : undefined;
-  const account = guardedProbe.failedRequestId ? failure?.accountId : failedAccount;
+  const cashPlusFailed = cashPlus?.status === "request_failed";
+  const incompatible = cashPlusFailed && cashPlus.apiCode === "40084"
+    && (cashPlus.httpStatus === 400 || cashPlus.httpStatus === 200)
+    && (!guardedProbe.failedRequestId || (failure?.endpoint === bitgetCashPlusApi.path && failure.apiCode === "40084"));
+  const account = guardedProbe.failedRequestId ? failure?.accountId : failedAccount ?? (cashPlusFailed ? "bitget-global" : undefined);
   const platform = account ? capabilityPlatformName(account) : "平台";
-  const stopReason = failure && isExchangeRateLimit(failure) ? "rate_limited" : guardedProbe.stopReason;
-  if (stopReason === "request_failed" || (!stopReason && failedAccount)) {
+  const stopReason = failure && isExchangeRateLimit(failure) ? "rate_limited"
+    : incompatible && guardedProbe.stopReason === "request_failed" ? null : guardedProbe.stopReason;
+  if (stopReason === "request_failed" || (!stopReason && (failedAccount || (cashPlusFailed && !incompatible)))) {
     return { error: capabilityFailureMessage(platform, failure), status: 502 };
   }
   const checks = buildCapabilityChecks(scopes);
@@ -437,7 +454,40 @@ export async function probePlatformCapabilities(credentials: Partial<Record<stri
       ...(guardedProbe.retryAfterSeconds !== undefined ? { retryAfterSeconds: guardedProbe.retryAfterSeconds } : {}),
     },
     checks,
-    apiFailureSummary: summarizePlatformApiFailures(captured),
+    additionalChecks: includeCashPlus ? [{
+      accountId: "bitget-global",
+      platform: capabilityPlatformName("bitget-global"),
+      region: "Global",
+      productType: "cashplus",
+      item: "product_apr",
+      api: bitgetCashPlusApi,
+      apiSupport: "支持",
+      dailySyncStatus: "仅探测",
+      result: cashPlusResult(cashPlus, generatedAt, credentialReady("bitget-global"), incompatible),
+    }] : [],
+    apiFailureSummary: summarizePlatformApiFailures(captured).filter((item) => !incompatible || item.endpoint !== bitgetCashPlusApi.path),
+  };
+}
+
+function cashPlusResult(
+  quote: Awaited<ReturnType<typeof probeBitgetCashPlusProduct>> | undefined,
+  checkedAt: string, configured: boolean, incompatible: boolean,
+) {
+  if (!quote || (quote.status === "request_failed" && !quote.httpStatus)) {
+    const status = configured ? "not_checked" : "not_configured";
+    return { status, label: statusLabel(status, 0), checkedAt: null, complete: null };
+  }
+  if (quote.status === "request_failed") {
+    return {
+      status: incompatible ? "not_applicable" : "error",
+      label: incompatible ? "当前账户模式不适用" : "请求失败",
+      apiCode: quote.apiCode, httpStatus: quote.httpStatus, checkedAt, complete: incompatible ? null : false,
+    };
+  }
+  return {
+    status: quote.status,
+    label: quote.status === "empty" ? "成功但空" : statusLabel(quote.status, quote.coins.length),
+    checkedAt, complete: quote.status !== "partial", aprPercent: quote.aprPercent, coins: quote.coins,
   };
 }
 
@@ -931,6 +981,11 @@ function sanitizeApiRows(rows: Array<Record<string, unknown>>, idKey: string, ho
       else safe.rateCalculation = "direct";
       const tiers = sanitizeRateTiers(row, rateKind) ?? [];
       if (tiers.length) safe.tiers = tiers;
+      if (rateKind === "apy") {
+        if (row.aprStatus === "available" || row.aprStatus === "unavailable") safe.aprStatus = row.aprStatus;
+        if (row.capacityStatus === "available" || row.capacityStatus === "unavailable") safe.capacityStatus = row.capacityStatus;
+        if (row.tierStructureStatus === "complete" || row.tierStructureStatus === "incomplete") safe.tierStructureStatus = row.tierStructureStatus;
+      }
       if (Array.isArray(row.bonusTiers)) {
         safe.bonusTiers = row.bonusTiers.flatMap((value) => {
           if (!value || typeof value !== "object") return [];
@@ -1022,7 +1077,8 @@ function sanitizeRateTiers(row: Record<string, unknown>, rateKind?: "apr" | "apy
     const rawMax = safeNumber(tier.max ?? tier.maxStepVal);
     const apr = safeRateNumber(tier.apr ?? tier.estimateApr);
     const apy = safeRateNumber(tier.apy ?? tier.estimateApy ?? tier.currentApy ?? (rateKind === "apy" ? tier.apr : undefined));
-    if (min === undefined || (apr === undefined && apy === undefined)) return [];
+    const missingRate = rateKind === "apy" && row.aprStatus === "unavailable";
+    if (min === undefined || (!missingRate && apr === undefined && apy === undefined)) return [];
     return [{
       min,
       max: rawMax === -1 ? null : rawMax ?? null,
