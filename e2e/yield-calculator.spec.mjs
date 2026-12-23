@@ -220,7 +220,7 @@ test("public calculator allocates the demo overflow locally and recalculates bot
   await expect(allocationRows(dialog)).toContainText("Bitget");
   const placed = allocationRows(dialog).first().getByRole("cell").nth(2);
   await expect(placed.getByText("120.00", { exact: true })).toBeVisible();
-  await expect(placed).not.toContainText("USDT");
+  await expect(placed).toContainText("USDT 120.00");
   await expect(resultSummary(results)).toHaveText("分配 120.00，剩余 30.00 暂无符合条件的额度");
   await expect(resultSummary(results)).toHaveCSS("background-color", "rgb(255, 250, 237)");
   expect(await textLeft(resultSummary(results))).toBeCloseTo(await textLeft(table.getByRole("columnheader").first()), 0);
@@ -396,6 +396,9 @@ test("calculator switches coins independently and scrolls the whole dialog body 
   await select.press("ArrowDown");
   const menu = page.getByRole("listbox", { name: "试算币种" });
   await expect(menu).toBeVisible();
+  await expect(select.locator(".asset-icon")).toBeVisible();
+  await expect(menu.locator(".asset-icon")).toHaveCount(5);
+  expect((await menu.boundingBox()).width).toBeGreaterThanOrEqual(128);
   expect((await menu.boundingBox()).x).toBeCloseTo((await dialog.locator(".holding-editor").boundingBox()).x, 1);
   await select.press("Escape");
   await expect(page.getByRole("listbox", { name: "试算币种" })).toBeHidden();
@@ -419,6 +422,70 @@ test("calculator switches coins independently and scrolls the whole dialog body 
   await page.mouse.move(12, 150);
   await page.mouse.wheel(0, 250);
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(120);
+});
+
+test("USD calculator explains the stablecoin scope and separates USD totals from the allocated coin", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/");
+  await calculatorButton(page).click();
+  const dialog = calculator(page);
+  const select = dialog.getByRole("combobox", { name: "试算币种" });
+  await select.click();
+  const usd = page.getByRole("option", { name: "USD", exact: true });
+  await expect(usd.locator("img.asset-icon")).toHaveAttribute("src", "/usd-flag.png");
+  await expect(usd).toHaveAccessibleDescription("包含 USDT、USDC 和 USDGO，按每单位约等于 1 USD 估算。");
+  const scope = usd.getByText("USD", { exact: true });
+  await scope.hover();
+  const tooltip = page.getByRole("tooltip");
+  await expect(tooltip).toContainText("包含 USDT、USDC 和 USDGO，按每单位约等于 1 USD 估算");
+  await expect.poll(() => tooltip.evaluate((element) => {
+    const { x, y, width, height } = element.getBoundingClientRect();
+    return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  })).toBe(true);
+  await scope.click();
+  await expect(tooltip).toBeHidden();
+  await expect(select.locator("img.asset-icon")).toHaveAttribute("src", "/usd-flag.png");
+  const amount = amountInput(dialog);
+  await expect(amount).toHaveAccessibleName("待投入金额（USD）");
+  await expect(amount).toHaveAccessibleDescription("剩余高息额度 USD 120.00");
+  const overflow = dialog.locator(".yield-overflow");
+  await expect(overflow).toHaveText("目前合计超出首档 150.00，填入");
+  const total = overflow.getByText("150.00", { exact: true });
+  await expect(total).toHaveCSS("text-decoration-style", "dashed");
+  await total.hover();
+  await expect(tooltip).toHaveText("包括 USDT 150.00，USDC 0.00，USDGO 0.00");
+  await dialog.getByRole("button", { name: "填入", exact: true }).click();
+  await expect(tooltip).toBeHidden();
+  await expect(amount).toHaveValue("150");
+  await expect(allocationRows(dialog).first().getByRole("cell").nth(2)).toContainText("USDT 120.00");
+  await expect(resultSummary(dialog)).toHaveText("分配 USD 120.00，剩余 USD 30.00 暂无符合条件的额度");
+  const scroll = dialog.locator(".modal-body");
+  expect(await scroll.evaluate((element) => element.scrollWidth)).toBe(await scroll.evaluate((element) => element.clientWidth));
+});
+
+test.describe("USD option on a touch screen", () => {
+  test.use({ hasTouch: true, viewport: { width: 375, height: 812 } });
+
+  test("tapping the underlined label explains the scope and tapping the flag selects USD", async ({ page }) => {
+    await page.goto("/");
+    await calculatorButton(page).tap();
+    const dialog = calculator(page);
+    const select = dialog.getByRole("combobox", { name: "试算币种" });
+    await select.tap();
+    const usd = page.getByRole("option", { name: "USD", exact: true });
+    await usd.getByText("USD", { exact: true }).tap();
+    const tooltip = page.getByRole("tooltip");
+    await expect(tooltip).toContainText("包含 USDT、USDC 和 USDGO");
+    await expect(select).toHaveAttribute("aria-expanded", "true");
+    await usd.locator("img.asset-icon").tap();
+    await expect(tooltip).toBeHidden();
+    await expect(amountInput(dialog)).toHaveAccessibleName("待投入金额（USD）");
+    const total = dialog.locator(".yield-overflow").getByText("150.00", { exact: true });
+    await total.tap();
+    await expect(tooltip).toHaveText("包括 USDT 150.00，USDC 0.00，USDGO 0.00");
+    await total.tap();
+    await expect(tooltip).toBeHidden();
+  });
 });
 
 for (const { name, width, height } of [

@@ -376,14 +376,7 @@ export async function probeBitgetUsdcProductTrace(credentials: BitgetCredentials
       { retry: false },
     );
   } catch (error) {
-    const match = error instanceof Error ? error.message.match(/^Bitget read-only API failed \((\d{3})\/(\d{1,10}|html|non_bitget_json)\)$/) : null;
-    return {
-      ...base,
-      status: "request_failed" as const,
-      errorKind: error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name) ? "timeout"
-        : match ? "upstream_response" : error instanceof TypeError ? "network_or_type_error" : "unknown",
-      ...(match ? { httpStatus: Number(match[1]), apiCode: match[2] } : {}),
-    };
+    return { ...base, ...bitgetProductProbeFailure(error) };
   }
   if (!Array.isArray(response.data)) return { ...base, status: "invalid_product_list" as const };
 
@@ -412,6 +405,50 @@ export async function probeBitgetUsdcProductTrace(credentials: BitgetCredentials
   } catch {
     return { ...base, status: "product_in_response" as const, matchingRows: matches.length, processingStatus: "error" as const };
   }
+}
+
+function bitgetProductProbeFailure(error: unknown) {
+  const match = error instanceof Error ? error.message.match(/^Bitget read-only API failed \((\d{3})\/(\d{1,10}|html|non_bitget_json)\)$/) : null;
+  return {
+    status: "request_failed" as const,
+    errorKind: error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name) ? "timeout"
+      : match ? "upstream_response" : error instanceof TypeError ? "network_or_type_error" : "unknown",
+    ...(match ? { httpStatus: Number(match[1]), apiCode: match[2] } : {}),
+  };
+}
+
+/** Read only the UTA Cash+ subscription metadata, using one signed request. */
+export async function probeBitgetCashPlusProduct(credentials: BitgetCredentials) {
+  const base = { dataChangesCommitted: false, includesHoldingAmounts: false };
+  let data: { cashPlusApr?: unknown; subscribeCoinList?: Array<{ coin?: unknown } | null> } | undefined;
+  try {
+    const response = await signedGet<typeof data>(
+      "/api/v3/earn/cashplus/subscribe-info", new URLSearchParams(), credentials,
+      { retry: false },
+    );
+    data = response.data;
+  } catch (error) {
+    return { ...base, ...bitgetProductProbeFailure(error) };
+  }
+
+  const percent = (parseExchangeNumber(data?.cashPlusApr) ?? NaN) * 100;
+  const aprPercent = Number.isFinite(percent) && percent >= 0 ? percent : null;
+  const coins = new Set<string>();
+  const list = data?.subscribeCoinList;
+  let complete = Array.isArray(list) && (list.length === 0 || aprPercent !== null);
+  if (Array.isArray(list)) {
+    for (const row of list) {
+      if (typeof row?.coin === "string" && /^[A-Z0-9]{1,15}$/.test(row.coin)) coins.add(row.coin);
+      else complete = false;
+    }
+  }
+
+  return {
+    ...base,
+    status: complete ? (coins.size > 0 ? "returned" : "empty") : "partial",
+    aprPercent,
+    coins: [...coins],
+  };
 }
 
 type BitgetProductEvidenceRow = {

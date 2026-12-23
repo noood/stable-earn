@@ -2,7 +2,7 @@ import { fetchBinanceFlexibleSnapshot, fetchBinanceLockedSnapshot } from "@/lib/
 import { probeBitgetAssets } from "@/lib/integrations/bitget";
 import { bybitGlobalApiBases, fetchBybitFlexibleHoldings, scanBybitFixedHoldings, scanBybitFixedProducts, scanBybitFlexibleProducts } from "@/lib/integrations/bybit";
 import { fetchOkxSavingsHoldings } from "@/lib/integrations/okx";
-import { withCapabilityProbeRequestGuard } from "@/lib/exchange-fetch";
+import { stopCapabilityProbeOnError, withCapabilityProbeRequestGuard } from "@/lib/exchange-fetch";
 import { parseExchangeNumber } from "@/lib/exchange-number";
 import { isAsset } from "@/lib/domain";
 import type { LiveRate } from "@/lib/live-rates";
@@ -85,6 +85,11 @@ export async function probePlatformCapabilities(credentials: Partial<Record<stri
   const findScope = (accountId: string, asset: string, productType: CapabilityProductType) => scopes.find((scope) => (
     scope.accountId === accountId && scope.asset === asset && scope.productType === productType
   ));
+  let failedAccount: string | undefined;
+  const stopForAccount = (accountId: string) => {
+    failedAccount ??= accountId;
+    stopCapabilityProbeOnError();
+  };
   const setResult = (
     accountId: string,
     asset: string,
@@ -95,6 +100,7 @@ export async function probePlatformCapabilities(credentials: Partial<Record<stri
     const scope = findScope(accountId, asset, productType);
     if (!scope) return;
     if (scope[field].mode === "unsupported") return;
+    if (result.status === "error") stopForAccount(accountId);
     const isPrivateHolding = field === "holdingApi";
     const status = isPrivateHolding && (result.status === "returned" || result.status === "empty") ? "checked" : result.status;
     const allRows = isPrivateHolding ? [] : result.rows
@@ -125,7 +131,7 @@ export async function probePlatformCapabilities(credentials: Partial<Record<stri
     // expanding routine daily sync coverage or enabling unknown API scopes.
     for (const accountId of ["bybit-global", "bybit-eu"] as const) {
       for (const asset of availableApiAssetsFor(accountId, "flexible", "productApi")) {
-        jobs.push((async () => {
+        jobs.push(withSyncPlatform(accountId, async () => {
           try {
             const scan = await scanBybitFlexibleProducts(accountId, asset);
             const rows = scan.rows;
@@ -159,12 +165,12 @@ export async function probePlatformCapabilities(credentials: Partial<Record<stri
           } catch {
             setResult(accountId, asset, "flexible", "productApi", { status: "error", complete: false });
           }
-        })());
+        }));
       }
     }
 
     for (const accountId of ["bybit-global", "bybit-eu"] as const) {
-      jobs.push((async () => {
+      jobs.push(withSyncPlatform(accountId, async () => {
         try {
           const scan = await scanBybitFixedProducts(accountId);
           const rows = scan.rows;
@@ -200,7 +206,7 @@ export async function probePlatformCapabilities(credentials: Partial<Record<stri
             setResult(accountId, asset, "fixed", "productApi", { status: "error", complete: false });
           }
         }
-      })());
+      }));
     }
 
     for (const [accountId, region] of [["binance-global", "global"], ["binance-bahrain", "bahrain"]] as const) {
@@ -363,7 +369,7 @@ export async function probePlatformCapabilities(credentials: Partial<Record<stri
             });
           }
         }
-      }));
+      }).catch(() => stopForAccount("bitget-global")));
     }
 
     const okxCredential = credentials["okx-global"];
@@ -399,10 +405,21 @@ export async function probePlatformCapabilities(credentials: Partial<Record<stri
     }
 
     await Promise.all(jobs);
-  }));
+  }), { stopOnError: true });
   const { captured } = guardedProbe.result;
 
   for (const record of captured) applyCapturedRecord(record, setResult);
+  // A blocked job may finish first. Attribute the failure to the original
+  // outbound request, including its body diagnostic if it was available.
+  const failure = guardedProbe.failedRequestId
+    ? summarizePlatformApiFailures(captured.filter((record) => record.requestId === guardedProbe.failedRequestId))[0]
+    : undefined;
+  const account = guardedProbe.failedRequestId ? failure?.accountId : failedAccount;
+  const platform = account ? capabilityPlatformName(account) : "平台";
+  const stopReason = failure && isExchangeRateLimit(failure) ? "rate_limited" : guardedProbe.stopReason;
+  if (stopReason === "request_failed" || (!stopReason && failedAccount)) {
+    return { error: capabilityFailureMessage(platform, failure), status: 502 };
+  }
   const checks = buildCapabilityChecks(scopes);
   return {
     generatedAt,
@@ -415,12 +432,53 @@ export async function probePlatformCapabilities(credentials: Partial<Record<stri
       requestsStarted: guardedProbe.requestsStarted,
       requestLimit: guardedProbe.requestLimit,
       concurrencyLimit: guardedProbe.concurrencyLimit,
-      stopReason: guardedProbe.stopReason,
+      stopReason,
+      ...(stopReason === "rate_limited" ? { rateLimitedPlatform: platform } : {}),
       ...(guardedProbe.retryAfterSeconds !== undefined ? { retryAfterSeconds: guardedProbe.retryAfterSeconds } : {}),
     },
     checks,
     apiFailureSummary: summarizePlatformApiFailures(captured),
   };
+}
+
+type PlatformApiFailure = ReturnType<typeof summarizePlatformApiFailures>[number];
+
+function isExchangeRateLimit({ accountId, apiCode, accessReason }: PlatformApiFailure) {
+  return accessReason === "rate_limited"
+    || (accountId?.startsWith("bybit-") && apiCode === "10006")
+    || (accountId?.startsWith("binance-") && apiCode === "-1003")
+    || (accountId === "okx-global" && apiCode === "50011")
+    || (accountId === "bitget-global" && apiCode === "429");
+}
+
+function capabilityFailureMessage(platform: string, failure?: PlatformApiFailure) {
+  const stopped = (reason: string, action = "请稍后重试。") => `${platform} ${reason}，本次检测已停止。${action}`;
+  if (!failure) return stopped("接口检查失败");
+  const { accountId, apiCode, reason, httpStatus, accessReason } = failure;
+  if (reason === "timeout_or_abort") return stopped("请求超时");
+  if (reason === "network_or_type_error") return stopped("连接失败");
+  if (accessReason === "ip_not_allowed") return stopped("拒绝了当前 IP", "请检查 IP 白名单。");
+  if (accessReason === "region_restricted" || httpStatus === 451) return stopped("限制当前地区访问", "请检查服务可用地区。");
+  if (accountId?.startsWith("bybit-") && failure.endpoint?.endsWith("/product")) {
+    if (httpStatus === 401 || httpStatus === 403) return stopped("公开接口拒绝访问");
+    if (reason === "invalid_json") return stopped("返回的数据无法读取");
+    return stopped("公开接口请求失败");
+  }
+  if ((accountId === "bybit-global" && apiCode === "10005")
+    || (accountId === "bitget-global" && apiCode === "40014")
+    || (accountId === "okx-global" && apiCode === "50120")) {
+    return stopped("API 权限不足", "请检查只读权限。");
+  }
+  if ((accountId === "bybit-global" && apiCode === "10003")
+    || (accountId === "bitget-global" && apiCode === "40037")
+    || (accountId === "okx-global" && apiCode === "50111")) {
+    return stopped("API 凭证无效", "请检查 API 配置。");
+  }
+  if (httpStatus === 401 || httpStatus === 403 || apiCode === "-2015") {
+    return stopped("拒绝访问", "请检查 API 配置、只读权限和 IP 白名单。");
+  }
+  if (reason === "invalid_json") return stopped("返回的数据无法读取");
+  return stopped(apiCode ? "拒绝了请求" : "请求失败");
 }
 
 type CapabilityCheck = {

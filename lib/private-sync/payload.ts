@@ -27,9 +27,9 @@ export async function buildPrivatePayload(
   const [{ credentials, unreadable }, wallet] = await Promise.all([loadCredentialState(db, userId), loadWalletConfig(db, userId)]);
   const { publicSnapshot, binanceGlobalResult, binanceBahrainResult, bybitGlobalResult, bitgetResult, okxResult, walletHoldingResult } = await fetchPrivateSnapshots(credentials, wallet, unreadable);
   const walletHolding = walletHoldingResult?.snapshot ?? null;
-  const walletFailures = wallet ? [
-    ...(!walletHolding ? ["Bitget Wallet · Morph（持仓接口读取失败）"] : []),
-  ] : [];
+  const walletChain = "Morph";
+  const configuredWalletChains = wallet ? [walletChain] : [];
+  const walletFailures = wallet && !walletHolding ? [`Bitget Wallet · ${walletChain}（持仓接口读取失败）`] : [];
   const okxInvalidAssets = okxResult.snapshot?.invalidAssets ?? [];
   const okxSnapshotIncomplete = okxResult.status === "synced"
     && okxResult.snapshot?.snapshotComplete !== true;
@@ -341,6 +341,7 @@ export async function buildPrivatePayload(
       partial,
       note: `${buildNote(failures)} ${fallbackNote}`.trim(),
       failures,
+      configuredWalletChains,
       fallbackUpdatedAt: failures.length > 0 ? cached?.updatedAt ?? null : null,
       identityChanges,
     },

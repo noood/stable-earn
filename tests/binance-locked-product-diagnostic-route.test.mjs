@@ -38,10 +38,6 @@ function routeWithMocks({ identity = { userId: "owner" }, credentials = {
         stopReason: null,
       }),
     },
-    "@/lib/request-security": {
-      isSameOriginMutation: (request) => request.headers.get("origin") === new URL(request.url).origin,
-      privateResponseHeaders: { "Cache-Control": "private, no-store" },
-    },
   });
   const route = load("@/app/private/api/diagnostics/binance-locked-products/route");
   return { post: route.POST, get: route.GET, calls };
@@ -66,9 +62,9 @@ test("Binance fixed-product diagnosis requires login and same-origin POST", asyn
   assert.equal(crossOrigin.calls.probes.length, 0);
 });
 
-test("direct signed-in GET checks only Binance fixed product lists for configured regions", async () => {
+test("same-origin signed-in GET checks only Binance fixed product lists for configured regions", async () => {
   const { get, calls } = routeWithMocks();
-  const response = await get(new Request("https://app.example/private/api/diagnostics/binance-locked-products"));
+  const response = await get(new Request("https://app.example/private/api/diagnostics/binance-locked-products", { headers: { "sec-fetch-site": "same-origin" } }));
   const body = await response.json();
 
   assert.equal(response.status, 200);
@@ -83,7 +79,7 @@ test("direct signed-in GET checks only Binance fixed product lists for configure
   assert.equal(response.headers.get("Cache-Control"), "private, no-store");
 });
 
-test("direct GET rejects cross-site fetches", async () => {
+test("GET rejects cross-site fetches", async () => {
   const { get, calls } = routeWithMocks();
   const response = await get(new Request("https://app.example/private/api/diagnostics/binance-locked-products", {
     headers: { "sec-fetch-site": "cross-site" },

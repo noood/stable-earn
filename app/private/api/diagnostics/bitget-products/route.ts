@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { loadCredential } from "@/lib/credentials";
 import { getDatabase, getUserIdentity } from "@/lib/db";
-import { probeBitgetProductCapacity, probeBitgetProductEvidence, probeBitgetUsdcProductTrace } from "@/lib/integrations/bitget";
-import { isSameOriginMutation, privateResponseHeaders } from "@/lib/request-security";
+import { probeBitgetCashPlusProduct, probeBitgetProductCapacity, probeBitgetProductEvidence, probeBitgetUsdcProductTrace } from "@/lib/integrations/bitget";
+import { isSameOriginDiagnostic, privateResponseHeaders } from "@/lib/request-security";
 
 export const dynamic = "force-dynamic";
 
@@ -18,22 +18,29 @@ function cooldownResponse(remainingSeconds: number) {
   );
 }
 
-async function handleDiagnostic(request: Request, requireMutationOrigin: boolean) {
+function probeResultResponse(result: unknown) {
+  if (result && typeof result === "object" && "error" in result && "status" in result) {
+    return NextResponse.json({ error: result.error }, { status: Number(result.status), headers: privateResponseHeaders });
+  }
+  return NextResponse.json(result, { headers: privateResponseHeaders });
+}
+
+async function handleDiagnostic(request: Request) {
   const identity = await getUserIdentity(request);
   if (!identity) return NextResponse.json({ error: "请先登录。" }, { status: 401, headers: privateResponseHeaders });
-  if (requireMutationOrigin && !isSameOriginMutation(request)) {
-    return NextResponse.json({ error: "请求来源无效。" }, { status: 403, headers: privateResponseHeaders });
-  }
-  if (!requireMutationOrigin && (request.headers.get("sec-fetch-site") === "cross-site"
-    || (request.headers.get("origin") && request.headers.get("origin") !== new URL(request.url).origin))) {
+  if (!isSameOriginDiagnostic(request)) {
     return NextResponse.json({ error: "请求来源无效。" }, { status: 403, headers: privateResponseHeaders });
   }
 
   const url = new URL(request.url);
   const targetAsset = url.searchParams.get("asset");
   const targetProductId = url.searchParams.get("productId");
-  const trace = url.searchParams.get("mode");
-  if (trace && (trace !== "trace" || targetAsset !== "USDC" || !targetProductId || !/^\d{1,24}$/.test(targetProductId))) {
+  const mode = url.searchParams.get("mode");
+  if (mode === "cashplus") {
+    if (url.searchParams.has("asset") || url.searchParams.has("productId")) {
+      return NextResponse.json({ error: "现金宝检测无需指定币种或产品 ID。" }, { status: 400, headers: privateResponseHeaders });
+    }
+  } else if (mode && (mode !== "trace" || targetAsset !== "USDC" || !targetProductId || !/^\d{1,24}$/.test(targetProductId))) {
     return NextResponse.json({ error: "产品追踪仅支持指定 USDC 和数字 productId。" }, { status: 400, headers: privateResponseHeaders });
   }
   if ((targetAsset || targetProductId)
@@ -45,10 +52,10 @@ async function handleDiagnostic(request: Request, requireMutationOrigin: boolean
   }
 
   try {
-    const probeKey = `${trace ?? "default"}:${targetAsset ?? ""}:${targetProductId ?? ""}`;
+    const probeKey = `${mode ?? "default"}:${targetAsset ?? ""}:${targetProductId ?? ""}`;
     const existing = activeProbes.get(identity.userId);
     if (existing) {
-      if (existing.key === probeKey) return NextResponse.json(await existing.promise, { headers: privateResponseHeaders });
+      if (existing.key === probeKey) return probeResultResponse(await existing.promise);
       return NextResponse.json({ error: "已有 Bitget 产品资料检查正在进行，请稍后再试。" }, { status: 429, headers: privateResponseHeaders });
     }
 
@@ -66,8 +73,9 @@ async function handleDiagnostic(request: Request, requireMutationOrigin: boolean
         apiSecret: credential.apiSecret,
         passphrase: credential.passphrase,
       };
+      if (mode === "cashplus") return probeBitgetCashPlusProduct(credentials);
       if (targetAsset && targetProductId) {
-        if (trace === "trace") return probeBitgetUsdcProductTrace(credentials, targetProductId);
+        if (mode === "trace") return probeBitgetUsdcProductTrace(credentials, targetProductId);
         return probeBitgetProductCapacity(credentials, targetAsset as "USDT" | "USDC" | "BTC" | "USDGO", targetProductId);
       }
       return probeBitgetProductEvidence(credentials);
@@ -78,22 +86,11 @@ async function handleDiagnostic(request: Request, requireMutationOrigin: boolean
       if (activeProbes.get(identity.userId)?.promise === probe) activeProbes.delete(identity.userId);
     }).catch(() => undefined);
 
-    const result = await probe;
-    if (result && typeof result === "object" && "error" in result && "status" in result) {
-      const status = Number(result.status);
-      return NextResponse.json({ error: result.error }, { status, headers: privateResponseHeaders });
-    }
-    return NextResponse.json(result, { headers: privateResponseHeaders });
+    return probeResultResponse(await probe);
   } catch {
     return NextResponse.json({ error: "Bitget 产品资料只读诊断未能完成；请稍后重试。" }, { status: 502, headers: privateResponseHeaders });
   }
 }
 
-export async function POST(request: Request) {
-  return handleDiagnostic(request, true);
-}
-
-/** Signed-in, read-only browser entry point; no holdings API is called. */
-export async function GET(request: Request) {
-  return handleDiagnostic(request, false);
-}
+export const POST = handleDiagnostic;
+export const GET = handleDiagnostic;

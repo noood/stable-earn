@@ -30,10 +30,6 @@ function routeWithMocks({ identity = { userId: "owner" }, beforeProbe, credentia
         return { account: args[1] === "global" ? "binance-global" : "binance-bahrain", status: "empty", rows: [] };
       },
     },
-    "@/lib/request-security": {
-      isSameOriginMutation: (request) => request.headers.get("origin") === new URL(request.url).origin,
-      privateResponseHeaders: { "Cache-Control": "private, no-store" },
-    },
   });
   const route = load("@/app/private/api/diagnostics/binance-usdc-tiers/route");
   return { post: route.POST, get: route.GET, calls };
@@ -59,7 +55,7 @@ test("narrow Binance flexible diagnostic requires authentication and same-origin
   assert.equal(crossOrigin.calls.probes.length, 0);
 });
 
-test("direct diagnostic GET is available to the signed-in user but rejects cross-site fetches", async () => {
+test("same-origin diagnostic GET is available to the signed-in user but rejects cross-site fetches", async () => {
   const crossSite = routeWithMocks();
   const blocked = await crossSite.get(new Request("https://app.example/private/api/diagnostics/binance-usdc-tiers", {
     headers: { "sec-fetch-site": "cross-site" },
@@ -67,8 +63,8 @@ test("direct diagnostic GET is available to the signed-in user but rejects cross
   assert.equal(blocked.status, 403);
   assert.equal(crossSite.calls.credentials.length, 0);
 
-  const direct = routeWithMocks();
-  const response = await direct.get(new Request("https://app.example/private/api/diagnostics/binance-usdc-tiers"));
+  const sameOrigin = routeWithMocks();
+  const response = await sameOrigin.get(new Request("https://app.example/private/api/diagnostics/binance-usdc-tiers", { headers: { "sec-fetch-site": "same-origin" } }));
   assert.equal(response.status, 200);
   assert.equal((await response.json()).scope, "Binance USDC 活期产品 APR");
 });
@@ -76,7 +72,7 @@ test("direct diagnostic GET is available to the signed-in user but rejects cross
 test("narrow diagnostic can select USDT and BTC, and rejects other assets before reading credentials", async () => {
   for (const asset of ["USDT", "BTC"]) {
     const selected = routeWithMocks();
-    const response = await selected.get(new Request(`https://app.example/private/api/diagnostics/binance-usdc-tiers?asset=${asset}`));
+    const response = await selected.get(new Request(`https://app.example/private/api/diagnostics/binance-usdc-tiers?asset=${asset}`, { headers: { origin: "https://app.example" } }));
     const body = await response.json();
     assert.equal(response.status, 200);
     assert.equal(body.scope, `Binance ${asset} 活期产品 APR`);
@@ -85,7 +81,7 @@ test("narrow diagnostic can select USDT and BTC, and rejects other assets before
   }
 
   const unsupported = routeWithMocks();
-  const rejected = await unsupported.get(new Request("https://app.example/private/api/diagnostics/binance-usdc-tiers?asset=ETH"));
+  const rejected = await unsupported.get(new Request("https://app.example/private/api/diagnostics/binance-usdc-tiers?asset=ETH", { headers: { "sec-fetch-site": "same-origin" } }));
   assert.equal(rejected.status, 400);
   assert.equal(unsupported.calls.credentials.length, 0);
   assert.equal(unsupported.calls.probes.length, 0);

@@ -5,6 +5,13 @@ import { meetsOpportunityApr, productCanOfferYield } from "./opportunity-policy"
 const daysPerYear = 365;
 const zero = BigInt(0);
 const ten = BigInt(10);
+const usdAssets = new Set<Asset>(["USDT", "USDC", "USDGO"]);
+
+export type YieldAsset = Asset | "USD";
+
+export function yieldAssetIncludes(asset: YieldAsset, productAsset: Asset) {
+  return asset === "USD" ? usdAssets.has(productAsset) : productAsset === asset;
+}
 
 function decimalParts(amount: number) {
   const [mantissa = "0", exponent = "0"] = String(amount).split("e");
@@ -28,7 +35,7 @@ function hasCompleteRatePlan(product: Product) {
 }
 
 type YieldCalculationInput = {
-  asset: Asset;
+  asset: YieldAsset;
   /** The visible table order breaks ties between equal APRs. */
   products: readonly Product[];
   holdings: HoldingMap;
@@ -44,7 +51,7 @@ type Allocation = { product: Product; amount: number; apr: number; dailyIncome: 
 export function calculateFirstTierYield({
   asset, products, holdings, isHoldingKnown, amount, includeFixed, highYieldOnly, now,
 }: YieldCalculationInput) {
-  const assetProducts = products.filter((product) => product.asset === asset);
+  const assetProducts = products.filter((product) => yieldAssetIncludes(asset, product.asset));
   const offers = assetProducts.flatMap((product) => {
     if (!productCanOfferYield(product, now) || !hasCompleteRatePlan(product)) return [];
     if (!includeFixed && displayProductKind(product) === "fixed") return [];

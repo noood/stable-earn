@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { loadCredentials } from "@/lib/credentials";
 import { getDatabase, getUserIdentity } from "@/lib/db";
 import { diagnoseBinanceFlexibleTiers } from "@/lib/integrations/binance";
-import { isSameOriginMutation, privateResponseHeaders } from "@/lib/request-security";
+import { isSameOriginDiagnostic, privateResponseHeaders } from "@/lib/request-security";
 
 export const dynamic = "force-dynamic";
 
@@ -22,14 +22,10 @@ function cooldownResponse(remainingSeconds: number) {
  * At most one public-product-list request is made for each configured Binance
  * account. It never requests holdings or writes product, cache, or history data.
  */
-async function handleDiagnostic(request: Request, requireMutationOrigin: boolean) {
+async function handleDiagnostic(request: Request) {
   const identity = await getUserIdentity(request);
   if (!identity) return NextResponse.json({ error: "请先登录。" }, { status: 401, headers: privateResponseHeaders });
-  if (requireMutationOrigin && !isSameOriginMutation(request)) {
-    return NextResponse.json({ error: "请求来源无效。" }, { status: 403, headers: privateResponseHeaders });
-  }
-  if (!requireMutationOrigin && (request.headers.get("sec-fetch-site") === "cross-site"
-    || (request.headers.get("origin") && request.headers.get("origin") !== new URL(request.url).origin))) {
+  if (!isSameOriginDiagnostic(request)) {
     return NextResponse.json({ error: "请求来源无效。" }, { status: 403, headers: privateResponseHeaders });
   }
   const asset = new URL(request.url).searchParams.get("asset")?.toUpperCase() || "USDC";
@@ -86,11 +82,5 @@ async function handleDiagnostic(request: Request, requireMutationOrigin: boolean
   }
 }
 
-export async function POST(request: Request) {
-  return handleDiagnostic(request, true);
-}
-
-/** Read-only browser entry point so the authenticated user can open the report directly. */
-export async function GET(request: Request) {
-  return handleDiagnostic(request, false);
-}
+export const POST = handleDiagnostic;
+export const GET = handleDiagnostic;

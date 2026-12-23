@@ -4,6 +4,14 @@ export function isSameOriginMutation(request: Request) {
   return origin === new URL(request.url).origin;
 }
 
+/** A same-origin browser GET often omits Origin. Reject missing or conflicting evidence. */
+export function isSameOriginDiagnostic(request: Request) {
+  const site = request.headers.get("sec-fetch-site");
+  if (site !== null && site !== "same-origin") return false;
+  if (request.method === "GET" && !request.headers.has("origin")) return site === "same-origin";
+  return isSameOriginMutation(request);
+}
+
 /**
  * Development-only fixtures are safe to use on a local loopback origin.
  * Checking the hostname as well as NODE_ENV prevents an accidentally

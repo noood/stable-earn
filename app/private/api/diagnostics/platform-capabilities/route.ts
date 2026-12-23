@@ -1,23 +1,35 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { NextResponse } from "next/server";
-import { loadCredentials } from "@/lib/credentials";
+import { credentialAccounts, loadCredentialsSettled } from "@/lib/credentials";
 import { getDatabase, getUserIdentity } from "@/lib/db";
 import { probePlatformCapabilities } from "@/lib/platform-capability-probe";
 import { isSameOriginMutation, privateResponseHeaders } from "@/lib/request-security";
 
 export const dynamic = "force-dynamic";
 
-const activeCapabilityProbes = new Map<string, Promise<unknown>>();
+const activeCapabilityProbes = new Map<string, ReturnType<typeof runCapabilityProbe>>();
 const fallbackCooldownSeconds = 60;
+
+async function runCapabilityProbe(userId: string, db: D1Database) {
+  const { credentials, unreadable } = await loadCredentialsSettled(db, userId);
+  const invalid = credentialAccounts.filter(({ id, requiresPassphrase }) => {
+    const saved = credentials[id];
+    if (!saved) return unreadable.includes(id);
+    const fields = [saved.apiKey, saved.apiSecret, ...(requiresPassphrase ? [saved.passphrase] : [])];
+    return fields.some((value) => typeof value !== "string" || !value.trim());
+  });
+  if (invalid.length) {
+    const platforms = invalid.map(({ label }) => label).join("、");
+    return { error: `${platforms} 凭证无法读取，API 检测未开始。请检查 API 配置。`, status: 409 };
+  }
+  return probePlatformCapabilities(credentials);
+}
 
 function getOrStartCapabilityProbe(userId: string, db: D1Database) {
   const active = activeCapabilityProbes.get(userId);
   if (active) return active;
 
-  const probe = (async () => {
-    const credentials = await loadCredentials(db, userId);
-    return probePlatformCapabilities(credentials);
-  })();
+  const probe = runCapabilityProbe(userId, db);
   activeCapabilityProbes.set(userId, probe);
   void probe.finally(() => {
     if (activeCapabilityProbes.get(userId) === probe) activeCapabilityProbes.delete(userId);
@@ -46,10 +58,10 @@ export async function POST(request: Request) {
       return cooldownResponse(Math.ceil((cooldown.cooldown_until - Date.now()) / 1000));
     }
 
-    const report = await getOrStartCapabilityProbe(identity.userId, db) as {
-      requestSafety?: { stopReason?: string | null; retryAfterSeconds?: number };
-      [key: string]: unknown;
-    };
+    const report = await getOrStartCapabilityProbe(identity.userId, db);
+    if (report.error !== undefined) {
+      return NextResponse.json({ error: report.error }, { status: report.status, headers: privateResponseHeaders });
+    }
     const stopReason = report.requestSafety?.stopReason;
     if (stopReason === "rate_limited") {
       const retryAfter = report.requestSafety?.retryAfterSeconds;
@@ -72,6 +84,6 @@ export async function POST(request: Request) {
     }
     return NextResponse.json(report, { headers: privateResponseHeaders });
   } catch {
-    return NextResponse.json({ error: "平台 API 检查未能完成；请稍后重试。" }, { status: 502, headers: privateResponseHeaders });
+    return NextResponse.json({ error: "API 检测未能完成，请稍后重试。" }, { status: 502, headers: privateResponseHeaders });
   }
 }

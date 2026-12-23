@@ -9,7 +9,7 @@ export const metricLabels = {
   totalHolding: (asset?: Asset | null) => asset ? `总持仓 · ${asset}` : "总持仓",
   portfolioApr: "组合有效 APR",
   dailyIncome: (asset?: Asset | null) => asset ? `预计每日收益 · ${asset}` : "预计每日收益",
-  bestApr: "最佳首档 APR",
+  bestApr: "最佳 APR",
   tierOneOverflow: "超出首档",
 };
 

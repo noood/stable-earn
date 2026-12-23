@@ -7,6 +7,7 @@ import { BrandLockup } from "../brand";
 import { readMotionDuration } from "../css-time";
 import { InfoTooltip } from "../info-tooltip";
 import { assets, type Asset } from "@/lib/domain";
+import { ProductTableBody } from "./product-table-body";
 
 export const remainingHighYieldLabel = "剩余高息额度";
 
@@ -188,6 +189,7 @@ export function DashboardProductTableSection({
   children,
   notice,
   editing = false,
+  rowMotionScope,
   sectionBusy,
   tableBusy,
 }: {
@@ -197,6 +199,7 @@ export function DashboardProductTableSection({
   children: ReactNode;
   notice?: ReactNode;
   editing?: boolean;
+  rowMotionScope?: string;
   sectionBusy?: boolean;
   tableBusy?: boolean;
 }) {
@@ -208,7 +211,7 @@ export function DashboardProductTableSection({
     {notice}
     <div className="product-table-scroll"><table role="table" className="product-table type-body" aria-busy={tableBusy}>
       <ProductTableHeader />
-      <tbody>{children}</tbody>
+      <ProductTableBody editing={editing} motionScope={rowMotionScope}>{children}</ProductTableBody>
     </table></div>
   </section>;
 }
@@ -314,7 +317,7 @@ function AssetSwitch({ asset, onChange }: { asset: Asset | null; onChange?: (ass
   </div>;
 }
 
-function AssetIcon({ asset }: { asset: Asset }) {
+export function AssetIcon({ asset }: { asset: Asset }) {
   const [bitcoinIconFailed, setBitcoinIconFailed] = useState(false);
   const bitcoinIconRef = useRef<HTMLImageElement>(null);
   useEffect(() => {

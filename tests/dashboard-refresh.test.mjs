@@ -21,6 +21,8 @@ const code = ts.transpileModule(functions.join("\n"), { compilerOptions: { targe
 function createRefresh(deps) {
   const bindings = {
     currentMetricValues: { current: null },
+    metricRollId: { current: 0 },
+    latestMetricSnapshotAt: { current: Number.NEGATIVE_INFINITY },
     attentionFlashId: { current: 0 },
     ...deps,
   };

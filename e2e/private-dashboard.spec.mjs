@@ -164,12 +164,14 @@ test("sticky navigation shows frosted content only after the page scrolls", asyn
 });
 
 test("metric values align with the longest title in each row and reclaim space when it fits", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await openFixedPrivatePreview(page, { width: 1280, height: 900 });
   const cards = page.locator(".metrics-panel .metric-item");
   await expect(cards.first()).toHaveCSS("padding-top", "20px");
   await expect(cards.first()).toHaveCSS("padding-bottom", "24px");
-  const best = cards.getByText("最佳首档 APR · Bybit Global", { exact: true });
-  await expect(best).toBeVisible();
+  const best = cards.nth(3).locator("p").first();
+  await expect(best).toHaveText("最佳 APR · Bybit Global");
+  await best.evaluate((title) => { title.textContent = "最佳 APR · Binance Bahrain"; });
 
   const measure = () => cards.evaluateAll((items) => items.map((item) => {
     const title = item.firstElementChild;
@@ -201,7 +203,7 @@ test("metric values align with the longest title in each row and reclaim space w
 
   await page.setViewportSize({ width: 768, height: 900 });
   // At this breakpoint genuine account names fit. Exercise a longer product label in the second row.
-  await best.evaluate((title) => { title.textContent = "最佳首档 APR · Binance Bahrain · USDT 限时活期"; });
+  await best.evaluate((title) => { title.textContent = "最佳 APR · Binance Bahrain · USDT 限时活期"; });
   const narrow = await measure();
   expect(narrow[3].titleLines).toBe(2);
   expectAlignedRow(narrow.slice(0, 3));
@@ -228,6 +230,7 @@ test("metric titles show their explanations only on hover and do not pin them on
     const title = metrics.getByText(label, { exact: true });
     await expect(title).toHaveCSS("text-decoration-line", "underline");
     await expect(title).toHaveCSS("text-decoration-style", "dashed");
+    await expect(title).toHaveCSS("text-decoration-thickness", "0.5px");
     await expect(title).toHaveCSS("color", labelColor);
     await expect(title).toHaveCSS("text-decoration-color", labelColor);
     await expect(title).toHaveJSProperty("tabIndex", -1);
@@ -237,6 +240,9 @@ test("metric titles show their explanations only on hover and do not pin them on
     await title.hover();
     await expect(title).toHaveCSS("cursor", "default");
     await expect(tooltip).toHaveText(description);
+    const titleBox = await title.boundingBox();
+    const tooltipBox = await tooltip.boundingBox();
+    expect(tooltipBox.y + tooltipBox.height).toBeLessThan(titleBox.y);
     await expect(title).toHaveAttribute("aria-describedby", await tooltip.getAttribute("id"));
     await expect(title).toHaveCSS("color", labelColor);
     await expect(title).toHaveCSS("text-decoration-color", labelColor);
@@ -246,7 +252,7 @@ test("metric titles show their explanations only on hover and do not pin them on
   }
 });
 
-test("history, dashed explanations and manual refresh share 200ms open and 60ms close delays", async ({ page }) => {
+test("dashed explanations open sooner than history and manual refresh, with the same close delay", async ({ page }) => {
   await page.clock.install();
   await page.goto("/private?asset=USDT");
   await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");
@@ -255,21 +261,21 @@ test("history, dashed explanations and manual refresh share 200ms open and 60ms 
   await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000));
 
   const tooltip = page.getByRole("tooltip");
-  for (const [trigger, bubble] of [
-    [page.getByText("组合有效 APR", { exact: true }), tooltip],
-    [page.getByRole("heading", { name: "USDT 持仓" }).locator(".text-tooltip-trigger"), tooltip],
-    [refresh, tooltip],
-    [page.getByRole("button", { name: "查看变更记录", exact: true }).first(), page.getByRole("dialog", { name: "产品变更记录" })],
+  for (const [trigger, bubble, openDelay] of [
+    [page.getByText("组合有效 APR", { exact: true }), tooltip, 60],
+    [page.getByRole("heading", { name: "USDT 持仓" }).locator(".text-tooltip-trigger"), tooltip, 60],
+    [refresh, tooltip, 200],
+    [page.getByRole("button", { name: "查看变更记录", exact: true }).first(), page.getByRole("dialog", { name: "产品变更记录" }), 200],
   ]) {
     await trigger.hover();
-    await page.clock.runFor(199);
+    await page.clock.runFor(openDelay - 1);
     await expect(bubble).toHaveCount(0);
     await page.mouse.move(4, 4);
-    await page.clock.runFor(200);
+    await page.clock.runFor(openDelay);
     await expect(bubble).toHaveCount(0);
 
     await trigger.hover();
-    await page.clock.runFor(199);
+    await page.clock.runFor(openDelay - 1);
     await expect(bubble).toHaveCount(0);
     await page.clock.runFor(1);
     await expect(bubble).toBeVisible();
@@ -563,7 +569,7 @@ test("the public notice opens the selected asset through its inline login button
 test("the public USDGO view presents a missing best tier without a supplementary note", async ({ page }) => {
   await page.setViewportSize({ width: 502, height: 906 });
   await page.goto("/?asset=USDGO");
-  const bestTier = page.locator(".metric-item").filter({ has: page.getByText("最佳首档 APR", { exact: true }) });
+  const bestTier = page.locator(".metric-item").filter({ has: page.getByText("最佳 APR", { exact: true }) });
   await expect(bestTier.locator(".metric-value")).toHaveText("—");
   await expect(bestTier.locator(".metric-note")).toHaveCount(0);
 });
@@ -1432,6 +1438,53 @@ test("API settings modal keeps its three sections, truthful account copy, and re
   }
 });
 
+test("the configured Bitget row checks Cash+ on its own and shows the result or upstream code", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 832 });
+  await page.route("**/private/api/credentials", (route) => route.fulfill({ json: {
+    sources: [
+      { id: "bitget-global", label: "Bitget", configured: true, requiresPassphrase: true, syncDescription: "同步产品与持仓" },
+      { id: "binance-global", label: "Binance Global", configured: true, requiresPassphrase: false, syncDescription: "同步产品与持仓" },
+    ],
+    manualSources: [],
+  } }));
+  let finishFirst;
+  const firstCheck = new Promise((resolve) => { finishFirst = resolve; });
+  const requests = [];
+  await page.route("**/private/api/diagnostics/**", async (route) => {
+    const url = new URL(route.request().url());
+    requests.push([url.pathname + url.search, route.request().method(), route.request().postData()]);
+    if (requests.length === 1) await firstCheck;
+    await route.fulfill({ json: requests.length === 1
+      ? { status: "returned", aprPercent: 4.5, coins: ["USDT", "USDC"] }
+      : { status: "request_failed", errorKind: "upstream_response", httpStatus: 400, apiCode: "40006" } });
+  });
+
+  await page.goto("/private?settings=api");
+  const dialog = page.getByRole("dialog", { name: "数据源设置" });
+  const bitgetRow = dialog.locator(".api-connection-row").filter({ has: page.getByText("Bitget", { exact: true }) });
+  const menu = bitgetRow.getByLabel("Bitget 更多操作", { exact: true });
+  const check = dialog.getByRole("button", { name: "检查现金宝", exact: true });
+  await dialog.getByLabel("Binance Global 更多操作", { exact: true }).click();
+  await expect(check).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  try {
+    await menu.click();
+    await check.click();
+    await expect(bitgetRow.getByRole("status")).toHaveText("正在检查现金宝…");
+    await expect(menu).toHaveAttribute("aria-disabled", "true");
+    finishFirst();
+    await expect(bitgetRow.getByRole("status")).toContainText("APR 4.50% · 申购币种 USDT、USDC");
+
+    await menu.click();
+    await check.click();
+    await expect(bitgetRow.getByRole("alert")).toHaveText("现金宝 API 请求失败（HTTP 400，Bitget 40006）。");
+    expect(requests).toEqual(Array.from({ length: 2 }, () => ["/private/api/diagnostics/bitget-products?mode=cashplus", "POST", null]));
+  } finally {
+    finishFirst();
+  }
+});
+
 test("scrolling the product history popover at its boundary does not scroll the page or close it", async ({ page }) => {
   await page.goto("/private?asset=USDT");
   await expect(page.getByRole("heading", { name: "USDT 持仓" })).toBeVisible();
@@ -2066,9 +2119,12 @@ test("local product history displays recorded events and clears the attention do
 test("empty local product history opens directly in its stable empty state", async ({ page }) => {
   await page.goto("/private");
   await expect(page.getByRole("heading", { name: "USDT 持仓" })).toBeVisible();
+  await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");
 
   const productRow = page.getByRole("row").filter({ hasText: "Binance Bahrain" });
   const historyButton = productRow.getByRole("button", { name: "查看变更记录" });
+  // Keep the button clear of the sticky navigation during the initial layout transition.
+  await historyButton.evaluate((button) => button.scrollIntoView({ block: "center" }));
   await historyButton.click();
 
   const dialog = page.getByRole("dialog", { name: "产品变更记录" });

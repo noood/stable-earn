@@ -41,7 +41,7 @@ test("parsing rules distinguish last-tier null from independent subscription-lim
 test("incomplete schedules remain excluded as whole products and empty editing regions are forbidden", () => {
   const document = readDoc("DATA-STATES");
   const metrics = document.split("| 顶部指标 | 计算范围 |")[1]?.split("### 产品移除与 API 断开")[0] ?? "";
-  assert.match(metrics, /最佳首档 APR.*方案不完整时整款排除/);
+  assert.match(metrics, /最佳 APR.*方案不完整时整款排除.*只比较首档 APR/);
   assert.match(metrics, /剩余高息额度.*方案不完整时整款排除，不只排除未知档/);
   assert.match(document, /展示已知字段不等于参与计算/);
   assert.match(readDoc("DESIGN-SYSTEM"), /没有任何输入项时，不生成外层分隔线、内边距或空白容器/);

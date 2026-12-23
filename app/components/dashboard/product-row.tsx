@@ -28,7 +28,7 @@ export function ProductRow({ product, baseProduct, manualSettings, holdingTiming
   const effectiveApr = effectiveAprText(product, holding, holdingAvailable && productInfoIssues.length === 0);
   const selectedKind = displayProductKind(product);
   return (
-    <tr className={`product-row ${!editing && holdingAvailable && holding <= 0 ? "product-row-empty" : ""}`}>
+    <tr data-product-row-id={product.id} className={`product-row ${!editing && holdingAvailable && holding <= 0 ? "product-row-empty" : ""}`}>
       <TableCell>
         {editing && manualProduct
           ? <ManualProductIdentityEditor product={baseProduct} account={account} disabled={saving} onChange={onManualProductChange} onDelete={onDelete} />

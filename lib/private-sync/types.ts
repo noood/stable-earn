@@ -46,6 +46,7 @@ export type PrivateProductsPayload = {
   partial: boolean;
   note: string;
   failures?: string[];
+  configuredWalletChains?: string[];
   fallbackUpdatedAt?: string | null;
   identityChanges?: Record<string, ProductIdentityChange>;
 };

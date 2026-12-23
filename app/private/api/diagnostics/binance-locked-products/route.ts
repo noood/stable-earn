@@ -4,7 +4,7 @@ import { loadCredentials } from "@/lib/credentials";
 import { getDatabase, getUserIdentity } from "@/lib/db";
 import { diagnoseBinanceLockedProducts, type BinanceLockedProductDiagnostic } from "@/lib/integrations/binance";
 import { withCapabilityProbeRequestGuard } from "@/lib/exchange-fetch";
-import { isSameOriginMutation, privateResponseHeaders } from "@/lib/request-security";
+import { isSameOriginDiagnostic, privateResponseHeaders } from "@/lib/request-security";
 
 export const dynamic = "force-dynamic";
 
@@ -24,14 +24,10 @@ function cooldownResponse(remainingSeconds: number) {
   );
 }
 
-async function handleDiagnostic(request: Request, requireMutationOrigin: boolean) {
+async function handleDiagnostic(request: Request) {
   const identity = await getUserIdentity(request);
   if (!identity) return NextResponse.json({ error: "请先登录。" }, { status: 401, headers: privateResponseHeaders });
-  if (requireMutationOrigin && !isSameOriginMutation(request)) {
-    return NextResponse.json({ error: "请求来源无效。" }, { status: 403, headers: privateResponseHeaders });
-  }
-  if (!requireMutationOrigin && (request.headers.get("sec-fetch-site") === "cross-site"
-    || (request.headers.get("origin") && request.headers.get("origin") !== new URL(request.url).origin))) {
+  if (!isSameOriginDiagnostic(request)) {
     return NextResponse.json({ error: "请求来源无效。" }, { status: 403, headers: privateResponseHeaders });
   }
 
@@ -92,11 +88,5 @@ async function handleDiagnostic(request: Request, requireMutationOrigin: boolean
   }
 }
 
-export async function POST(request: Request) {
-  return handleDiagnostic(request, true);
-}
-
-/** Signed-in, same-site read-only report; this route never requests positions. */
-export async function GET(request: Request) {
-  return handleDiagnostic(request, false);
-}
+export const POST = handleDiagnostic;
+export const GET = handleDiagnostic;

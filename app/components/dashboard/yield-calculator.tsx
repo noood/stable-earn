@@ -1,9 +1,10 @@
 "use client";
 
 import { useId, useState } from "react";
-import { remainingHighYieldLabel } from "@/app/components/dashboard/dashboard-frame";
+import { AssetIcon, remainingHighYieldLabel } from "@/app/components/dashboard/dashboard-frame";
 import { HoldingInput, InlineSelect } from "@/app/components/dashboard/product-inputs";
 import { ProductTierSummary } from "@/app/components/dashboard/product-row";
+import { InfoTooltip } from "@/app/components/info-tooltip";
 import { AccountBadge, ActionButton, Checkbox, ModalFrame, SectionIntro } from "@/app/components/ui";
 import { assets, formatAmount, type Asset, type HoldingMap, type Product } from "@/lib/domain";
 import type { HoldingTiming } from "@/lib/holding-timing";
@@ -11,9 +12,15 @@ import { minimumOpportunityApr } from "@/lib/opportunity-policy";
 import { displayProductKind, productKindLabel } from "@/lib/product-kind";
 import type { ProductOverrideMap } from "@/lib/product-overrides";
 import { accounts } from "@/lib/seed-data";
-import { calculateFirstTierYield } from "@/lib/yield-calculator";
+import { calculateFirstTierYield, yieldAssetIncludes, type YieldAsset } from "@/lib/yield-calculator";
 
-const assetOptions = assets.map((asset) => ({ value: asset, label: asset }));
+const usdScope = "包含 USDT、USDC 和 USDGO，按每单位约等于 1 USD 估算。";
+// eslint-disable-next-line @next/next/no-img-element
+const usdFlag = <img className="asset-icon asset-icon-image yield-usd-flag" src="/usd-flag.png" alt="" />;
+const assetOptions = [
+  { value: "USD" as const, label: "USD", icon: usdFlag, description: usdScope },
+  ...assets.map((asset) => ({ value: asset, label: asset, icon: <AssetIcon asset={asset} /> })),
+];
 const title = "新资金分配计算器";
 
 type YieldCalculatorInput = {
@@ -42,23 +49,28 @@ function YieldCalculatorContents({ initialAsset, products, holdings, isHoldingKn
   const inputId = useId();
   const availableId = useId();
   const resultsTitleId = useId();
-  const [asset, setAsset] = useState(initialAsset);
+  const [asset, setAsset] = useState<YieldAsset>(initialAsset);
   const [amount, setAmount] = useState(0);
   const [filledFromOverflow, setFilledFromOverflow] = useState(false);
   const [includeFixed, setIncludeFixed] = useState(true);
   const [highYieldOnly, setHighYieldOnly] = useState(true);
-  const assetProducts = products.filter((product) => product.asset === asset);
-  const overflow = sumFirstTierOverflow(assetProducts);
-  const result = calculateFirstTierYield({ asset, products: assetProducts, holdings, isHoldingKnown, amount, includeFixed, highYieldOnly, now });
+  const overflowAssets = asset === "USD" ? assets.filter((coin) => yieldAssetIncludes(asset, coin)) : [asset];
+  const overflowByAsset = overflowAssets.map((coin) => ({
+    coin,
+    amount: sumFirstTierOverflow(products.filter((product) => product.asset === coin)),
+  }));
+  const overflow = overflowByAsset.reduce((sum, entry) => sum + entry.amount, 0);
+  const result = calculateFirstTierYield({ asset, products, holdings, isHoldingKnown, amount, includeFixed, highYieldOnly, now });
+  const formatBudget = (value: number) => `${asset === "USD" ? "USD " : ""}${formatAmount(value)}`;
   const hasAvailableCapacity = result.available > 0;
-  const totalAvailable = result.available === Infinity ? "不限额" : formatAmount(result.available);
+  const totalAvailable = result.available === Infinity ? "不限额" : formatBudget(result.available);
   const emptyMessage = !hasAvailableCapacity ? `${asset} 没有符合条件的${highYieldOnly ? "高息额度" : "可分配额度"}`
     : amount <= 0 ? "输入金额后，按照 APR 从高到低分配金额。"
     : "待投入金额低于最低申购额";
   const prefilledAmount = filledFromOverflow ? formatAmount(amount).replaceAll(",", "") : undefined;
 
   function selectAsset(value: string) {
-    const nextAsset = assets.find((candidate) => candidate === value);
+    const nextAsset = assetOptions.find((option) => option.value === value)?.value;
     if (!nextAsset || nextAsset === asset) return;
     setAsset(nextAsset);
     setAmount(0);
@@ -71,7 +83,7 @@ function YieldCalculatorContents({ initialAsset, products, holdings, isHoldingKn
         <SectionIntro title={<label htmlFor={inputId}>待投入金额</label>} />
         <HoldingInput id={inputId} ariaLabel={`待投入金额（${asset}）`} describedBy={availableId} maxDecimals={2} asset={asset} disabled={false}
           leadingControl={<InlineSelect ariaLabel="试算币种" value={asset} options={assetOptions} disabled={false} anchorToParent
-            className="yield-asset-select inline-select-trigger-primary" onChange={selectAsset} />}
+            className="yield-asset-select inline-select-trigger-primary" menuClassName="yield-asset-menu" onChange={selectAsset} />}
           trailingContent={<span id={availableId} className="yield-available type-caption text-muted">
             <span aria-hidden="true">/</span>
             <span>{highYieldOnly ? remainingHighYieldLabel : "剩余可分配额度"} <strong className="font-semibold tabular-nums">{totalAvailable}</strong></span>
@@ -80,7 +92,14 @@ function YieldCalculatorContents({ initialAsset, products, holdings, isHoldingKn
           valueLabel={amount < 0.01 ? prefilledAmount : undefined}
           onChange={(value) => { setAmount(value); setFilledFromOverflow(false); }} />
         <p className="yield-overflow type-caption text-muted">
-          {overflow > 0 && <>目前超出首档 {formatAmount(overflow)}，<ActionButton variant="text-inline" onClick={() => { setAmount(overflow); setFilledFromOverflow(true); }}>填入</ActionButton></>}
+          {overflow > 0 && <>
+            {asset === "USD" ? <>
+              目前合计超出首档 <InfoTooltip trigger="text" label={formatAmount(overflow)}>
+                {`包括 ${overflowByAsset.map(({ coin, amount }) => `${coin} ${formatAmount(amount)}`).join("，")}`}
+              </InfoTooltip>
+            </> : `目前超出首档 ${formatAmount(overflow)}`}
+            ，<ActionButton variant="text-inline" onClick={() => { setAmount(overflow); setFilledFromOverflow(true); }}>填入</ActionButton>
+          </>}
         </p>
       </div>
 
@@ -92,8 +111,8 @@ function YieldCalculatorContents({ initialAsset, products, holdings, isHoldingKn
           </div>
         } />
         {hasAvailableCapacity && result.remaining > 0 && <p className="yield-result-summary feedback-panel mb-2 type-caption">
-          分配 <strong className="font-semibold tabular-nums">{formatAmount(result.allocated)}</strong>
-          ，剩余 <strong className="font-semibold tabular-nums">{formatAmount(result.remaining)}</strong> 暂无符合条件的额度
+          分配 <strong className="font-semibold tabular-nums">{formatBudget(result.allocated)}</strong>
+          ，剩余 <strong className="font-semibold tabular-nums">{formatBudget(result.remaining)}</strong> 暂无符合条件的额度
         </p>}
         <div className="yield-table-frame">
           <table className="yield-allocation-table" aria-label="分配明细">
@@ -116,7 +135,7 @@ function YieldCalculatorContents({ initialAsset, products, holdings, isHoldingKn
                       rateFallbackAt={product.productDataMode === "api" ? rateFallbacks[product.id] : undefined} />
                   </td>
                   <td>
-                    <p className="type-body font-semibold tabular-nums">{formatAmount(placed)}</p>
+                    <p className="type-body font-semibold tabular-nums"><span className="type-caption font-normal text-muted">{product.asset}</span>{" "}<span>{formatAmount(placed)}</span></p>
                     <p className="yield-daily-income type-caption text-muted tabular-nums">预计每日收益 <span className="inline-block">{formatAmount(dailyIncome)}</span></p>
                   </td>
                 </tr>;

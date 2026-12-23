@@ -88,6 +88,37 @@ test("polling and manual refresh highlight all USDT rows with an unread red dot"
   await expect(page.locator("[data-attention-highlight], [data-value-rolling]")).toHaveCount(0);
 });
 
+test("polling rolls to a newly committed snapshot and keeps repeated reads static", async ({ page }) => {
+  await pauseMetricRolls(page);
+  await page.clock.install({ time: new Date(previewAt) });
+  await page.route("**/private/api/products?**", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.get("motionStep") !== "2") return route.continue();
+    url.searchParams.set("motionStep", "1");
+    await route.fulfill({ response: await route.fetch({ url: url.href }) });
+  });
+  await page.goto(refreshPreview);
+  const metric = page.locator(".metric-item-highlight");
+  const total = metric.locator(".metric-value");
+  await expect(metric).toHaveAttribute("data-value-rolling", "0");
+  await page.evaluate(() => window.metricClocks.forEach((clock) => clock.finish()));
+  await expect(total).toHaveText("325.00");
+
+  await page.clock.runFor(60_010);
+  await expect(metric).toHaveAttribute("data-value-rolling", "1");
+  await expect(total.locator("output")).toHaveAttribute("aria-label", "770.00");
+  await page.evaluate(() => window.metricClocks.forEach((clock) => clock.finish()));
+  await expect(total).toHaveText("770.00");
+  const rollCount = await page.evaluate(() => window.metricClocks.length);
+
+  const repeated = page.waitForResponse((response) => new URL(response.url()).searchParams.get("motionStep") === "2");
+  await page.clock.runFor(60_010);
+  await (await repeated).finished();
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(metric).not.toHaveAttribute("data-value-rolling");
+  expect(await page.evaluate(() => window.metricClocks.length)).toBe(rollCount);
+});
+
 test("normal refresh uses the displayed red dot from history summaries in USDC", async ({ page }) => {
   const productId = "preview-bgw-morph-usdc";
   let unreadCount = 1;
