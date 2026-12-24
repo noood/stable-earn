@@ -6,6 +6,7 @@ import { productNeedsManualLimit, productNeedsManualType, productTypeSelectionAv
 import { parseProductOverride } from "@/lib/product-override-input";
 import { loadUserProducts, prepareUserProductStatements, productToUserProduct, sanitizeUserProducts, userProductInputToProduct } from "@/lib/user-products";
 import { delayLocalPreviewScenario, isLocalPreviewRequest, isLocalSyncStateScenario, localPreviewTime, localPrivateHoldingsPreview } from "@/lib/local-preview";
+import { loadProductThreshold } from "@/lib/product-threshold";
 import { loadCatalogProducts } from "@/lib/product-catalog";
 import { loadPrivateHoldingsSnapshot } from "@/lib/private-holdings-snapshot";
 import { withStartupServerTiming, type StartupServerTiming } from "@/lib/startup-timing";
@@ -97,7 +98,7 @@ export async function PUT(request: Request) {
   }
 
   const db = await getDatabase();
-  const [existingManualProducts, catalogProducts, holdingResult, positionResult, overrideResult, limitResult, termResult, hiddenCatalogResult, legacyHiddenResult, syncSnapshotResult] = await Promise.all([
+  const [existingManualProducts, catalogProducts, holdingResult, positionResult, overrideResult, limitResult, termResult, hiddenCatalogResult, legacyHiddenResult, syncSnapshotResult, productThreshold] = await Promise.all([
     loadUserProducts(db, userId),
     loadCatalogProducts(db, userId),
     db.prepare("SELECT product_id, amount FROM holdings WHERE user_id = ? ORDER BY product_id").bind(userId).all<HoldingRow>(),
@@ -111,6 +112,7 @@ export async function PUT(request: Request) {
     db.prepare("SELECT product_id FROM hidden_products WHERE user_id = ? ORDER BY product_id").bind(userId).all<HiddenProductRow>(),
     db.prepare("SELECT product_id FROM hidden_seed_products WHERE user_id = ? ORDER BY product_id").bind(userId).all<HiddenProductRow>(),
     db.prepare("SELECT payload, last_error FROM sync_snapshots WHERE owner_id = ? AND cache_key = 'private-products'").bind(userId).all<{ payload: string | null; last_error: string | null }>(),
+    loadProductThreshold(db, userId),
   ]);
   const manualProductUpdates = payload?.manualProducts === undefined ? [] : sanitizeUserProducts(payload.manualProducts);
   if (!manualProductUpdates) return NextResponse.json({ error: "手动产品格式不正确。" }, { status: 400, headers: privateResponseHeaders });
@@ -255,6 +257,7 @@ export async function PUT(request: Request) {
         deletedManualProductIds,
       },
       updatedAt,
+      productThreshold,
     )
     : [];
   const statements = [

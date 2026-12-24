@@ -67,7 +67,7 @@ Worker 实例尚未确认数据库就绪时，每个并发请求独立检查 `pr
 )
 ```
 
-成功后核对 `product_history_meta` 的版本为 `1`，`wallet_configs` 表和 `product_override_limits.first_tier_unlimited` 列存在，再部署应用。已有数据库按下面对应的升级步骤处理，不能用此循环重跑全部迁移。
+成功后核对 `product_history_meta` 的版本为 `1`，`wallet_configs` 表、`product_threshold_settings` 表和 `product_override_limits.first_tier_unlimited` 列存在，再部署应用。已有数据库按下面对应的升级步骤处理，不能用此循环重跑全部迁移。
 
 ### 历史摘要迁移（0021）
 
@@ -101,5 +101,9 @@ BGW 接入增加 `wallet_configs` 表。新版本的同步流程会读取该表�
 3. 再查表结构确认新列存在；核对原 BGW 不限额记录的状态为 `1`，正数额度未改变。新列 `NULL` 兼容旧记录，`0` 为明确限额/待填写，`1` 为不限额且数值额度必须为 `NULL`，再继续部署和页面验证。
 
 0023 包含一次性 `ALTER TABLE`，**不可整份重复执行**；已通过最新版完整建表的新数据库也不应再跑该迁移。若新列已存在但不确定是否完成回填，应先核对状态，不能直接重跑。回退时保留新增列和配置；旧界面无法完整表达新模式，恢复旧代码前应另行评估额度编辑的兼容性。
+
+### 产品门槛设置迁移（0024）
+
+从已有版本升级时，在合并触发自动部署之前备份目标 D1，并执行 [0024 迁移](../drizzle/0024_product_threshold_settings.sql)。核对 `product_threshold_settings` 包含 `user_id` 主键和 `minimum_apr`。迁移只新增账号设置表，已有账户和旧产品快照默认使用 6%。
 
 `wrangler.jsonc` 默认将 `SCHEDULED_SYNC_ENABLED` 设为 `false`，因此不会启用每日队列同步；每日首次打开和手动刷新仍可使用。若要启用定时同步，应先确认 Cloudflare Queues 已创建并绑定，再按自己的请求额度评估后修改该设置并重新部署。

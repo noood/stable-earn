@@ -44,7 +44,7 @@ function render(part, overrides = {}) {
     totalHolding: 100, portfolioApr: 8, annualEarn: 8, hasApy: false,
     bestProduct: { accountId: "test", rateCoverage: "complete", tiers: [{ min: 0, max: 100, apr: 10 }] }, highYieldLeft: 50, tierOneOverflow: 20,
     formatAmount: (value) => value.toFixed(2), highestProductApr: () => 10, accountName: () => "Test Exchange",
-    assetProducts: [],
+    assetProducts: [], productThreshold: 6,
     DashboardMetricsSkeleton, metricDescriptions, metricLabels, DashboardSyncNotice, ProductTableEmptyState, remainingHighYieldLabel,
     ProductTableSkeletonRows: () => null,
     metricMotion: () => undefined,

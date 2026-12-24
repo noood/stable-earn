@@ -609,6 +609,7 @@ details[open] > .popover-motion { opacity: 1; pointer-events: auto; }
   text-decoration-thickness: var(--hairline);
   text-underline-offset: var(--space-1);
 }
+.text-tooltip-button { color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
 .info-tooltip-trigger svg { width: var(--space-4); height: var(--space-4); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
 .anchored-popover { --popover-available-width: calc(100vw - var(--space-6)); position: fixed; z-index: 50; max-width: var(--popover-available-width); max-height: calc(100vh - var(--space-6)); overflow: auto; overscroll-behavior: contain; }
 .info-tooltip { width: 19rem; max-width: min(19rem, var(--popover-available-width)); padding: var(--space-3); color: var(--text-secondary); font-size: var(--type-caption); font-weight: 400; line-height: var(--leading-body); }
@@ -980,7 +981,8 @@ details[open] > .popover-motion { opacity: 1; pointer-events: auto; }
   padding: 0;
 }
 .holding-editor-editable input:focus,
-.holding-editor-editable input:focus-visible { outline: none; }
+.holding-editor-editable input:focus-visible,
+.settings-input > input:focus { outline: none; }
 .holding-editor-disabled {
   cursor: not-allowed;
   border-color: var(--border);
@@ -1202,13 +1204,15 @@ html:has(.modal-backdrop) { overflow: hidden; scrollbar-gutter: stable; }
   padding: var(--space-control) var(--space-3);
   color: var(--text-primary);
 }
+.settings-input > input[type="number"] { appearance: textfield; }
+.settings-input > input[type="number"]::-webkit-inner-spin-button { appearance: none; }
 :where(.holding-editor-editable, .manual-field-control, .manual-date-trigger, .inline-select-trigger:not(.inline-select-trigger-icon), .settings-input) {
   box-shadow: 0 0 0 var(--focus-ring-width) transparent;
   @media (prefers-reduced-motion: no-preference) {
     transition: border-color var(--motion-short) ease-out, box-shadow var(--motion-short) ease-out;
   }
 }
-:is(.holding-editor-editable:focus-within, .manual-field-control:focus-within, .manual-date-trigger:focus-visible, .inline-select-trigger:not(.inline-select-trigger-icon):focus-visible, .settings-input:focus) {
+:is(.holding-editor-editable:focus-within, .manual-field-control:focus-within, .manual-date-trigger:focus-visible, .inline-select-trigger:not(.inline-select-trigger-icon):focus-visible, .settings-input:focus-within) {
   border-color: var(--brand-line);
   box-shadow: 0 0 0 var(--focus-ring-width) var(--focus);
   @media (prefers-reduced-motion: no-preference) {

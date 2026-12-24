@@ -5,8 +5,8 @@ export const minimumOpportunityApr = 6;
 export const maximumShortTermDays = 7;
 export const minimumStablecoinCatalogHolding = 0.01;
 
-export function meetsOpportunityApr(apr: number) {
-  return Number.isFinite(apr) && apr >= minimumOpportunityApr;
+export function meetsOpportunityApr(apr: number, threshold = minimumOpportunityApr) {
+  return Number.isFinite(apr) && apr >= threshold;
 }
 
 export function highestProductApr(product: Product) {
@@ -85,20 +85,21 @@ export function totalHighYieldRemaining(
   holdings: Readonly<Record<string, number>>,
   isHoldingKnown: (product: Product) => boolean,
   now = Date.now(),
+  threshold = minimumOpportunityApr,
 ) {
   return products.reduce((sum, product) => {
     if (!productCanOfferYield(product, now)) return sum;
-    const hasKnownUnlimitedHighYield = product.tiers.some((tier) => meetsOpportunityApr(tier.apr)
+    const hasKnownUnlimitedHighYield = product.tiers.some((tier) => meetsOpportunityApr(tier.apr, threshold)
       && tier.max === null && tier.maxStatus === "unlimited");
     if (!isHoldingKnown(product) && !hasKnownUnlimitedHighYield) return sum;
-    return sum + remainingHighYield(product, holdings[product.id] ?? 0, minimumOpportunityApr);
+    return sum + remainingHighYield(product, holdings[product.id] ?? 0, threshold);
   }, 0);
 }
 
-export function productQualifiesAsOpportunity(product: Product) {
+export function productQualifiesAsOpportunity(product: Product, threshold = minimumOpportunityApr) {
   return productFitsOpportunityTerm(product)
     && productHasComparableApr(product)
-    && meetsOpportunityApr(highestProductApr(product));
+    && meetsOpportunityApr(highestProductApr(product), threshold);
 }
 
 export function productHoldingQualifiesForCatalog(product: Product, amount: number) {
@@ -110,6 +111,7 @@ export function productShouldBeActive(
   product: Product,
   holding: { known: boolean; amount: number },
   alreadyActive = false,
+  threshold = minimumOpportunityApr,
 ) {
   if (product.productDataMode === "manual") return true;
   // A partial/failed holding response is not evidence that an existing
@@ -124,19 +126,19 @@ export function productShouldBeActive(
   // Preserve an active row while its APR/term data is too incomplete to decide
   // whether it meets the opportunity threshold. This must happen before the
   // eligibility gate, which otherwise hides the missing-data state.
-  if (alreadyActive && productRateDecisionIsIncomplete(product)) return true;
+  if (alreadyActive && productRateDecisionIsIncomplete(product, threshold)) return true;
   // A required account qualification is not proof that the account can
   // subscribe. Keep unknown/ineligible products out of the ordinary
   // opportunity list; a positive holding or an existing row with unknown
   // holdings was handled above and remains visible.
   if (product.eligibilityRequired && product.eligibilityStatus !== "eligible") return false;
-  if (productQualifiesAsOpportunity(product)) return true;
+  if (productQualifiesAsOpportunity(product, threshold)) return true;
   return false;
 }
 
-function productRateDecisionIsIncomplete(product: Product) {
+function productRateDecisionIsIncomplete(product: Product, threshold: number) {
   if (!productHasComparableApr(product) || product.rateCoverage !== "complete") return true;
-  if (product.productType === "fixed" && highestProductApr(product) >= minimumOpportunityApr
+  if (product.productType === "fixed" && meetsOpportunityApr(highestProductApr(product), threshold)
     && productTermDays(product) === null) return true;
   return false;
 }

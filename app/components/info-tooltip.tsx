@@ -3,14 +3,14 @@
 import { useEffect, useId, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { POPOVER_HOVER_CLOSE_DELAY_MS, POPOVER_HOVER_OPEN_DELAY_MS, TEXT_TOOLTIP_HOVER_OPEN_DELAY_MS } from "@/app/components/popover-timing";
-import { isRestoringFocus } from "@/app/components/focus-restore";
+import { isRestoringFocus, restoreFocus } from "@/app/components/focus-restore";
 import { useAnchoredPopover } from "@/app/components/use-anchored-popover";
 import { useDismissiblePopover } from "@/app/components/use-dismissible-popover";
 import { usePopoverPresence } from "@/app/components/use-transition-presence";
 import { useWindowRefocus } from "@/app/components/use-window-refocus";
 
 type InfoTooltipProps =
-  | { trigger: "text"; label: string; children: string; preferredSide?: "above"; popoverClassName?: string }
+  | { trigger: "text"; label: string; children: string; preferredSide?: "above"; popoverClassName?: string; action?: { label: string; onActivate: () => void } }
   | { trigger?: "icon"; label: string; children: ReactNode }
   | {
       trigger: "action";
@@ -26,6 +26,8 @@ type InfoTooltipProps =
 
 export function InfoTooltip(props: InfoTooltipProps) {
   const { trigger, children } = props;
+  const action = trigger === "text" ? props.action : undefined;
+  const actionRef = useRef<HTMLButtonElement>(null);
   const id = useId();
   const triggerRef = useRef<HTMLElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
@@ -96,6 +98,7 @@ export function InfoTooltip(props: InfoTooltipProps) {
     // Leave time to move from the trigger into its explanation.
     closeTimer.current = setTimeout(() => {
       closeTimer.current = null;
+      if (action && tooltipRef.current?.contains(document.activeElement)) return;
       if (trigger === "text" || !keyboardFocus.current || document.activeElement !== triggerRef.current) setOpen(false);
     }, POPOVER_HOVER_CLOSE_DELAY_MS);
   }
@@ -119,7 +122,21 @@ export function InfoTooltip(props: InfoTooltipProps) {
   };
 
   return <>
-    {trigger === "text"
+    {trigger === "text" && action
+      ? <button {...anchor} type="button" className="text-tooltip-trigger text-tooltip-button"
+          aria-describedby={undefined} aria-haspopup="dialog" aria-controls={open ? id : undefined} aria-expanded={open}
+          onPointerEnter={scheduleHoverOpen}
+          onBlur={(event) => {
+            if (!tooltipRef.current?.contains(event.relatedTarget)) close();
+          }}
+          onClick={() => { if (open && touchActivation.current) close(); else show(); }}
+          onKeyDown={(event) => {
+            if (event.key === "Tab" && !event.shiftKey && open && actionRef.current) {
+              event.preventDefault();
+              actionRef.current.focus();
+            }
+          }}>{props.label}</button>
+      : trigger === "text"
       ? <span {...anchor} className="text-tooltip-trigger" aria-description={children}
           onPointerEnter={scheduleHoverOpen}
           onClick={(event) => {
@@ -150,7 +167,8 @@ export function InfoTooltip(props: InfoTooltipProps) {
       <div
         ref={tooltipRef}
         id={id}
-        role="tooltip"
+        role={action ? "dialog" : "tooltip"}
+        aria-label={action ? props.label : undefined}
         className={`surface-popover anchored-popover popover-motion info-tooltip${trigger === "text" || trigger === "action" ? " info-tooltip-compact" : ""}${trigger === "text" && props.popoverClassName ? ` ${props.popoverClassName}` : ""}`}
         data-open={open}
         inert={!open}
@@ -160,6 +178,21 @@ export function InfoTooltip(props: InfoTooltipProps) {
         onPointerLeave={anchor.onPointerLeave}
       >
         {children}
+        {action && <button ref={actionRef} type="button" className="button button-text button-text-inline-action"
+          aria-haspopup="dialog"
+          onKeyDown={(event) => {
+            if (event.key === "Escape" || event.key === "Tab") {
+              if (triggerRef.current) restoreFocus(triggerRef.current);
+              close();
+              if (event.key === "Escape" || event.shiftKey) event.preventDefault();
+            }
+          }}
+          onBlur={() => close()}
+          onClick={() => {
+            if (triggerRef.current) restoreFocus(triggerRef.current);
+            dismissImmediately();
+            action.onActivate();
+          }}>{action.label}</button>}
       </div>,
       document.body,
     )}

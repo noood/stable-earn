@@ -33,6 +33,8 @@ export type PrivateDiagnostics = Partial<Record<keyof PrivateStatuses, string>>;
 
 export type PrivateProductsPayload = {
   products: Product[];
+  /** The threshold used to build this snapshot. Older snapshots use 6%. */
+  productThreshold?: number;
   rates: LiveRate[];
   rateFallbacks: Record<string, string>;
   holdingUpdates: Record<string, number>;

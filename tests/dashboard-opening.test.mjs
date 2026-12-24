@@ -28,6 +28,7 @@ async function open({ personalFailure = false, cacheFailure = false, dailyFailur
   let duringDaily;
   const state = { setOpeningLoading: true, setHoldingsReady: false, setSyncFailureState: { failures: [] } };
   const deps = {
+    previewThresholdQuery: () => "", minimumOpportunityApr: 6,
     isDemo: false, holdingsEndpoint: "/holdings", productsEndpoint: "/products", emptyHoldings: {},
     localPreview: false, readLocalPreviewOverrides: () => ({}), saveLocalPreviewOverrides: () => {},
     reportStartupDiagnostic: () => {},

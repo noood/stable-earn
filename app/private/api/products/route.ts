@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
+import { minimumOpportunityApr, productShouldBeActive } from "@/lib/opportunity-policy";
+import { isProductThreshold } from "@/lib/product-threshold";
+import type { HoldingMap } from "@/lib/domain";
 import { getDatabase, getUserIdentity, isScheduledSyncEnabled } from "@/lib/db";
 import { isSameOriginMutation, privateResponseHeaders } from "@/lib/request-security";
-import { delayLocalPreviewScenario, isLocalPreviewRequest, localPreviewTime, localPrivateProductsPreview, localSyncScenarioPreview } from "@/lib/local-preview";
+import { delayLocalPreviewScenario, isLocalPreviewRequest, localPreviewTime, localPrivateProductsPreview, localProductThresholdPreview, localSyncScenarioPreview } from "@/lib/local-preview";
 import { cachedHoldingTimes } from "@/lib/holding-cache";
 import { loadProductChangeEvents, loadProductHistorySummaries } from "@/lib/product-change-events";
 import { acquireRefresh, dailyRefreshCompleted, refreshDay, releaseRefresh } from "@/lib/refresh-control";
@@ -79,12 +82,20 @@ async function handleProductsRequest(request: Request, refreshAllowed: boolean, 
       return NextResponse.json({ error: "本地模拟：交易所缓存读取失败" }, { status: 503, headers: privateResponseHeaders });
     }
     const previewNow = localPreviewTime(request.url);
-    const preview = localSyncScenarioPreview(scenario, previewNow, Number(params.get("motionStep")))
-      ?? localPrivateProductsPreview(previewNow, scenario === "api-dates", scenario === "cache-pair");
+    const rawThreshold = Number(params.get("productThreshold") ?? minimumOpportunityApr);
+    const productThreshold = isProductThreshold(rawThreshold) ? rawThreshold : minimumOpportunityApr;
+    const preview = scenario === "product-threshold" ? localProductThresholdPreview(previewNow, productThreshold)
+      : localSyncScenarioPreview(scenario, previewNow, Number(params.get("motionStep")))
+        ?? localPrivateProductsPreview(previewNow, scenario === "api-dates", scenario === "cache-pair");
+    const previewHoldings: Readonly<Partial<HoldingMap>> = preview.holdingUpdates;
+    const previewProducts = productThreshold === minimumOpportunityApr || scenario === "product-threshold" ? preview.products
+      : preview.products.filter((product) => productShouldBeActive(product, {
+        known: true, amount: previewHoldings[product.id] ?? 0,
+      }, false, productThreshold));
     const responsePreview = !scheduledSyncEnabled && preview.cache
       ? { ...preview, cache: { ...preview.cache, scheduledAt: null, scheduledState: "disabled" as const } }
       : preview;
-    return NextResponse.json(responsePreview, { status: scenario === "initial-error" ? 502 : 200, headers: privateResponseHeaders });
+    return NextResponse.json({ ...responsePreview, products: previewProducts, productThreshold }, { status: scenario === "initial-error" ? 502 : 200, headers: privateResponseHeaders });
   }
 
   const db = await timing.measure("database", () => getDatabase());

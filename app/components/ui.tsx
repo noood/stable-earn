@@ -41,8 +41,8 @@ export function AccountBadge({ account }: { account: Pick<Account, "name" | "log
   return <img className="account-badge" src={account.logo} alt="" aria-hidden="true" title={account.name} width={40} height={40} decoding="async" />;
 }
 
-export function ProductAprChip({ value, valuePrefix, apr }: { value: string; valuePrefix?: string; apr?: number }) {
-  const tone = rateAprTone(apr);
+export function ProductAprChip({ value, valuePrefix, apr, productThreshold }: { value: string; valuePrefix?: string; apr?: number; productThreshold?: number }) {
+  const tone = rateAprTone(apr, productThreshold);
   const toneClass = tone === "missing" ? "status-chip-muted" : tone === "base" ? "status-chip-highlight" : `status-chip-apr-${tone}`;
   return <span className={`status-chip ${toneClass}`}>{valuePrefix && <span className="font-normal">{valuePrefix} </span>}{value}</span>;
 }

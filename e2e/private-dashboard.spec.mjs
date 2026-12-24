@@ -225,7 +225,7 @@ test("metric titles show their explanations only on hover and do not pin them on
   for (const [label, description] of [
     ["组合有效 APR", "按各阶梯实际占用加权"],
     ["预计每日收益 · USDT", "按可用 APR 和实际档位计算"],
-    ["剩余高息额度", "APR ≥ 6% 各档已知剩余额度"],
+    ["剩余高息额度", "APR ≥ 6% 的各产品剩余额度"],
   ]) {
     const title = metrics.getByText(label, { exact: true });
     await expect(title).toHaveCSS("text-decoration-line", "underline");
@@ -514,7 +514,7 @@ test("header menu actions align with the account and match the navigation row he
   await expect(account).toHaveCSS("right", "8px", { pseudo: "after" });
   const tabLineHeight = await active.evaluate((tab) => getComputedStyle(tab).lineHeight);
   await expect(menu.getByRole("button", { name: "手动刷新", exact: true })).toHaveCount(0);
-  for (const label of ["数据源设置", "退出登录"]) {
+  for (const label of ["数据源设置", "产品门槛设置", "退出登录"]) {
     const action = menu.getByRole("button", { name: label, exact: true });
     await expect(action).toHaveCSS("border-radius", "6px");
     await expect(action).toHaveCSS("padding-inline", "12px 8px");
@@ -2518,7 +2518,7 @@ for (const viewport of [
     await expect(title).toHaveCSS("color", titleColor);
     await expect(title).toHaveCSS("text-decoration-color", titleColor);
     await title.hover();
-    await expect(page.getByRole("tooltip")).toHaveText("API 产品仅展示已有持仓，或 APR ≥ 6% 的活期及 7 天内定期产品；手动添加产品会始终展示。");
+    await expect(page.getByRole("dialog", { name: "BTC 持仓" })).toHaveText("仅展示符合门槛的产品，了解更多");
     await expect(title).toHaveCSS("color", titleColor);
     await expect(title).toHaveCSS("text-decoration-color", titleColor);
     await expect(holdingsCard.getByRole("button", { name: "配置数据源" })).toHaveCount(0);
@@ -2855,4 +2855,110 @@ test("a failed logout keeps the private page available and permits retry", async
   await logout.click();
   await expect(page).toHaveURL("http://localhost:3000/");
   await expect(page.locator(".sync-notice p")).toHaveText(publicNoticeText);
+});
+
+test("product threshold is available through the holdings hint and applies after saving", async ({ page }) => {
+  await page.goto("/private?syncScenario=product-threshold");
+  const title = page.getByRole("button", { name: "USDT 持仓", exact: true });
+  const boundary = page.locator('[data-product-row-id="preview-apr-five"]');
+  await expect(page.locator('[data-product-row-id="preview-apr-six"]')).toBeVisible();
+  await expect(boundary).toHaveCount(0);
+  await title.hover();
+  const hint = page.getByRole("dialog", { name: "USDT 持仓" });
+  await expect(hint).toContainText("仅展示符合门槛的产品，");
+  await hint.getByRole("button", { name: "了解更多" }).click();
+
+  const settings = page.getByRole("dialog", { name: "产品门槛设置" });
+  const threshold = settings.getByRole("spinbutton", { name: "最低 APR", exact: true });
+  await expect(threshold).toHaveValue("6");
+  await expect(threshold).toHaveAccessibleDescription("%");
+  const heading = settings.getByRole("heading", { name: "最低 APR", exact: true });
+  await expect(heading).toHaveCSS("font-size", "14px");
+  await expect(heading).toHaveCSS("font-weight", "600");
+  await heading.getByText("最低 APR").click();
+  await expect(threshold).toBeFocused();
+  await expect(threshold).toHaveCSS("outline-style", "none");
+  await expect(settings.locator(".settings-input")).toHaveCSS("box-shadow", "rgba(82, 125, 95, 0.36) 0px 0px 0px 3px");
+  const description = settings.getByText("此门槛用于持仓表格的产品展示、变更历史提醒、计算剩余高息额度、以及新资金分配计算器的默认筛选等。", { exact: true });
+  await expect(description).toHaveCSS("font-size", "12px");
+  await expect(settings.getByText("只有高于门槛的 API 活期或定期产品才会出现在持仓表格中；手动添加的产品不受该限制，有持仓的产品(USDC/USDT/UDSGO>0.01，BTC 不限最小持仓）不受该限制。", { exact: true })).toBeVisible();
+  await threshold.fill("5");
+  await settings.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(settings).toBeHidden();
+  await expect(boundary).toBeVisible();
+  await expect(boundary.locator(".status-chip-highlight")).toHaveText("5.00%");
+  await expect(boundary.locator(".product-history-dot")).toHaveCount(0);
+  await page.getByText("剩余高息额度", { exact: true }).hover();
+  await expect(page.getByRole("tooltip")).toHaveText("APR ≥ 5% 的各产品剩余额度");
+  await page.getByRole("button", { name: "收益试算", exact: true }).click();
+  const calculator = page.getByRole("dialog", { name: "新资金分配计算器" });
+  await expect(calculator.getByRole("checkbox", { name: "APR ≥ 5%" })).toBeChecked();
+
+  await page.reload();
+  await expect(boundary).toBeVisible();
+  await page.getByLabel("更多操作").click();
+  await page.getByRole("button", { name: "产品门槛设置" }).click();
+  await expect(threshold).toHaveValue("5");
+  await threshold.fill("6");
+  await settings.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(boundary).toHaveCount(0);
+  await expect(page.locator('[data-product-row-id="preview-below-threshold-held"]')).toBeVisible();
+});
+
+test("both product threshold entrances protect the holdings draft before opening settings", async ({ page }) => {
+  const savedHoldings = [];
+  await page.route("**/private/api/holdings**", async (route) => {
+    if (route.request().method() !== "PUT") return route.continue();
+    savedHoldings.push(route.request().postDataJSON().holdings);
+    if (savedHoldings.length === 1) return route.fulfill({ status: 503, json: { error: "模拟保存失败" } });
+    return route.fulfill({ json: { updatedAt: visualPreviewAt } });
+  });
+  await page.goto("/private?syncScenario=product-threshold");
+  await page.getByRole("button", { name: "编辑持仓", exact: true }).click();
+  const row = page.locator('[data-product-row-id="manual-preview-fixed"]');
+  const holding = row.getByLabel("USDT 产品持仓");
+  await holding.fill("41.25");
+
+  const confirmation = page.getByRole("dialog", { name: "请先完成编辑" });
+  const settings = page.getByRole("dialog", { name: "产品门槛设置" });
+  const saveAndContinue = confirmation.getByRole("button", { name: "保存并继续", exact: true });
+  const holdingsTitle = page.getByRole("button", { name: "USDT 持仓", exact: true });
+  await holdingsTitle.click();
+  await page.getByRole("button", { name: "了解更多", exact: true }).click();
+  await expect(confirmation).toContainText("请先完成当前编辑，再修改产品门槛。");
+  await expect(settings).toHaveCount(0);
+  await confirmation.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(confirmation).toBeHidden();
+  await expect(holdingsTitle).toBeFocused();
+  await expect(holding).toHaveValue("41.25");
+  expect(savedHoldings).toEqual([]);
+
+  const menu = page.getByLabel("更多操作");
+  await menu.click();
+  await page.getByRole("button", { name: "产品门槛设置", exact: true }).click();
+  await expect(confirmation).toBeVisible();
+  await saveAndContinue.click();
+  await expect(confirmation.getByRole("alert")).toContainText("保存失败");
+  await expect(settings).toHaveCount(0);
+  await expect(holding).toHaveValue("41.25");
+  await saveAndContinue.click();
+  await expect(settings.getByRole("spinbutton", { name: "最低 APR", exact: true })).toBeEnabled();
+  await expect(confirmation).toHaveCount(0);
+  await expect(row).toContainText("持仓 41.25");
+  expect(savedHoldings).toEqual([{ "manual-preview-fixed": 41.25 }, { "manual-preview-fixed": 41.25 }]);
+  await settings.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(menu).toBeFocused();
+});
+
+test("the keyboard can reach the holdings hint action and return from settings", async ({ page }) => {
+  await page.goto("/private?syncScenario=product-threshold");
+  const title = page.getByRole("button", { name: "USDT 持仓", exact: true });
+  await title.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "了解更多" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "产品门槛设置" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(title).toBeFocused();
+  await expect(page.getByRole("dialog", { name: "USDT 持仓" })).toBeHidden();
 });

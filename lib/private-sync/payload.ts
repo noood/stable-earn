@@ -14,6 +14,7 @@ import { formatCacheTime, type SyncCacheRecord } from "@/lib/sync-cache";
 import type { BinanceAccountSnapshot, PrivateDiagnostics, PrivatePayloadBuild, PrivateProductsPayload, PrivateStatus, PrivateStatuses } from "./types";
 import { binanceScopes, buildFailures, buildNote, productHoldingSyncState, resolveBinanceStatus } from "./status";
 import { fetchPrivateSnapshots } from "./snapshots";
+import { loadProductThreshold } from "@/lib/product-threshold";
 import { loadWalletConfig } from "@/lib/wallet-config";
 import { bitgetWalletRate } from "@/lib/bitget-wallet-product";
 import { BGW_ACCOUNT_ID, BGW_IDENTITY_KEY } from "@/lib/integrations/bitget-wallet";
@@ -24,7 +25,9 @@ export async function buildPrivatePayload(
   userId: string,
   cached: SyncCacheRecord<PrivateProductsPayload> | null,
 ): Promise<PrivatePayloadBuild> {
-  const [{ credentials, unreadable }, wallet] = await Promise.all([loadCredentialState(db, userId), loadWalletConfig(db, userId)]);
+  const [{ credentials, unreadable }, wallet, productThreshold] = await Promise.all([
+    loadCredentialState(db, userId), loadWalletConfig(db, userId), loadProductThreshold(db, userId),
+  ]);
   const { publicSnapshot, binanceGlobalResult, binanceBahrainResult, bybitGlobalResult, bitgetResult, okxResult, walletHoldingResult } = await fetchPrivateSnapshots(credentials, wallet, unreadable);
   const walletHolding = walletHoldingResult?.snapshot ?? null;
   const walletChain = "Morph";
@@ -171,7 +174,7 @@ export async function buildPrivatePayload(
   // product-type scopes. Passing a whole account ID here would make a
   // complete Bybit response authoritative for unsupported scopes such as
   // Bybit Global flexible USDGO.
-  const catalog = await prepareProductCatalogSync(db, userId, freshRates, freshHoldingUpdates, [], completeScopeKeys);
+  const catalog = await prepareProductCatalogSync(db, userId, freshRates, freshHoldingUpdates, [], completeScopeKeys, productThreshold);
   const activeProductIds = new Set(catalog.products.map((product) => product.id));
   const rates = mergeRates(catalog.rates, fallbackRates).filter((rate) => activeProductIds.has(rate.productId));
   const previousRates = new Map((cached?.payload?.rates ?? []).map((rate) => [rate.productId, rate]));
@@ -325,6 +328,7 @@ export async function buildPrivatePayload(
     retryable: configuredError || publicFailures.length > 0 || publicPartials.length > 0,
     payload: {
       products: catalog.products,
+      productThreshold,
       rates,
       rateFallbacks,
       holdingUpdates,

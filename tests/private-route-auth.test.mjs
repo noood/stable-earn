@@ -61,6 +61,7 @@ test("route discovery finds the private API routes", () => {
     "diagnostics/platform-capabilities/route.ts",
     "holdings/route.ts",
     "product-history/route.ts",
+    "product-threshold/route.ts",
     "products/route.ts",
     "session/route.ts",
     "wallet/route.ts",

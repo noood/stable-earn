@@ -102,6 +102,10 @@ export const schemaStatements = [
     ),
     updated_at TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS product_threshold_settings (
+    user_id TEXT PRIMARY KEY,
+    minimum_apr REAL NOT NULL CHECK (minimum_apr >= 0)
+  )`,
   `CREATE TABLE IF NOT EXISTS user_settings (
     user_id TEXT PRIMARY KEY,
     manual_refresh_cooldown_minutes INTEGER NOT NULL DEFAULT 30
