@@ -1,6 +1,6 @@
 import type { Asset, HoldingMap, Product } from "./domain";
 import { displayProductKind } from "./product-kind";
-import { meetsOpportunityApr, productCanOfferYield } from "./opportunity-policy";
+import { meetsOpportunityApr, minimumOpportunityApr, productCanOfferYield } from "./opportunity-policy";
 
 const daysPerYear = 365;
 const zero = BigInt(0);
@@ -43,20 +43,21 @@ type YieldCalculationInput = {
   amount: number;
   includeFixed: boolean;
   highYieldOnly: boolean;
+  productThreshold?: number;
   now: number;
 };
 
 type Allocation = { product: Product; amount: number; apr: number; dailyIncome: number };
 
 export function calculateFirstTierYield({
-  asset, products, holdings, isHoldingKnown, amount, includeFixed, highYieldOnly, now,
+  asset, products, holdings, isHoldingKnown, amount, includeFixed, highYieldOnly, productThreshold = minimumOpportunityApr, now,
 }: YieldCalculationInput) {
   const assetProducts = products.filter((product) => yieldAssetIncludes(asset, product.asset));
   const offers = assetProducts.flatMap((product) => {
     if (!productCanOfferYield(product, now) || !hasCompleteRatePlan(product)) return [];
     if (!includeFixed && displayProductKind(product) === "fixed") return [];
     const { max, apr } = product.tiers[0]!;
-    if (highYieldOnly && !meetsOpportunityApr(apr)) return [];
+    if (highYieldOnly && !meetsOpportunityApr(apr, productThreshold)) return [];
     const holding = holdings[product.id] ?? 0;
     const minimum = product.minimumAmount ?? 0;
     if (!Number.isFinite(minimum) || (max !== null && (!isHoldingKnown(product) || !Number.isFinite(holding)))) return [];

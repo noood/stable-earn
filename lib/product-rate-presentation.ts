@@ -3,10 +3,10 @@ import { productTypeIsResolved } from "./product-overrides";
 import { minimumOpportunityApr } from "./opportunity-policy";
 
 /** Color the displayed, rounded APR; missing values have their own state. */
-export function rateAprTone(apr: number | undefined) {
+export function rateAprTone(apr: number | undefined, threshold = minimumOpportunityApr) {
   if (apr === undefined || !Number.isFinite(apr)) return "missing";
   const displayedApr = Number(apr.toFixed(2));
-  if (displayedApr < minimumOpportunityApr) return "low";
+  if (displayedApr < threshold) return "low";
   if (displayedApr < 9) return "base";
   if (displayedApr < 12) return "medium";
   return "high";

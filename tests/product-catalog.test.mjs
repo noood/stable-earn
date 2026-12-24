@@ -259,3 +259,28 @@ test("Binance upstream aliases retain account scope when two accounts reuse one 
   assert.equal(ids["api:binance-global:USDT:shared-project"], "global-row");
   assert.equal(ids["api:binance-bahrain:USDT:shared-project"], "bahrain-row");
 });
+
+test("a configured APR gate changes API admission and keeps qualifying holdings", async () => {
+  const db = sqliteDb();
+  const now = "2026-10-06T00:00:00.000Z";
+  const rate = (id, asset, productType = "flexible", termDays) => ({
+    productId: id, identityKey: id, apr: 5, tiers: [{ min: 0, max: 100, apr: 5 }],
+    rateCoverage: "complete", fetchedAt: now, sourceLabel: "Bybit API", productType, termDays,
+    catalog: { accountId: "bybit-global", exchange: "bybit", region: "global", asset,
+      holdingDataMode: "api", apiAccess: "authenticated" },
+  });
+  const rates = [
+    rate("flex", "USDT"), rate("short", "USDC", "fixed", 7),
+    rate("long", "USDGO", "fixed", 8), rate("held-stable", "USDGO", "fixed", 8),
+    rate("held-btc", "BTC", "fixed", 8),
+  ];
+  const holdings = { flex: 0, short: 0, long: 0.01, "held-stable": 0.011, "held-btc": 0.00000001 };
+  const byThreshold = (threshold) => prepareProductCatalogSync(db, "user", rates, holdings, [], [], threshold);
+  const keys = (result) => result.products.map((product) => product.identityKey).sort();
+  assert.deepEqual(keys(await byThreshold()), ["held-btc", "held-stable"]);
+  const lowered = await byThreshold(5);
+  assert.deepEqual(keys(lowered), ["flex", "held-btc", "held-stable", "short"]);
+  await db.batch(lowered.statements);
+  assert.deepEqual(keys(await byThreshold(5.01)), ["held-btc", "held-stable"]);
+  db.sqlite.close();
+});

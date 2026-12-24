@@ -8,7 +8,6 @@ import { InfoTooltip } from "@/app/components/info-tooltip";
 import { AccountBadge, ActionButton, Checkbox, ModalFrame, SectionIntro } from "@/app/components/ui";
 import { assets, formatAmount, type Asset, type HoldingMap, type Product } from "@/lib/domain";
 import type { HoldingTiming } from "@/lib/holding-timing";
-import { minimumOpportunityApr } from "@/lib/opportunity-policy";
 import { displayProductKind, productKindLabel } from "@/lib/product-kind";
 import type { ProductOverrideMap } from "@/lib/product-overrides";
 import { accounts } from "@/lib/seed-data";
@@ -25,6 +24,7 @@ const title = "新资金分配计算器";
 
 type YieldCalculatorInput = {
   initialAsset: Asset;
+  productThreshold: number;
   products: readonly Product[];
   holdings: HoldingMap;
   isHoldingKnown: (product: Product) => boolean;
@@ -45,7 +45,7 @@ export function YieldCalculator({ open, openingId, onClose, ...input }: YieldCal
   </ModalFrame>;
 }
 
-function YieldCalculatorContents({ initialAsset, products, holdings, isHoldingKnown, overrides, holdingTimingByProduct, rateFallbacks, sumFirstTierOverflow, now }: YieldCalculatorInput) {
+function YieldCalculatorContents({ initialAsset, productThreshold, products, holdings, isHoldingKnown, overrides, holdingTimingByProduct, rateFallbacks, sumFirstTierOverflow, now }: YieldCalculatorInput) {
   const inputId = useId();
   const availableId = useId();
   const resultsTitleId = useId();
@@ -60,7 +60,7 @@ function YieldCalculatorContents({ initialAsset, products, holdings, isHoldingKn
     amount: sumFirstTierOverflow(products.filter((product) => product.asset === coin)),
   }));
   const overflow = overflowByAsset.reduce((sum, entry) => sum + entry.amount, 0);
-  const result = calculateFirstTierYield({ asset, products, holdings, isHoldingKnown, amount, includeFixed, highYieldOnly, now });
+  const result = calculateFirstTierYield({ asset, products, holdings, isHoldingKnown, amount, includeFixed, highYieldOnly, productThreshold, now });
   const formatBudget = (value: number) => `${asset === "USD" ? "USD " : ""}${formatAmount(value)}`;
   const hasAvailableCapacity = result.available > 0;
   const totalAvailable = result.available === Infinity ? "不限额" : formatBudget(result.available);
@@ -107,7 +107,7 @@ function YieldCalculatorContents({ initialAsset, products, holdings, isHoldingKn
         <SectionIntro title="试算结果" titleId={resultsTitleId} actions={
           <div className="yield-options type-caption text-muted" role="group" aria-label="筛选条件">
             <Checkbox checked={includeFixed} onChange={(event) => setIncludeFixed(event.target.checked)}>包含定期</Checkbox>
-            <Checkbox checked={highYieldOnly} onChange={(event) => setHighYieldOnly(event.target.checked)}>APR ≥ {minimumOpportunityApr}%</Checkbox>
+            <Checkbox checked={highYieldOnly} onChange={(event) => setHighYieldOnly(event.target.checked)}>APR ≥ {productThreshold}%</Checkbox>
           </div>
         } />
         {hasAvailableCapacity && result.remaining > 0 && <p className="yield-result-summary feedback-panel mb-2 type-caption">
@@ -130,7 +130,7 @@ function YieldCalculatorContents({ initialAsset, products, holdings, isHoldingKn
                     </div>
                   </div></td>
                   <td>
-                    <ProductTierSummary product={product} holding={holdings[product.id] ?? 0}
+                    <ProductTierSummary product={product} productThreshold={productThreshold} holding={holdings[product.id] ?? 0}
                       manualSettings={overrides[product.id]} holdingTiming={holdingTimingByProduct.get(product.id)}
                       rateFallbackAt={product.productDataMode === "api" ? rateFallbacks[product.id] : undefined} />
                   </td>

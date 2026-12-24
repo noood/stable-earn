@@ -9,6 +9,7 @@ import type { ProductHistoryPage } from "@/app/components/product-history";
 import { ActionButton, Metric, MetricsPanel, ModalFrame } from "@/app/components/ui";
 import { DashboardMetricsSkeleton, ProductTableSkeletonRows, metricDescriptions, metricLabels } from "@/app/components/dashboard/dashboard-skeleton";
 import { DashboardFooter, DashboardPageFrame, DashboardProductTableSection, DashboardSyncNotice, NavigationCalculatorButton, NavigationMoreIcon, NavigationRefreshIcon, ProductTableEmptyState, remainingHighYieldLabel } from "@/app/components/dashboard/dashboard-frame";
+import { ProductThresholdSettings } from "@/app/components/dashboard/product-threshold-settings";
 import { YieldCalculator } from "@/app/components/dashboard/yield-calculator";
 import { MetricMotionLab, type MetricLabRun } from "@/app/components/dashboard/metric-motion-lab";
 import { InfoTooltip } from "@/app/components/info-tooltip";
@@ -24,12 +25,12 @@ import type { ApiFieldNotice } from "@/lib/live-rates";
 import { completedDataSummary, dashboardReadState, scheduledRefreshPending, serverReadFailureMessage, syncFailureSummary } from "@/lib/sync-notice";
 import { publicDemoChangeEvents, publicDemoHoldings, publicDemoOverrides, publicDemoProducts } from "@/lib/public-demo";
 import { accounts } from "@/lib/seed-data";
-import { bestAvailableFirstTierProduct, maximumShortTermDays, minimumOpportunityApr, minimumStablecoinCatalogHolding, productCanOfferYield, productHasKnownCapacity, totalHighYieldRemaining } from "@/lib/opportunity-policy";
+import { bestAvailableFirstTierProduct, minimumOpportunityApr, productCanOfferYield, productHasKnownCapacity, totalHighYieldRemaining } from "@/lib/opportunity-policy";
 import { buildManualChangeEvents, sameManualProduct } from "@/lib/product-change-events";
 import { createLocalProductHistoryPreviewLoader } from "@/lib/product-history-preview";
 import { userProductInputToProduct } from "@/lib/user-products";
 import { hasCompletePurchaseTiming, summarizeHoldingTiming } from "@/lib/holding-timing";
-import { readLocalPreviewOverrides, saveLocalPreviewOverrides } from "@/lib/local-preview-storage";
+import { readLocalPreviewOverrides, readLocalPreviewProductThreshold, saveLocalPreviewOverrides } from "@/lib/local-preview-storage";
 import { compareTableProducts } from "@/lib/product-table-sort";
 
 type ApiResult = {
@@ -41,6 +42,7 @@ type ApiResult = {
     result?: "success" | "partial" | "unknown";
   };
   products?: Product[];
+  productThreshold?: number;
   rates: Array<{
     productId: string;
     name?: string;
@@ -101,7 +103,11 @@ type PortfolioChanges = {
   hiddenProductIds?: string[];
   source?: ProductChangeEvent["source"];
 };
-type EditConfirmation = ({ kind: "asset"; asset: Asset } | { kind: "refresh" }) & { open: boolean };
+type EditConfirmation = (
+  | { kind: "asset"; asset: Asset }
+  | { kind: "refresh" }
+  | { kind: "product-threshold"; continueToSettings?: boolean }
+) & { open: boolean };
 type DashboardMetricTexts = Record<"totalHolding" | "portfolioApr" | "dailyIncome" | "bestApr" | "highYieldLeft" | "tierOneOverflow", string>;
 type DashboardMetricRoll = { id: number; from?: Partial<DashboardMetricTexts>; target?: DashboardMetricTexts };
 const emptyHoldings: HoldingMap = {};
@@ -129,6 +135,9 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   // state empty so a new account never briefly falls back to the global seed
   // directory while its catalogue is loading.
   const [products, setProducts] = useState(() => isDemo ? publicDemoProducts : []);
+  const [productThreshold, setProductThreshold] = useState(minimumOpportunityApr);
+  const [savedProductThreshold, setSavedProductThreshold] = useState<number>();
+  const [showProductThresholdSettings, setShowProductThresholdSettings] = useState(false);
   const [manualProducts, setManualProducts] = useState<Product[]>([]);
   const [holdings, setHoldings] = useState<HoldingMap>(isDemo ? publicDemoHoldings : emptyHoldings);
   const [productOverrides, setProductOverrides] = useState<ProductOverrideMap>(isDemo ? publicDemoOverrides : {});
@@ -203,6 +212,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   const historyQuery = `${previewQuery || startupDiagnosticsQuery ? "&" : "?"}history=summary`;
   const holdingsEndpoint = `/private/api/holdings${previewQuery}${startupDiagnosticsQuery}${historyQuery}`;
   const productsEndpoint = `/private/api/products${previewQuery}${startupDiagnosticsQuery}${historyQuery}`;
+  const previewThresholdQuery = () => localPreview ? `&productThreshold=${readLocalPreviewProductThreshold()}` : "";
   function refreshEndpoint(manual = false) {
     const daily = !manual && dailyRefreshPendingRef.current;
     const flag = manual ? "refresh=1" : daily ? "visit=1" : "";
@@ -354,7 +364,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
       const productsRequestStartedAt = performance.now();
       const generation = productRequestGenerationRef.current;
       lastProductRequestAtRef.current = productsRequestStartedAt;
-      const productsResponse = fetch(productsEndpoint, { cache: "no-store" });
+      const productsResponse = fetch(productsEndpoint + previewThresholdQuery(), { cache: "no-store" });
       // The fetch may fail before holdings finish. refreshRates handles the original rejection.
       void productsResponse.catch(() => undefined);
       personalDataLoadingRef.current = true;
@@ -399,13 +409,13 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function refreshRates(baseHoldings: HoldingMap = holdings, options?: { manual?: boolean; response?: Promise<Response>; silent?: boolean; cacheOnly?: boolean; startedAt?: number; suppressMetricRoll?: boolean }) {
+  async function refreshRates(baseHoldings: HoldingMap = holdings, options?: { manual?: boolean; response?: Promise<Response>; silent?: boolean; cacheOnly?: boolean; startedAt?: number; suppressMetricRoll?: boolean; settingsChanged?: boolean }) {
     if (refreshInFlightRef.current) return false;
     refreshInFlightRef.current = true;
     const generation = productRequestGenerationRef.current;
     const startedAt = options?.startedAt ?? performance.now();
     const refreshingDaily = !options?.manual && !options?.cacheOnly && dailyRefreshPendingRef.current;
-    const isLaterRefresh = options?.manual || options?.silent;
+    const isLaterRefresh = !options?.settingsChanged && (options?.manual || options?.silent);
     const previewStep = valueRefreshPreview && !options?.response && !options?.cacheOnly ? ++motionPreviewStep.current : 0;
     const viewVersion = valueViewVersion.current;
     if (isLaterRefresh) setAttentionFlash(undefined);
@@ -447,7 +457,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     if (options?.manual || refreshingDaily) setRefreshingExchange(true);
     try {
       const endpoint = options?.cacheOnly ? { url: productsEndpoint, method: "GET" as const } : refreshEndpoint(options?.manual);
-      const url = previewStep ? `${endpoint.url}&motionStep=${previewStep}` : endpoint.url;
+      const url = endpoint.url + previewThresholdQuery() + (previewStep ? `&motionStep=${previewStep}` : "");
       if (!options?.response) lastProductRequestAtRef.current = performance.now();
       response = await (options?.response ?? fetch(url, { method: endpoint.method, cache: "no-store" }));
       if (generation !== productRequestGenerationRef.current) return false;
@@ -501,6 +511,9 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
       // directory on the client.
       const nextProducts: Product[] = data.products ?? [];
       setProducts(nextProducts);
+      const appliedThreshold = data.productThreshold ?? minimumOpportunityApr;
+      setProductThreshold(appliedThreshold);
+      setSavedProductThreshold((saved) => saved === appliedThreshold ? undefined : saved);
       const positivePositionIds = new Set((data.holdingPositions ?? [])
         .filter((position) => Number(position.amount) > 0)
         .map((position) => position.productId));
@@ -790,7 +803,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
           overrideProductIds,
           manualProductIds,
           deletedManualProductIds,
-        }), ...current]);
+        }, undefined, savedProductThreshold ?? productThreshold), ...current]);
       }
       setEditing(false);
     }
@@ -837,7 +850,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   const annualEarn = calculableProducts.reduce((sum, product) => sum + (activeHoldings[product.id] ?? 0) * effectiveApr(product, activeHoldings[product.id] ?? 0) / 100, 0);
   const portfolioApr = calculableHolding ? annualEarn / calculableHolding * 100 : 0;
   const bestProduct = bestAvailableFirstTierProduct(assetProducts, activeHoldings, holdingIsKnown, clock);
-  const highYieldLeft = totalHighYieldRemaining(assetProducts, activeHoldings, holdingIsKnown, clock);
+  const highYieldLeft = totalHighYieldRemaining(assetProducts, activeHoldings, holdingIsKnown, clock, productThreshold);
   const sumFirstTierOverflow = (products: readonly Product[]) => products.reduce((sum, product) => holdingIsKnown(product) && productHasKnownCapacity(product)
     ? sum + overflowFromFirstTier(product, activeHoldings[product.id] ?? 0)
     : sum, 0);
@@ -936,7 +949,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
         <Metric label={metricLabels.portfolioApr} description={metricDescriptions.portfolioApr} value={metricValues.portfolioApr} motion={motion("portfolioApr")} />
         <Metric label={metricLabels.dailyIncome(asset)} description={metricDescriptions.dailyIncome} value={metricValues.dailyIncome} motion={motion("dailyIncome")} />
         <Metric label={!dataBlocked && bestProduct ? `${metricLabels.bestApr} · ${accountName(bestProduct.accountId)}` : metricLabels.bestApr} value={metricValues.bestApr} motion={motion("bestApr")} />
-        <Metric label={remainingHighYieldLabel} description={metricDescriptions.highYieldLeft} value={metricValues.highYieldLeft} motion={motion("highYieldLeft")} />
+        <Metric label={remainingHighYieldLabel} description={metricDescriptions.highYieldLeft(productThreshold)} value={metricValues.highYieldLeft} motion={motion("highYieldLeft")} />
         <Metric label={metricLabels.tierOneOverflow} value={metricValues.tierOneOverflow} motion={motion("tierOneOverflow")} valueTone={!dataBlocked && tierOneOverflow > 0 ? "danger" : "default"} />
       </>}
     </MetricsPanel>;
@@ -1009,10 +1022,19 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     setCalculator((current) => current.open ? current : { open: true, openingId: current.openingId + 1 });
   }
 
+  function openProductThresholdSettings() {
+    if (editing && !isDemo) setEditConfirmation({ kind: "product-threshold", open: true });
+    else setShowProductThresholdSettings(true);
+  }
+
   async function saveAndContinueEditingAction() {
     if (!editConfirmation?.open || savingHoldings || (refreshAfterSave && refreshDisabled)) return;
     const savedHoldings = await finishEditing();
     if (savedHoldings === null) return;
+    if (editConfirmation.kind === "product-threshold") {
+      setEditConfirmation({ ...editConfirmation, open: false, continueToSettings: true });
+      return;
+    }
     closeEditConfirmation();
     if (editConfirmation.kind === "asset") selectAsset(editConfirmation.asset);
     else await runManualRefresh(savedHoldings);
@@ -1022,11 +1044,26 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     if (!savingHoldings && editConfirmation?.open) setEditConfirmation({ ...editConfirmation, open: false });
   }
 
+  function finishEditConfirmationClose() {
+    if (editConfirmation?.kind !== "product-threshold" || !editConfirmation.continueToSettings) return;
+    setEditConfirmation(null);
+    setShowProductThresholdSettings(true);
+  }
+
   const refreshPrompt = <>请<ActionButton variant="text-inline" disabled={refreshDisabled} onClick={handleManualRefresh}>手动刷新</ActionButton>。</>;
-  const catalogRuleText = `API 产品仅展示${asset === "BTC" ? "已有持仓" : `持仓 > ${minimumStablecoinCatalogHolding}`}，或 APR ≥ ${minimumOpportunityApr}% 的活期及 ${maximumShortTermDays} 天内定期产品；手动添加产品会始终展示。`;
+  const thresholdPending = savedProductThreshold !== undefined && savedProductThreshold !== productThreshold;
+
+  function applyProductThreshold(threshold: number) {
+    setSavedProductThreshold(threshold === productThreshold ? undefined : threshold);
+    setShowProductThresholdSettings(false);
+    if (threshold !== productThreshold && !refreshDisabled) {
+      void refreshRates(holdingsRef.current, { manual: true, settingsChanged: true });
+    }
+  }
   const calculatorButton = <NavigationCalculatorButton editing={editing} disabledReason={calculatorDisabledReason} onOpen={openCalculator} />;
-  const editAction = refreshAfterSave ? "手动刷新" : "切换币种";
-  const editActionLabel = refreshAfterSave ? "保存并刷新" : "保存并离开";
+  const thresholdSettingsAfterSave = editConfirmation?.kind === "product-threshold";
+  const editAction = thresholdSettingsAfterSave ? "修改产品门槛" : refreshAfterSave ? "手动刷新" : "切换币种";
+  const editActionLabel = thresholdSettingsAfterSave ? "保存并继续" : refreshAfterSave ? "保存并刷新" : "保存并离开";
 
   return (
     <DashboardPageFrame
@@ -1044,6 +1081,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
         manualRefreshing={manualRefreshInProgress}
         onManualRefresh={handleManualRefresh}
         onApiSettings={openApiSettings}
+        onProductThresholdSettings={openProductThresholdSettings}
         calculatorButton={calculatorButton}
       />}
     >
@@ -1068,6 +1106,10 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
               {showSyncFailureRefresh && <>。{refreshPrompt}</>}
             </p>}
         </DashboardSyncNotice>}
+        {thresholdPending && <p className="mb-2 text-secondary type-caption" role="status">
+          {updating ? `正在刷新，更新后应用 ${savedProductThreshold}% 的产品门槛。`
+            : <>已保存 {savedProductThreshold}% 的产品门槛，数据刷新后生效。<ActionButton variant="text-inline" disabled={refreshDisabled} onClick={handleManualRefresh}>刷新数据</ActionButton></>}
+        </p>}
         <MetricMotionLab scope={`${asset}:${editing}:${Object.values(metricValues).join("|")}`} total={metricValues.totalHolding} disabled={initialLoading || dataBlocked}>
           {renderMetrics}
         </MetricMotionLab>
@@ -1076,7 +1118,10 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
           editing={editing}
           rowMotionScope={initialLoading || dataBlocked ? undefined : `${asset}:${editing}`}
           tableBusy={initialLoading}
-          title={<h2 className="table-toolbar-title"><InfoTooltip trigger="text" label={`${asset} 持仓`}>{catalogRuleText}</InfoTooltip></h2>}
+          title={<h2 className="table-toolbar-title"><InfoTooltip trigger="text" label={`${asset} 持仓`}
+            action={{ label: "了解更多", onActivate: openProductThresholdSettings }}>
+            仅展示符合门槛的产品，
+          </InfoTooltip></h2>}
           actions={
             <>
               {editing && <>
@@ -1129,7 +1174,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
             const historySummary = historySummaries === undefined ? undefined : historySummaries.find((summary) => summary.productId === listedProduct.id)
               ?? { productId: listedProduct.id, eventCount: 0, unreadCount: 0 };
             const highlightStep = editing ? undefined : attentionFlash;
-            return <ProductRow key={listedProduct.id} highlightStep={highlightStep} product={displayProduct} baseProduct={baseProduct} manualSettings={manualSettings} holdingTiming={holdingTimingByProduct.get(listedProduct.id)} holding={activeHoldings[listedProduct.id] ?? 0} holdingAvailable={holdingIsKnown(baseProduct)} holdingSyncState={holdingSyncStates?.[listedProduct.id]} editing={editing} editable={isDemo || (baseProduct.holdingDataMode === "manual" && !apiHoldingSource)} saving={savingHoldings} manualProduct={isManualProduct} typeSelectionAvailable={typeSelectionAvailable} apiDeleteDisabled={apiDeleteBlocked} apiDeleteDisabledReason={apiDeleteDisabledReason} rateFallbackAt={baseProduct.productDataMode === "api" ? rateFallbacks[listedProduct.id] : undefined} holdingFallbackAt={!isDemo && holdingFromApi ? holdingFallbacks[listedProduct.id] : undefined} changeEvents={changeEvents.filter((event) => event.productId === listedProduct.id)} historySummary={historySummary} loadHistoryPage={loadHistoryPage} readOnlyHistoryPreview={isHistoryPreviewProduct} onEventsRead={(readAt, eventIds, summary) => {
+            return <ProductRow key={listedProduct.id} highlightStep={highlightStep} product={displayProduct} productThreshold={productThreshold} baseProduct={baseProduct} manualSettings={manualSettings} holdingTiming={holdingTimingByProduct.get(listedProduct.id)} holding={activeHoldings[listedProduct.id] ?? 0} holdingAvailable={holdingIsKnown(baseProduct)} holdingSyncState={holdingSyncStates?.[listedProduct.id]} editing={editing} editable={isDemo || (baseProduct.holdingDataMode === "manual" && !apiHoldingSource)} saving={savingHoldings} manualProduct={isManualProduct} typeSelectionAvailable={typeSelectionAvailable} apiDeleteDisabled={apiDeleteBlocked} apiDeleteDisabledReason={apiDeleteDisabledReason} rateFallbackAt={baseProduct.productDataMode === "api" ? rateFallbacks[listedProduct.id] : undefined} holdingFallbackAt={!isDemo && holdingFromApi ? holdingFallbacks[listedProduct.id] : undefined} changeEvents={changeEvents.filter((event) => event.productId === listedProduct.id)} historySummary={historySummary} loadHistoryPage={loadHistoryPage} readOnlyHistoryPreview={isHistoryPreviewProduct} onEventsRead={(readAt, eventIds, summary) => {
               if (summary) setHistorySummaries((current) => mergeProductHistorySummaries(current, [summary]));
               const readIds = new Set(eventIds);
               setChangeEvents((current) => current.map((event) => event.productId === listedProduct.id
@@ -1158,6 +1203,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
         ariaLabel="请先完成编辑"
         title="请先完成编辑"
         onClose={closeEditConfirmation}
+        onAfterClose={finishEditConfirmationClose}
         busy={savingHoldings}
       >
         <p className="text-secondary type-body">请先完成当前编辑，再{editAction}。</p>
@@ -1172,7 +1218,10 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
           </ActionButton>
         </div>
       </ModalFrame>
-      <YieldCalculator open={calculator.open} openingId={calculator.openingId} initialAsset={asset} products={orderedProducts} holdings={activeHoldings} isHoldingKnown={holdingIsKnown}
+      <ProductThresholdSettings open={showProductThresholdSettings} onClose={() => setShowProductThresholdSettings(false)}
+        onSaved={applyProductThreshold} activeThreshold={productThreshold} localPreview={localPreview}
+        readOnly={isDemo} />
+      <YieldCalculator productThreshold={productThreshold} open={calculator.open} openingId={calculator.openingId} initialAsset={asset} products={orderedProducts} holdings={activeHoldings} isHoldingKnown={holdingIsKnown}
         overrides={activeOverrides} holdingTimingByProduct={holdingTimingByProduct} rateFallbacks={rateFallbacks}
         sumFirstTierOverflow={sumFirstTierOverflow} now={clock}
         onClose={() => setCalculator((current) => ({ ...current, open: false }))} />
@@ -1221,7 +1270,7 @@ function SyncNoticeMotionPreview() {
   </>;
 }
 
-function HeaderMenu({ userEmail, editing, refreshDisabled, retrySavedData, manualRefreshing, onManualRefresh, onApiSettings, calculatorButton }: {
+function HeaderMenu({ userEmail, editing, refreshDisabled, retrySavedData, manualRefreshing, onManualRefresh, onApiSettings, onProductThresholdSettings, calculatorButton }: {
   userEmail: string | null;
   editing: boolean;
   refreshDisabled: boolean;
@@ -1229,6 +1278,7 @@ function HeaderMenu({ userEmail, editing, refreshDisabled, retrySavedData, manua
   manualRefreshing: boolean;
   onManualRefresh: () => void;
   onApiSettings: () => void;
+  onProductThresholdSettings: () => void;
   calculatorButton: React.ReactNode;
 }) {
   const menuRef = useDismissibleDetails();
@@ -1285,6 +1335,7 @@ function HeaderMenu({ userEmail, editing, refreshDisabled, retrySavedData, manua
       <div className="surface-popover action-menu-popover popover-motion popover-slide">
         {userEmail && <div className="menu-account"><p className="menu-account-label">当前账号</p><p className="menu-account-value" title={userEmail}>{userEmail}</p></div>}
         <button type="button" onClick={(event) => closeMenu(event, onApiSettings)} className="menu-item">数据源设置</button>
+        <button type="button" aria-haspopup="dialog" onClick={(event) => closeMenu(event, onProductThresholdSettings)} className="menu-item">产品门槛设置</button>
         <form action="/logout" method="post" onSubmit={submitLogout}>
           <button type="submit" disabled={logoutPending} className="menu-item menu-item-danger">{logoutPending ? "正在退出…" : "退出登录"}</button>
           {logoutFailed && <p className="px-3 pb-2 type-caption text-danger" role="status">退出失败，请重试。</p>}

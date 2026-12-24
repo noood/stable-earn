@@ -9,6 +9,7 @@ import { formatShortDate, manualFirstTierIsUnlimited, productNeedsManualLimit, p
 export type ProductChangeSource = ProductChangeEvent["source"];
 
 export type ProductSnapshotForChanges = {
+  productThreshold?: number;
   fetchedAt?: string;
   products?: Product[];
   rates?: LiveRate[];
@@ -33,6 +34,8 @@ export function buildSyncChangeEvents(
   observedAt = new Date().toISOString(),
 ) {
   if (!previous) return [];
+  const threshold = current.productThreshold ?? minimumOpportunityApr;
+  const thresholdChanged = threshold !== (previous.productThreshold ?? minimumOpportunityApr);
   const events: ProductChangeEvent[] = [];
   let sequence = 0;
   const add = (productId: string, event: Omit<ProductChangeEventInput, "productId" | "observedAt" | "source">) => {
@@ -49,6 +52,8 @@ export function buildSyncChangeEvents(
   const currentRates = (current.rates ?? []).filter((rate) => !current.rateFallbacks?.[rate.productId]);
   for (const rate of currentRates) {
     const before = previousRates.get(rate.productId);
+    // A newly admitted row has no baseline for a threshold-triggered refresh.
+    if (!before && thresholdChanged) continue;
     const beforeApr = before ? primaryApr(before) : null;
     const afterApr = primaryApr(rate);
 
@@ -79,7 +84,7 @@ export function buildSyncChangeEvents(
         title: afterApr < beforeApr ? "首档 APR 下调" : "首档 APR 上调",
         before: formatApr(beforeApr),
         after: formatApr(afterApr),
-        attention: crossedOpportunityThreshold(beforeApr, afterApr),
+        attention: crossedOpportunityThreshold(beforeApr, afterApr, threshold),
       });
     }
 
@@ -98,7 +103,7 @@ export function buildSyncChangeEvents(
         ) ? "首档额度减少" : "首档额度增加",
         before: formatCapacity(beforeCapacity, rate.catalog?.asset),
         after: formatCapacity(afterCapacity, rate.catalog?.asset),
-        attention: rate.aprSource !== "cache" && afterApr !== null && afterApr >= minimumOpportunityApr,
+        attention: rate.aprSource !== "cache" && afterApr !== null && afterApr >= threshold,
       });
     }
 
@@ -175,7 +180,8 @@ export function buildSyncChangeEvents(
       && Number.isFinite(redeemTimestamp)
       && previousObservedAt < redeemTimestamp
       && redeemTimestamp <= observedTimestamp;
-    const discoveredDue = !before && Number.isFinite(redeemTimestamp) && redeemTimestamp <= observedTimestamp;
+    const discoveredDue = !before && (!thresholdChanged || previousRates.has(position.productId))
+      && Number.isFinite(redeemTimestamp) && redeemTimestamp <= observedTimestamp;
     if (!maturityChanged && !becameDue && !discoveredDue) continue;
     const maturity = formatShortDate(position.redeemAt);
     if (!maturity) continue;
@@ -203,6 +209,7 @@ export function buildManualChangeEvents(
   products: Product[],
   changes: PortfolioChangeIds,
   observedAt = new Date().toISOString(),
+  threshold = minimumOpportunityApr,
 ) {
   const events: ProductChangeEvent[] = [];
   const productById = new Map<string, Product>();
@@ -243,7 +250,7 @@ export function buildManualChangeEvents(
       title: "APR 修改",
       before: formatManualApr(beforeApr),
       after: formatManualApr(afterApr),
-      attention: beforeApr !== null && afterApr !== null && crossedOpportunityThreshold(beforeApr, afterApr),
+      attention: beforeApr !== null && afterApr !== null && crossedOpportunityThreshold(beforeApr, afterApr, threshold),
     });
     const beforeLimit = manualLimitValue(product, before);
     const afterLimit = manualLimitValue(product, after);
@@ -253,7 +260,7 @@ export function buildManualChangeEvents(
       before: formatManualLimit(product, before),
       after: formatManualLimit(product, after),
       attention: beforeLimit !== undefined && afterLimit !== undefined
-        && afterApr !== null && afterApr >= minimumOpportunityApr,
+        && afterApr !== null && afterApr >= threshold,
     });
     if ((before?.termDays ?? null) !== (after?.termDays ?? null)) add(productId, {
       type: "maturity",
@@ -581,8 +588,8 @@ function knownSnapshotHolding(snapshot: ProductSnapshotForChanges, productId: st
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
-function crossedOpportunityThreshold(before: number, after: number) {
-  return (before >= minimumOpportunityApr) !== (after >= minimumOpportunityApr);
+function crossedOpportunityThreshold(before: number, after: number, threshold: number) {
+  return (before >= threshold) !== (after >= threshold);
 }
 
 function overCapacityState(holding: number | undefined, capacity: number | null | undefined) {

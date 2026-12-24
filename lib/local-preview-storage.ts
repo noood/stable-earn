@@ -1,5 +1,7 @@
 import type { ProductKind } from "./domain";
 import type { ProductOverrideMap } from "./product-overrides";
+import { minimumOpportunityApr } from "./opportunity-policy";
+import { isProductThreshold } from "./product-threshold";
 
 const storageKey = "stable-earn:local-preview:product-overrides:v1";
 const productKinds = new Set<ProductKind>(["flexible", "fixed", "limited"]);
@@ -44,4 +46,20 @@ export function saveLocalPreviewOverrides(overrides: ProductOverrideMap) {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+const thresholdKey = "stable-earn:local-preview:product-threshold";
+
+export function readLocalPreviewProductThreshold() {
+  try {
+    const saved = window.localStorage.getItem(thresholdKey);
+    const value = saved === null ? undefined : Number(saved);
+    return isProductThreshold(value) ? value : minimumOpportunityApr;
+  } catch {
+    return minimumOpportunityApr;
+  }
+}
+
+export function saveLocalPreviewProductThreshold(value: number) {
+  window.localStorage.setItem(thresholdKey, String(value));
 }

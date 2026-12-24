@@ -1,3 +1,4 @@
+import { productShouldBeActive } from "./opportunity-policy";
 import type { HoldingMap, Product, ProductChangeEvent } from "./domain";
 import type { ProductOverrideMap } from "./product-overrides";
 import { previewProducts } from "./preview-fixtures";
@@ -401,6 +402,18 @@ export function isLocalSyncStateScenario(scenario: string | null): scenario is s
   return scenario !== null && localSyncStateScenarios.has(scenario);
 }
 
+export function localProductThresholdPreview(now: Date, threshold: number) {
+  const preview = localPrivateProductsPreview(now);
+  const boundary = previewBybitFixedProduct("preview-apr-five", "api", preview.fetchedAt, {
+    name: "Fixed Saving · 7 天 · APR 5%",
+    termDays: 7,
+    tiers: [{ id: "preview-apr-five-tier-0", min: 0, max: 200, apr: 5 }],
+  });
+  const products = [...preview.products, boundary].filter((product) =>
+    productShouldBeActive(product, { known: true, amount: preview.holdingUpdates[product.id] ?? 0 }, false, threshold));
+  return { ...preview, products, productThreshold: threshold };
+}
+
 export function localSyncScenarioPreview(scenario: string | null, now = new Date(), motionStep = 0) {
   if (scenario === "value-refresh") return localValueRefreshPreview(now, motionStep);
   if (scenario === "history-long") {
@@ -614,7 +627,7 @@ function previewRate(
   };
 }
 
-function previewProduct(id: string, rate?: ReturnType<typeof previewRate>, patch: Partial<Product> = {}) {
+function previewProduct(id: string, rate?: ReturnType<typeof previewRate>, patch: Partial<Omit<Product, "productDataMode" | "apiAccess">> = {}): Product {
   const base = previewProducts.find((product) => product.id === id);
   if (!base) throw new Error(`Missing preview fixture: ${id}`);
   return {

@@ -434,3 +434,14 @@ test("opening history persists read state only for that owner's attention events
   assert.equal(mine.find((event) => event.id === "ordinary").readAt, undefined);
   assert.equal(others.find((event) => event.id === "unread-b").readAt, undefined);
 });
+
+test("setting a new APR threshold does not alert until a real field change is observed", () => {
+  const rate = { productId: "existing", apr: 5, tiers: [{ min: 0, max: 500, apr: 5 }] };
+  const previous = { rates: [rate] };
+  const current = { rates: [rate], productThreshold: 5 };
+  assert.deepEqual(buildSyncChangeEvents(previous, current, "手动刷新", observedAt), []);
+  const after = { ...current, rates: [{ ...rate, apr: 4.9, tiers: [{ min: 0, max: 500, apr: 4.9 }] }] };
+  const events = buildSyncChangeEvents(current, after, "手动刷新", observedAt);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].attention, true);
+});

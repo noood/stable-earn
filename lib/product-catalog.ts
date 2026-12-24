@@ -1,7 +1,7 @@
 import type { D1Database, D1PreparedStatement } from "@cloudflare/workers-types";
 import type { Product } from "./domain";
 import type { LiveRate } from "./live-rates";
-import { productHasComparableApr, productHoldingQualifiesForCatalog, productShouldBeActive } from "./opportunity-policy";
+import { minimumOpportunityApr, productHasComparableApr, productHoldingQualifiesForCatalog, productShouldBeActive } from "./opportunity-policy";
 import { resolveProductWithoutApiData } from "./product-status";
 import { catalogProductTemplates } from "./catalog-templates";
 import { syncDiagnostic } from "./sync-diagnostics";
@@ -73,6 +73,7 @@ export async function prepareProductCatalogSync(
   freshHoldings: Record<string, number> = {},
   completeAccountIds: readonly string[] = [],
   completeScopeKeys: readonly string[] = [],
+  threshold = minimumOpportunityApr,
 ): Promise<ProductCatalogSync> {
   const [rows, holdingResult, catalogColumns] = await Promise.all([
     loadCatalogRows(db, ownerId),
@@ -143,7 +144,7 @@ export async function prepareProductCatalogSync(
       authoritativeZeroProductIds.add(id);
     }
     const alreadyActive = selectedCurrent?.status === "active";
-    const active = productShouldBeActive(product, evidence, alreadyActive)
+    const active = productShouldBeActive(product, evidence, alreadyActive, threshold)
       || (alreadyActive && product.productDataMode === "api" && product.rateCoverage === "unavailable");
     mapProductIds(productIds, rate, canonicalProductId, identityKey, id);
 
@@ -224,7 +225,7 @@ export async function prepareProductCatalogSync(
     if (base.productDataMode === "manual" && amount <= 0) continue;
     const id = current?.product_id ?? base.id;
     const product = { ...base, id };
-    const active = productShouldBeActive(product, { known: true, amount }, current?.status === "active");
+    const active = productShouldBeActive(product, { known: true, amount }, current?.status === "active", threshold);
     productIds[sourceId] = id;
     productIds[product.identityKey] = id;
     if (product.externalProductId) productIds[product.externalProductId] = id;

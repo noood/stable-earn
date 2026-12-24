@@ -20,7 +20,7 @@ export type ManualProductPatch = { accountId?: string; manualKind?: Product["man
 const productKindOptions = (["flexible", "fixed", "limited"] as const)
   .map((value) => ({ value, label: productKindLabel(value) }));
 
-export function ProductRow({ product, baseProduct, manualSettings, holdingTiming, holding, holdingAvailable, holdingSyncState, editing, editable, saving, manualProduct, typeSelectionAvailable = false, apiDeleteDisabled, apiDeleteDisabledReason, rateFallbackAt, holdingFallbackAt, highlightStep, changeEvents, historySummary, loadHistoryPage, readOnlyHistoryPreview = false, onEventsRead, onHoldingChange, onOverrideChange, onManualProductChange, onDelete }: { product: Product; baseProduct: Product; manualSettings?: ProductOverride; holdingTiming?: HoldingTiming; holding: number; holdingAvailable: boolean; holdingSyncState?: HoldingSyncState; editing: boolean; editable: boolean; saving: boolean; manualProduct: boolean; typeSelectionAvailable?: boolean; apiDeleteDisabled: boolean; apiDeleteDisabledReason?: string; rateFallbackAt?: string; holdingFallbackAt?: string; highlightStep?: number; changeEvents: ProductChangeEvent[]; historySummary?: ProductHistorySummary; loadHistoryPage?: (cursor: string | null) => Promise<ProductHistoryPage>; readOnlyHistoryPreview?: boolean; onEventsRead: (readAt: string, eventIds: string[], summary?: ProductHistorySummary) => void; onHoldingChange: (value: number) => void; onOverrideChange: (patch: Partial<ProductOverride>) => void; onManualProductChange: (patch: ManualProductPatch) => void; onDelete: () => void }) {
+export function ProductRow({ product, productThreshold, baseProduct, manualSettings, holdingTiming, holding, holdingAvailable, holdingSyncState, editing, editable, saving, manualProduct, typeSelectionAvailable = false, apiDeleteDisabled, apiDeleteDisabledReason, rateFallbackAt, holdingFallbackAt, highlightStep, changeEvents, historySummary, loadHistoryPage, readOnlyHistoryPreview = false, onEventsRead, onHoldingChange, onOverrideChange, onManualProductChange, onDelete }: { product: Product; productThreshold: number; baseProduct: Product; manualSettings?: ProductOverride; holdingTiming?: HoldingTiming; holding: number; holdingAvailable: boolean; holdingSyncState?: HoldingSyncState; editing: boolean; editable: boolean; saving: boolean; manualProduct: boolean; typeSelectionAvailable?: boolean; apiDeleteDisabled: boolean; apiDeleteDisabledReason?: string; rateFallbackAt?: string; holdingFallbackAt?: string; highlightStep?: number; changeEvents: ProductChangeEvent[]; historySummary?: ProductHistorySummary; loadHistoryPage?: (cursor: string | null) => Promise<ProductHistoryPage>; readOnlyHistoryPreview?: boolean; onEventsRead: (readAt: string, eventIds: string[], summary?: ProductHistorySummary) => void; onHoldingChange: (value: number) => void; onOverrideChange: (patch: Partial<ProductOverride>) => void; onManualProductChange: (patch: ManualProductPatch) => void; onDelete: () => void }) {
   // A product from a platform this build does not list yet still renders, named by its id.
   const account: AccountIdentity = accounts.find((item) => item.id === product.accountId) ?? { name: product.accountId, logo: "" };
   const hasApiTiming = hasCompletePurchaseTiming(holdingTiming, holding);
@@ -36,7 +36,7 @@ export function ProductRow({ product, baseProduct, manualSettings, holdingTiming
             ? <InlineSelect className={`inline-select-trigger-secondary ${selectedKind ? "" : "text-danger font-semibold"}`} ariaLabel="产品类型" value={selectedKind ?? ""} emptyValueLabel={productKindLabel()} options={productKindOptions} disabled={saving} onChange={(value) => onOverrideChange({ manualKind: value as ProductKind })} />
             : <div className={`type-caption mt-0.5 max-w-[220px] whitespace-normal break-words ${selectedKind ? "text-muted" : "text-danger font-semibold"}`}>{productKindLabel(selectedKind)}</div>}{editing && !manualProduct && <button type="button" className="manual-product-delete text-danger type-caption" disabled={saving || apiDeleteDisabled} title={apiDeleteDisabledReason} onClick={onDelete}>移除产品</button>}</div></div>}
       </TableCell>
-      <TableCell><ProductTierSummary product={product} baseProduct={baseProduct} manualSettings={manualSettings} holdingTiming={holdingTiming} holding={holding} rateFallbackAt={rateFallbackAt} editor={editing ? { saving, manualProduct, onOverrideChange, onManualProductChange } : undefined} /></TableCell>
+      <TableCell><ProductTierSummary product={product} productThreshold={productThreshold} baseProduct={baseProduct} manualSettings={manualSettings} holdingTiming={holdingTiming} holding={holding} rateFallbackAt={rateFallbackAt} editor={editing ? { saving, manualProduct, onOverrideChange, onManualProductChange } : undefined} /></TableCell>
       <TableCell><ProductHolding product={product} account={account} holding={holding} holdingAvailable={holdingAvailable} holdingSyncState={holdingSyncState} editing={editing} editable={editable} saving={saving} holdingFallbackAt={holdingFallbackAt} productInfoIssues={productInfoIssues} onHoldingChange={onHoldingChange} /></TableCell>
       <TableCell className="type-body font-semibold tabular-nums">{effectiveApr ?? <span className="text-subtle font-normal">—</span>}</TableCell>
       <TableCell className="product-history-cell"><ProductHistory productId={product.id} events={changeEvents} summary={historySummary} loadPage={loadHistoryPage} onEventsRead={onEventsRead} readOnlyPreview={readOnlyHistoryPreview} highlightStep={highlightStep} /></TableCell>
@@ -48,8 +48,9 @@ function ManualProductIdentityEditor({ product, account, disabled, onChange, onD
   return <div className="flex items-center gap-3"><AccountBadge account={account} /><div className="manual-identity-fields min-w-0 flex-1"><InlineSelect className="inline-select-trigger-primary" ariaLabel="平台" value={product.accountId} options={accounts.filter((item) => item.exchange !== "bitget-wallet").map((item) => ({ value: item.id, label: item.name }))} disabled={disabled} onChange={(accountId) => onChange({ accountId })} /><InlineSelect className="inline-select-trigger-secondary" ariaLabel="产品类型" value={product.manualKind ?? "flexible"} options={productKindOptions} disabled={disabled} onChange={(manualKind) => onChange({ manualKind: manualKind as Product["manualKind"] })} /><button type="button" className="manual-product-delete text-danger type-caption" disabled={disabled} onClick={onDelete}>移除产品</button></div></div>;
 }
 
-export function ProductTierSummary({ product, baseProduct = product, manualSettings, holdingTiming, holding, rateFallbackAt, editor }: {
+export function ProductTierSummary({ product, productThreshold, baseProduct = product, manualSettings, holdingTiming, holding, rateFallbackAt, editor }: {
   product: Product;
+  productThreshold: number;
   baseProduct?: Product;
   manualSettings?: ProductOverride;
   holdingTiming?: HoldingTiming;
@@ -138,7 +139,7 @@ export function ProductTierSummary({ product, baseProduct = product, manualSetti
   </span>;
   const rateExplanation = product.exchange === "bitget-wallet" ? <p>整体 APR 包含基础收益和奖励利率。奖励每 8 小时结算一次，赎回时空投到钱包余额。</p> : undefined;
 
-  return <div className="space-y-1.5"><ProductRateHeadline {...rateHeadline} />
+  return <div className="space-y-1.5"><ProductRateHeadline {...rateHeadline} productThreshold={productThreshold} />
     {!editor?.manualProduct && fixedFacts.map(([label, value]) => <ProductFact key={label} label={label} value={value} />)}
     {!editor?.manualProduct && qualificationFact && <ProductFact label="申购资格" value={qualificationFact} />}
     {showLifecycleFact && <ProductFact label="买入日期" value={lifecycleValue} />}
@@ -175,8 +176,8 @@ function apiMaturityIsPast(value: string) {
   return Date.parse(value) <= Date.now();
 }
 
-function ProductRateHeadline({ label, value, valuePrefix, apr }: { label: string; value: string; valuePrefix?: string; apr?: number }) {
-  return <div className="product-rate-headline"><span>{label}</span><ProductAprChip value={value} valuePrefix={valuePrefix} apr={apr} /></div>;
+function ProductRateHeadline({ label, value, valuePrefix, apr, productThreshold }: { label: string; value: string; valuePrefix?: string; apr?: number; productThreshold: number }) {
+  return <div className="product-rate-headline"><span>{label}</span><ProductAprChip value={value} valuePrefix={valuePrefix} apr={apr} productThreshold={productThreshold} /></div>;
 }
 
 function ProductFact({ label, value }: { label: string; value: ReactNode }) {

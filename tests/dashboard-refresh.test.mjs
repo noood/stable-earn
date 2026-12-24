@@ -20,6 +20,8 @@ const code = ts.transpileModule(functions.join("\n"), { compilerOptions: { targe
 
 function createRefresh(deps) {
   const bindings = {
+    previewThresholdQuery: () => "",
+    minimumOpportunityApr: 6,
     currentMetricValues: { current: null },
     metricRollId: { current: 0 },
     latestMetricSnapshotAt: { current: Number.NEGATIVE_INFINITY },

@@ -16,7 +16,7 @@ export const metricLabels = {
 export const metricDescriptions = {
   portfolioApr: "按各阶梯实际占用加权",
   dailyIncome: "按可用 APR 和实际档位计算",
-  highYieldLeft: `APR ≥ ${minimumOpportunityApr}% 各档已知剩余额度`,
+  highYieldLeft: (threshold = minimumOpportunityApr) => `APR ≥ ${threshold}% 的各产品剩余额度`,
 };
 
 export function DashboardMetricsSkeleton({ asset = null }: { asset?: Asset | null } = {}) {
@@ -25,7 +25,7 @@ export function DashboardMetricsSkeleton({ asset = null }: { asset?: Asset | nul
     { label: metricLabels.portfolioApr, description: metricDescriptions.portfolioApr },
     { label: asset ? metricLabels.dailyIncome(asset) : undefined, description: metricDescriptions.dailyIncome },
     { label: metricLabels.bestApr },
-    { label: remainingHighYieldLabel, description: metricDescriptions.highYieldLeft },
+    { label: remainingHighYieldLabel, description: metricDescriptions.highYieldLeft() },
     { label: metricLabels.tierOneOverflow },
   ];
   return <>{metrics.map((metric, index) => <MetricSkeleton key={metric.label ?? index} highlight={index === 0} {...metric} />)}</>;
@@ -86,7 +86,7 @@ export function DashboardModuleFailure({ asset = null, onAssetChange }: { asset?
           <Metric label={metricLabels.portfolioApr} description={metricDescriptions.portfolioApr} value="—" />
           <Metric label={metricLabels.dailyIncome(asset)} description={metricDescriptions.dailyIncome} value="—" />
           <Metric label={metricLabels.bestApr} value="—" />
-          <Metric label={remainingHighYieldLabel} description={metricDescriptions.highYieldLeft} value="—" />
+          <Metric label={remainingHighYieldLabel} description={metricDescriptions.highYieldLeft()} value="—" />
           <Metric label={metricLabels.tierOneOverflow} value="—" />
         </MetricsPanel>
 
