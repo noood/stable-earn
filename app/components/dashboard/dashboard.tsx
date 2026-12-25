@@ -94,7 +94,7 @@ type ApiResult = {
     scheduledState?: "scheduled" | "syncing" | "overdue" | "disabled";
   };
 };
-type HoldingsApiResult = { products?: Product[]; holdings: HoldingMap; overrides: ProductOverrideMap; manualProducts: Product[]; hiddenProductIds?: string[]; found: boolean };
+type HoldingsApiResult = { products?: Product[]; holdings: HoldingMap; overrides: ProductOverrideMap; manualProducts: Product[]; hiddenProductIds?: string[]; savedProductThreshold?: number; found: boolean };
 type PortfolioChanges = {
   holdingProductIds: string[];
   overrideProductIds: string[];
@@ -137,7 +137,8 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   const [products, setProducts] = useState(() => isDemo ? publicDemoProducts : []);
   const [productThreshold, setProductThreshold] = useState(minimumOpportunityApr);
   const [savedProductThreshold, setSavedProductThreshold] = useState<number>();
-  const [showProductThresholdSettings, setShowProductThresholdSettings] = useState(false);
+  const [pendingProductThreshold, setPendingProductThreshold] = useState<number>();
+  const [thresholdSettings, setThresholdSettings] = useState({ open: false, openingId: 0 });
   const [manualProducts, setManualProducts] = useState<Product[]>([]);
   const [holdings, setHoldings] = useState<HoldingMap>(isDemo ? publicDemoHoldings : emptyHoldings);
   const [productOverrides, setProductOverrides] = useState<ProductOverrideMap>(isDemo ? publicDemoOverrides : {});
@@ -288,6 +289,8 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
       if (generation !== productRequestGenerationRef.current) return null;
       reportStartupDiagnostic("holdings", "持仓数据接口", timing(`HTTP ${response.status}`));
       if (data.products) setProducts(data.products);
+      const threshold = localPreview ? readLocalPreviewProductThreshold() : data.savedProductThreshold;
+      if (typeof threshold === "number") setSavedProductThreshold((current) => current ?? threshold);
       const loadedOverrides = data.overrides ?? {};
       const nextOverrides = localPreview
         ? { ...loadedOverrides, ...readLocalPreviewOverrides() }
@@ -513,7 +516,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
       setProducts(nextProducts);
       const appliedThreshold = data.productThreshold ?? minimumOpportunityApr;
       setProductThreshold(appliedThreshold);
-      setSavedProductThreshold((saved) => saved === appliedThreshold ? undefined : saved);
+      setPendingProductThreshold((pending) => pending === appliedThreshold ? undefined : pending);
       const positivePositionIds = new Set((data.holdingPositions ?? [])
         .filter((position) => Number(position.amount) > 0)
         .map((position) => position.productId));
@@ -803,7 +806,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
           overrideProductIds,
           manualProductIds,
           deletedManualProductIds,
-        }, undefined, savedProductThreshold ?? productThreshold), ...current]);
+        }, undefined, pendingProductThreshold ?? productThreshold), ...current]);
       }
       setEditing(false);
     }
@@ -1024,7 +1027,15 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
 
   function openProductThresholdSettings() {
     if (editing && !isDemo) setEditConfirmation({ kind: "product-threshold", open: true });
-    else setShowProductThresholdSettings(true);
+    else showThresholdSettings();
+  }
+
+  function showThresholdSettings() {
+    setThresholdSettings((current) => ({ open: true, openingId: current.openingId + 1 }));
+  }
+
+  function closeThresholdSettings() {
+    setThresholdSettings((current) => ({ ...current, open: false }));
   }
 
   async function saveAndContinueEditingAction() {
@@ -1047,15 +1058,16 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   function finishEditConfirmationClose() {
     if (editConfirmation?.kind !== "product-threshold" || !editConfirmation.continueToSettings) return;
     setEditConfirmation(null);
-    setShowProductThresholdSettings(true);
+    showThresholdSettings();
   }
 
   const refreshPrompt = <>请<ActionButton variant="text-inline" disabled={refreshDisabled} onClick={handleManualRefresh}>手动刷新</ActionButton>。</>;
-  const thresholdPending = savedProductThreshold !== undefined && savedProductThreshold !== productThreshold;
+  const thresholdPending = pendingProductThreshold !== undefined && pendingProductThreshold !== productThreshold;
 
   function applyProductThreshold(threshold: number) {
-    setSavedProductThreshold(threshold === productThreshold ? undefined : threshold);
-    setShowProductThresholdSettings(false);
+    setSavedProductThreshold(threshold);
+    setPendingProductThreshold(threshold === productThreshold ? undefined : threshold);
+    closeThresholdSettings();
     if (threshold !== productThreshold && !refreshDisabled) {
       void refreshRates(holdingsRef.current, { manual: true, settingsChanged: true });
     }
@@ -1107,8 +1119,8 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
             </p>}
         </DashboardSyncNotice>}
         {thresholdPending && <p className="mb-2 text-secondary type-caption" role="status">
-          {updating ? `正在刷新，更新后应用 ${savedProductThreshold}% 的产品门槛。`
-            : <>已保存 {savedProductThreshold}% 的产品门槛，数据刷新后生效。<ActionButton variant="text-inline" disabled={refreshDisabled} onClick={handleManualRefresh}>刷新数据</ActionButton></>}
+          {updating ? `正在刷新，更新后应用 ${pendingProductThreshold}% 的产品门槛。`
+            : <>已保存 {pendingProductThreshold}% 的产品门槛，数据刷新后生效。<ActionButton variant="text-inline" disabled={refreshDisabled} onClick={handleManualRefresh}>刷新数据</ActionButton></>}
         </p>}
         <MetricMotionLab scope={`${asset}:${editing}:${Object.values(metricValues).join("|")}`} total={metricValues.totalHolding} disabled={initialLoading || dataBlocked}>
           {renderMetrics}
@@ -1218,8 +1230,10 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
           </ActionButton>
         </div>
       </ModalFrame>
-      <ProductThresholdSettings open={showProductThresholdSettings} onClose={() => setShowProductThresholdSettings(false)}
-        onSaved={applyProductThreshold} activeThreshold={productThreshold} localPreview={localPreview}
+      <ProductThresholdSettings key={thresholdSettings.openingId} open={thresholdSettings.open} onClose={closeThresholdSettings}
+        savedThreshold={savedProductThreshold} onRead={setSavedProductThreshold} onSaved={applyProductThreshold}
+        readingAccount={personalDataLoading || (!holdingsReady && !personalDataError && openingLoading)}
+        activeThreshold={productThreshold} localPreview={localPreview}
         readOnly={isDemo} />
       <YieldCalculator productThreshold={productThreshold} open={calculator.open} openingId={calculator.openingId} initialAsset={asset} products={orderedProducts} holdings={activeHoldings} isHoldingKnown={holdingIsKnown}
         overrides={activeOverrides} holdingTimingByProduct={holdingTimingByProduct} rateFallbacks={rateFallbacks}
