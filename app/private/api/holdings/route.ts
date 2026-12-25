@@ -46,7 +46,7 @@ async function getHoldings(request: Request, timing: StartupServerTiming) {
 
   const db = await timing.measure("database", () => getDatabase());
   const { catalogProducts, manualProducts, holdingRows, positionRows, overrideRows, hiddenSeedRows,
-    hiddenCatalogRows, syncSnapshotPayload } = await timing.measure("holdings_snapshot", () => loadPrivateHoldingsSnapshot(db, userId));
+    hiddenCatalogRows, syncSnapshotPayload, savedProductThreshold } = await timing.measure("holdings_snapshot", () => loadPrivateHoldingsSnapshot(db, userId));
   const removableProducts = new Set([...catalogProducts, ...manualProducts].map((product) => product.id));
   const storedHiddenProductIds = [...new Set([
     ...hiddenSeedRows.map((row) => row.product_id),
@@ -78,7 +78,7 @@ async function getHoldings(request: Request, timing: StartupServerTiming) {
       updatedAt: row.updated_at,
       manualKind: row.product_kind_override,
     }])) as ProductOverrideMap;
-  return NextResponse.json({ products: catalogProducts, holdings, overrides, manualProducts, hiddenProductIds, found: holdingRows.length > 0 || overrideRows.length > 0 || manualProducts.length > 0 || hiddenProductIds.length > 0 }, { headers: privateResponseHeaders });
+  return NextResponse.json({ products: catalogProducts, holdings, overrides, manualProducts, hiddenProductIds, savedProductThreshold, found: holdingRows.length > 0 || overrideRows.length > 0 || manualProducts.length > 0 || hiddenProductIds.length > 0 }, { headers: privateResponseHeaders });
 }
 
 export async function PUT(request: Request) {

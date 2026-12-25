@@ -39,6 +39,7 @@ test("holdings use one read-only batch with eight scoped statements and joined s
   db.sqlite.prepare("UPDATE product_overrides SET confirmed_apr = 99 WHERE user_id = 'b'").run();
   db.sqlite.prepare("UPDATE product_override_limits SET first_tier_limit = 999 WHERE user_id = 'b'").run();
   db.sqlite.prepare("UPDATE product_override_terms SET term_days = 99 WHERE user_id = 'b'").run();
+  db.sqlite.prepare("INSERT INTO product_threshold_settings VALUES ('a', 5), ('b', 4.25)").run();
   const queries = [];
   let batches = 0;
   const snapshot = await loadPrivateHoldingsSnapshot({
@@ -58,8 +59,13 @@ test("holdings use one read-only batch with eight scoped statements and joined s
   });
   assert.deepEqual(snapshot.hiddenSeedRows.map((r) => r.product_id), ["catalog"]);
   assert.deepEqual(snapshot.hiddenCatalogRows.map((r) => r.product_id), ["manual-test"]);
-  assert.equal((await loadPrivateHoldingsSnapshot(db, "b")).overrideRows[0].confirmed_apr, 99);
-  assert.deepEqual((await loadPrivateHoldingsSnapshot(db, "missing")).holdingRows, []);
+  assert.equal(snapshot.savedProductThreshold, 5);
+  const other = await loadPrivateHoldingsSnapshot(db, "b");
+  assert.equal(other.overrideRows[0].confirmed_apr, 99);
+  assert.equal(other.savedProductThreshold, 4.25);
+  const unconfigured = await loadPrivateHoldingsSnapshot(db, "missing");
+  assert.deepEqual(unconfigured.holdingRows, []);
+  assert.equal(unconfigured.savedProductThreshold, 6);
   db.sqlite.close();
 });
 

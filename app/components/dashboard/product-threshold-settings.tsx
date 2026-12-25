@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ActionButton, ModalFrame, SectionIntro } from "@/app/components/ui";
 import { readLocalPreviewProductThreshold, saveLocalPreviewProductThreshold } from "@/lib/local-preview-storage";
 import { minimumOpportunityApr } from "@/lib/opportunity-policy";
@@ -9,31 +9,33 @@ import { isProductThreshold } from "@/lib/product-threshold";
 const title = "产品门槛设置";
 const endpoint = "/private/api/product-threshold";
 
-export function ProductThresholdSettings({ open, onClose, onSaved, activeThreshold, localPreview, readOnly }: {
+export function ProductThresholdSettings({ open, onClose, savedThreshold, onRead, onSaved, readingAccount, activeThreshold, localPreview, readOnly }: {
   open: boolean;
   onClose: () => void;
+  savedThreshold?: number;
+  onRead: (threshold: number) => void;
   onSaved: (threshold: number) => void;
+  readingAccount: boolean;
   activeThreshold: number;
   localPreview: boolean;
   readOnly: boolean;
 }) {
-  const [draft, setDraft] = useState("");
-  const [saved, setSaved] = useState<number>();
+  const [draft, setDraft] = useState<string>();
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
+  const [saveError, setSaveError] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const readController = useRef<AbortController | null>(null);
   const inputId = useId();
   const unitId = useId();
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || readOnly || readingAccount) return;
     const controller = new AbortController();
+    readController.current = controller;
     async function load() {
-      setSaved(undefined);
-      setDraft("");
-      setError("");
       try {
-        const threshold = readOnly ? minimumOpportunityApr : localPreview
+        const threshold = localPreview
           ? readLocalPreviewProductThreshold()
           : await fetch(endpoint, { cache: "no-store", signal: controller.signal }).then(async (response) => {
             if (!response.ok) throw new Error("settings unavailable");
@@ -41,26 +43,29 @@ export function ProductThresholdSettings({ open, onClose, onSaved, activeThresho
             return data.productThreshold;
           });
         if (!isProductThreshold(threshold)) throw new Error("invalid threshold");
-        if (controller.signal.aborted) return;
-        setSaved(threshold);
-        setDraft(String(threshold));
+        if (!controller.signal.aborted) onRead(threshold);
       } catch {
-        if (!controller.signal.aborted) setError("暂时无法读取产品门槛。");
+        if (!controller.signal.aborted) setLoadFailed(true);
       }
     }
     void load();
     return () => controller.abort();
-  }, [loadAttempt, localPreview, open, readOnly]);
+  }, [loadAttempt, localPreview, onRead, open, readOnly, readingAccount]);
 
-  const value = draft.trim() === "" ? undefined : Number(draft);
+  const saved = readOnly ? minimumOpportunityApr : savedThreshold;
+  const draftText = draft ?? (saved === undefined ? "" : String(saved));
+  const value = draftText === "" ? undefined : Number(draftText);
   const valid = isProductThreshold(value);
+  const loading = saved === undefined && !loadFailed;
   const pending = saved !== undefined && saved !== activeThreshold;
+  const error = saveError ? "保存失败，请重试。" : saved === undefined && loadFailed ? "暂时无法读取产品门槛。" : "";
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!valid || saved === undefined || saving || readOnly || value === saved) return;
+    readController.current?.abort();
     setSaving(true);
-    setError("");
+    setSaveError(false);
     try {
       if (localPreview) saveLocalPreviewProductThreshold(value);
       else {
@@ -71,7 +76,7 @@ export function ProductThresholdSettings({ open, onClose, onSaved, activeThresho
       }
       onSaved(value);
     } catch {
-      setError("保存失败，请重试。");
+      setSaveError(true);
     } finally {
       setSaving(false);
     }
@@ -81,12 +86,13 @@ export function ProductThresholdSettings({ open, onClose, onSaved, activeThresho
     <form className="space-y-3" onSubmit={submit}>
       <div>
         <SectionIntro title={<label htmlFor={inputId}>最低 APR</label>} />
-        <div className="settings-input flex items-center gap-2">
+        <div className="settings-input relative flex items-center gap-2" aria-busy={loading || undefined}>
           <input id={inputId} className="min-w-0 flex-1 bg-transparent type-label" type="number" min="0" step="any" inputMode="decimal"
             aria-describedby={unitId}
-            value={draft} placeholder={saved === undefined && !error ? "读取中…" : undefined}
+            value={draftText}
             disabled={saved === undefined || saving || Boolean(readOnly)}
             onChange={(event) => setDraft(event.currentTarget.value)} />
+          {loading && <span className="skeleton-block pointer-events-none absolute start-3 top-1/2 h-4 w-8 -translate-y-1/2" aria-hidden="true" />}
           <span id={unitId} className="text-secondary type-label">%</span>
         </div>
       </div>
@@ -98,7 +104,10 @@ export function ProductThresholdSettings({ open, onClose, onSaved, activeThresho
       {error && <p className="type-caption text-danger" role="alert">{error}</p>}
       <div className="modal-actions">
         <ActionButton type="button" variant="secondary" onClick={onClose} disabled={saving}>{readOnly ? "关闭" : "取消"}</ActionButton>
-        {saved === undefined && error ? <ActionButton type="button" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>重试</ActionButton>
+        {saved === undefined && loadFailed ? <ActionButton type="button" onClick={() => {
+          setLoadFailed(false);
+          setLoadAttempt((attempt) => attempt + 1);
+        }}>重试</ActionButton>
           : !readOnly && <ActionButton type="submit" disabled={saving || !valid || saved === value}>{saving ? "保存中…" : "保存"}</ActionButton>}
       </div>
     </form>
