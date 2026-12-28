@@ -2882,10 +2882,26 @@ test("product threshold is available through the holdings hint and applies after
   const description = settings.getByText("此门槛用于持仓表格的产品展示、变更历史提醒、计算剩余高息额度、以及新资金分配计算器的默认筛选等。", { exact: true });
   await expect(description).toHaveCSS("font-size", "12px");
   await expect(settings.getByText("只有高于门槛的 API 活期或定期产品才会出现在持仓表格中；手动添加的产品不受该限制，有持仓的产品(USDC/USDT/UDSGO>0.01，BTC 不限最小持仓）不受该限制。", { exact: true })).toBeVisible();
+  let releaseRefresh;
+  const refreshGate = new Promise((resolve) => { releaseRefresh = resolve; });
+  await page.route("**/private/api/products?**", async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (route.request().method() === "POST" && params.get("productThreshold") === "5") await refreshGate;
+    return route.continue();
+  });
   await threshold.fill("5");
-  await settings.getByRole("button", { name: "保存", exact: true }).click();
+  const notice = page.locator(".sync-notice");
+  try {
+    await settings.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(notice).toHaveText("新的产品门槛正在生效，数据即将更新...");
+    await expect(notice.locator('[data-icon="loading"]')).toBeVisible();
+    await expect(page.getByText(/今日数据正在更新中|正在刷新，更新后应用/)).toHaveCount(0);
+  } finally {
+    releaseRefresh();
+  }
   await expect(settings).toBeHidden();
   await expect(boundary).toBeVisible();
+  await expect(notice).toContainText("当前数据截至");
   await expect(boundary.locator(".status-chip-highlight")).toHaveText("5.00%");
   await expect(boundary.locator(".product-history-dot")).toHaveCount(0);
   await page.getByText("剩余高息额度", { exact: true }).hover();
