@@ -49,6 +49,7 @@ function render(part, overrides = {}) {
     ProductTableSkeletonRows: () => null,
     metricMotion: () => undefined,
     refreshDisabled: false, handleManualRefresh() {},
+    thresholdPending: false, pendingProductThreshold: undefined,
     ...overrides,
   };
   props.scheduledRefreshFailed ??= false;
@@ -141,6 +142,17 @@ test("the public demo notice shows a bell and only the login word is actionable"
   assert.match(html, /<p\b[^>]*>以下均为演示数据，<button\b[^>]*class="[^"]*\bbutton-text\b[^"]*"[^>]*>登录<\/button>可同步私人数据。<\/p>/);
   assert.equal((html.match(/<button\b/g) ?? []).length, 1);
   assert.doesNotMatch(html, /text-danger|role="alert"/);
+});
+
+test("a saved threshold awaiting application shares the existing notice and retry", () => {
+  const html = render("notice", {
+    dataBlocked: false, currentDataSummary: "当前数据截至 10/06 13:02，", hasSyncFailure: true,
+    failureSummary: "本次产品和持仓数据更新失败", thresholdPending: true, pendingProductThreshold: 5,
+  });
+  assert.match(html, /本次产品和持仓数据更新失败/);
+  assert.match(html, /已保存 5% 的产品门槛，数据刷新后生效。/);
+  assert.match(html, />刷新数据<\/button>/);
+  assert.equal((html.match(/<button\b/g) ?? []).length, 1);
 });
 
 test("an overdue scheduled refresh shows the bell and offers an inline retry", () => {

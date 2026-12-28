@@ -1061,8 +1061,10 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     showThresholdSettings();
   }
 
-  const refreshPrompt = <>请<ActionButton variant="text-inline" disabled={refreshDisabled} onClick={handleManualRefresh}>手动刷新</ActionButton>。</>;
   const thresholdPending = pendingProductThreshold !== undefined && pendingProductThreshold !== productThreshold;
+  const refreshPrompt = thresholdPending
+    ? <>已保存 {pendingProductThreshold}% 的产品门槛，数据刷新后生效。<ActionButton variant="text-inline" disabled={refreshDisabled} onClick={handleManualRefresh}>刷新数据</ActionButton></>
+    : <>请<ActionButton variant="text-inline" disabled={refreshDisabled} onClick={handleManualRefresh}>手动刷新</ActionButton>。</>;
 
   function applyProductThreshold(threshold: number) {
     setSavedProductThreshold(threshold);
@@ -1111,17 +1113,13 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
             ? <p className="sync-notice-message"><span className="text-danger">{serverReadFailureMessage}</span>{refreshPrompt}</p>
             : <p className="sync-notice-message text-secondary">
               <span>{currentDataSummary}</span>
-              {updating && "今日数据正在更新中..."}
+              {updating && (thresholdPending ? "新的产品门槛正在生效，数据即将更新..." : "今日数据正在更新中...")}
               {scheduledRefreshFailed && <span className="text-danger">{scheduledFailureLabel}</span>}
               {!updating && !scheduledRefreshFailed && hasSyncFailure && <span className="text-danger">{failureSummary}</span>}
               {!updating && uniqueMissingApiFieldNotices.length > 0 && <span className="text-danger">{(hasSyncFailure || scheduledRefreshFailed) && "，"}{uniqueMissingApiFieldNotices.join("，")}</span>}
-              {showSyncFailureRefresh && <>。{refreshPrompt}</>}
+              {!updating && (showSyncFailureRefresh || thresholdPending) && <>{showSyncFailureRefresh && "。"}{refreshPrompt}</>}
             </p>}
         </DashboardSyncNotice>}
-        {thresholdPending && <p className="mb-2 text-secondary type-caption" role="status">
-          {updating ? `正在刷新，更新后应用 ${pendingProductThreshold}% 的产品门槛。`
-            : <>已保存 {pendingProductThreshold}% 的产品门槛，数据刷新后生效。<ActionButton variant="text-inline" disabled={refreshDisabled} onClick={handleManualRefresh}>刷新数据</ActionButton></>}
-        </p>}
         <MetricMotionLab scope={`${asset}:${editing}:${Object.values(metricValues).join("|")}`} total={metricValues.totalHolding} disabled={initialLoading || dataBlocked}>
           {renderMetrics}
         </MetricMotionLab>
