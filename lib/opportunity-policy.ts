@@ -1,5 +1,6 @@
 import { productHasUnknownTierCapacity, remainingHighYield, type Product } from "./domain";
 import { productTermDays } from "./product-overrides";
+import { COINBASE_LENDING_ACCOUNT_ID, COINBASE_LENDING_SHARED_LIMIT, COINBASE_LENDING_VAULTS } from "./coinbase-lending-config";
 
 export const minimumOpportunityApr = 6;
 export const maximumShortTermDays = 7;
@@ -26,6 +27,7 @@ function productFitsOpportunityTerm(product: Product) {
   if (!productTypeCanBeScreened(product)) return false;
   if (product.productTypeStatus === "missing") return true;
   if (product.productType !== "fixed") return true;
+  if (product.termMonths !== undefined) return false;
   const termDays = productTermDays(product);
   return termDays !== null && termDays <= maximumShortTermDays;
 }
@@ -53,16 +55,33 @@ export function productCanOfferYield(product: Product, now: number) {
     && !productHasUnknownTierCapacity(product) && !productKnownNotSubscribable(product, now);
 }
 
+export function coinbaseLendingRemainingCapacity(
+  products: readonly Product[],
+  holdings: Readonly<Record<string, number>>,
+  isHoldingKnown: (product: Product) => boolean,
+) {
+  const vaults = products.filter((product) => product.accountId === COINBASE_LENDING_ACCOUNT_ID);
+  if (vaults.length !== COINBASE_LENDING_VAULTS.length || vaults.some((product) => {
+    const amount = holdings[product.id];
+    return !isHoldingKnown(product) || amount === undefined || !Number.isFinite(amount) || amount < 0;
+  })) return 0;
+  const usdcDecimals = 1_000_000;
+  const used = vaults.reduce((sum, product) => sum + Math.round(holdings[product.id]! * usdcDecimals), 0);
+  return Math.max(0, COINBASE_LENDING_SHARED_LIMIT * usdcDecimals - used) / usdcDecimals;
+}
+
 /** Find the highest first-tier APR whose quota is not known to be exhausted. */
 export function bestAvailableFirstTierProduct(
   products: readonly Product[],
   holdings: Readonly<Record<string, number>>,
   isHoldingKnown: (product: Product) => boolean,
   now = Date.now(),
+  coinbaseRemaining = coinbaseLendingRemainingCapacity(products, holdings, isHoldingKnown),
 ) {
   let best: Product | null = null;
   for (const product of products) {
     if (!productCanOfferYield(product, now)) continue;
+    if (product.accountId === COINBASE_LENDING_ACCOUNT_ID && coinbaseRemaining <= 0) continue;
     const firstTier = product.tiers[0];
     if (!firstTier || !Number.isFinite(firstTier.apr)) continue;
 
@@ -86,14 +105,18 @@ export function totalHighYieldRemaining(
   isHoldingKnown: (product: Product) => boolean,
   now = Date.now(),
   threshold = minimumOpportunityApr,
+  coinbaseRemaining = coinbaseLendingRemainingCapacity(products, holdings, isHoldingKnown),
 ) {
+  const coinbaseHasHighYield = products.some((product) => product.accountId === COINBASE_LENDING_ACCOUNT_ID
+    && productCanOfferYield(product, now) && meetsOpportunityApr(product.tiers[0]?.apr ?? 0, threshold));
   return products.reduce((sum, product) => {
+    if (product.accountId === COINBASE_LENDING_ACCOUNT_ID) return sum;
     if (!productCanOfferYield(product, now)) return sum;
     const hasKnownUnlimitedHighYield = product.tiers.some((tier) => meetsOpportunityApr(tier.apr, threshold)
       && tier.max === null && tier.maxStatus === "unlimited");
     if (!isHoldingKnown(product) && !hasKnownUnlimitedHighYield) return sum;
     return sum + remainingHighYield(product, holdings[product.id] ?? 0, threshold);
-  }, 0);
+  }, coinbaseHasHighYield ? coinbaseRemaining : 0);
 }
 
 export function productQualifiesAsOpportunity(product: Product, threshold = minimumOpportunityApr) {
@@ -139,6 +162,6 @@ export function productShouldBeActive(
 function productRateDecisionIsIncomplete(product: Product, threshold: number) {
   if (!productHasComparableApr(product) || product.rateCoverage !== "complete") return true;
   if (product.productType === "fixed" && meetsOpportunityApr(highestProductApr(product), threshold)
-    && productTermDays(product) === null) return true;
+    && product.termMonths === undefined && productTermDays(product) === null) return true;
   return false;
 }

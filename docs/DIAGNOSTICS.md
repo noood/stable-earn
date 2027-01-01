@@ -16,6 +16,7 @@
 | --- | --- | --- | --- |
 | 页面启动诊断 | 私有页面 URL 加 `?diagnostics=1`；已有查询参数时用 `&diagnostics=1` | 测量页面启动、账户读取与每日刷新，展示浏览器及服务端计时、资源和可用 D1 指标；含义与限制见[页面启动指标](#页面启动指标与限制)。不提供上游响应正文或交易所子请求明细 | 仅诊断模式返回状态与计时；浏览器内临时显示，不保存或上报面板内容，不改变刷新和页面状态 |
 | 平台能力检查器 | “数据源设置 → API 检测”；`POST /private/api/diagnostics/platform-capabilities` | 检查已知接口的产品、APR 和持仓读取能力 | Bybit 公开产品接口无需凭证，账户接口只使用已配置的凭证。限流时保存用户的冷却时间。报告不写入产品或持仓 |
+| 本地 Kraken 和 Coinbase 检测 | [限定检测范围](#本地-kraken-和-coinbase-检测)，沿用平台能力检查器 | 仅限本地开发环境，复查 Kraken 字段与 Coinbase 账户接口 |
 | Bitget 单产品诊断 | `GET` 或 `POST /private/api/diagnostics/bitget-products`，必填币种和产品 ID | 核对[产品筛选、利率档位和申购额度](#bitget-单产品诊断) | 不读持仓。每次最多两次只读请求，当前 Worker 实例内每用户冷却 30 秒 |
 | Binance 定期产品专项探针 | `GET` 或 `POST /private/api/diagnostics/binance-locked-products` | 检查已配置 Binance Global/Bahrain 账号的定期产品 APR、额度和申购状态；不会请求持仓 | 每个已配置账号最多一次产品列表请求；当前 Worker 实例内每用户 30 秒冷却，不保证跨实例或实例重启后仍生效 |
 | Binance 活期档位专项探针 | `GET` 或 `POST /private/api/diagnostics/binance-usdc-tiers?asset=USDC` | 检查指定币种的活期 APR 档位。支持 USDC、USDT、BTC，默认 USDC | 每个已配置 Binance 账号最多一次公开产品列表请求，不读持仓或写业务数据。当前 Worker 实例内，同一用户正在检查其他币种时返回 429，开始检查后的 30 秒内也限制再次发起。跨实例和重启后无法保证此限制 |
@@ -26,7 +27,8 @@
 
 1. 先在服务端读取并校验已保存的凭证。检查范围内已配置账户的凭证无法读取或缺少必填项时，返回 409 并列出相关平台。此时不会向交易所发送请求，包括公开产品请求。
 2. 凭证可读后，最多同时发送 3 个只读请求，单次最多 40 个。确认网络请求失败、平台拒绝访问或响应无法解析时，停止发出后续请求，已发出的请求可能仍会完成。页面显示平台、可确认的原因和处理建议，不返回原始错误或凭证。触发平台限流时保留冷却倒计时。
-3. 未配置、不支持、没有产品或没有持仓均不触发停止。接口成功但个别字段不完整时，报告仍可标为部分返回。检测中止后不提供报告下载，重试会重新检查全部适用接口。
+3. 未配置、不支持、没有产品或没有持仓均不触发停止。检测完成后可以下载 JSON。正常时按钮显示对勾 3 秒，再恢复「检测」。报告中有部分返回或请求错误时，按钮直接恢复「检测」，下载入口旁用红字说明异常。检查时间和请求统计保留在 JSON 中。
+4. 检测中止后不提供报告下载，重试会重新检查全部适用接口。
 
 以上规则适用于全量和指定范围的 API 检测。现金宝的账户模式限制见下文。日常同步和单产品诊断按各自的规则处理。
 
@@ -36,6 +38,31 @@
 2. 要确认项目内已知 API 能力或多平台同步状态：从设置页运行平台能力检查器。它范围较广，只有确实需要跨平台盘点时才运行。
 3. 排查单个平台或币种时，优先缩小通用检测范围。只有需要核对具体产品的筛选过程或额外查询申购详情时，才使用 Bitget 单产品诊断。
 4. 要判断线上上游响应内容：以应用明确记录且脱敏的诊断字段为证据；Worker 请求日志中的 URL、HTTP 状态或 `outcome=ok` 本身不能说明产品数据字段是否正确。
+
+## 本地 Kraken 和 Coinbase 检测
+
+1. 启动本地开发服务，确认已单独配置本机的 `CREDENTIAL_ENCRYPTION_KEY`。打开 `/private?settings=api&earnChecks=1`，弹窗只显示 Kraken 和 Coinbase。不要在公开预览或他人部署的服务填写密钥。
+2. Kraken 只勾选 **Query Funds**。Coinbase 只勾选 **View**，签名算法选 **ECDSA**，填写完整的 API Key Name 和 Private Key。也可以把 Coinbase 下载的密钥 JSON 粘贴到第一栏。凭证加密保存到本地 D1，移除配置不会撤销交易所密钥。
+3. 点击「检测」，调用 `POST /private/api/diagnostics/platform-capabilities?scope=earn`。只查已配置的平台，按 Kraken、Coinbase 的顺序执行。需要单独复测时，把页面参数改为 `earnChecks=kraken` 或 `earnChecks=coinbase`。请求会附上对应的 `accountId`，只读取该平台的凭证。凭证或请求失败时停止，限流沿用现有冷却时间。完成后可以下载 `platform-api-check-*.json`，不要分享创建密钥时下载的文件。
+
+| 平台 | 只读查询 | 报告能确认的范围 |
+| --- | --- | --- |
+| Kraken | [GetApiKeyInfo](https://docs.kraken.com/api-reference/account-data/get-api-key-info)、[Strategies](https://docs.kraken.com/api-reference/earn/list-earn-strategies)、[Allocations](https://docs.kraken.com/api-reference/earn/list-earn-allocations) | 仅允许 `query-funds`。产品保留估算利率区间。持仓校验区分分页未完成、产品策略未匹配、币种不一致和金额字段无效，单独标记未匹配的零余额历史记录。期限和锁定利率候选只记录预先限定的字段名和数据类型。 |
+| Coinbase | [Key Permissions](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/data-api/get-api-key-permissions)、[Accounts](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/accounts/list-accounts)、[Portfolios 和 Breakdown](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/portfolios/get-portfolio-breakdown) | 检查 View 已开启且 Trade、Transfer 已关闭，只查密钥对应的投资组合。记录 USDC 奖励资格、利率或借贷分类字段能否识别。普通余额不能证明计息金额。 |
+
+此范围单独生成 `checks`。默认交易所检测包含 Kraken 的 16 项，共 128 项。单查 Kraken 日常同步范围可调用 `POST /private/api/diagnostics/platform-capabilities?accountId=kraken`。接口调用成功不代表账户有持仓，没看到某个字段也不能断定平台不支持。报告不含密钥、账户标识、持仓 ID、持仓数量或金额。检测只读。Kraken 的密钥与本机日常同步共用，修改或移除沿用普通交易所配置规则。
+
+Kraken 的 Strategies 文档列出 `timed`，未定义该类型响应中的期限字段。付款周期和赎回等待期不用于推断产品期限。Allocations 默认包含已清零的历史记录；实测发现这些记录可能无法关联当前的产品策略。检测使用官方的 `hide_zero_allocations: true` 查询当前持仓，仍会报告接口返回的未匹配记录。
+
+Kraken 报告的 `userCapStatus` 区分字段缺省、明确空值、无法解析、零和正值。定期持仓检测注明本次是否观察到可匹配的实仓样本，以便判断是否能验证持仓期限和锁定利率。
+
+2027-01-01 实测中，USDT 和 USDC 各六条定期策略返回了 `lock_type.duration_months`，为 3、6、12、18、24、36 个月，与 Kraken 页面报价逐档相符。12 条策略均省略 `user_cap`，最低金额均为 0.01 美元等值。按 Kraken 文档，字段缺省表示接口未设用户申购上限。本次未观察到可匹配的定期实仓，实际锁定利率与到期时间仍待核对。
+
+Coinbase 的 [Advanced Trade API 规范](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/advanced-trade-spec.yaml)列出 DeFi 账户分类，但未提供专用的 USDC Rewards 或零售借贷详情接口。[Coinbase App 的交易历史](https://docs.cdp.coinbase.com/coinbase-app/track-apis/transactions#list-transactions)支持 View 权限，`earn_payout` 只提供历史入账线索，无法确认当前利率、计息本金或独立借贷持仓。[CDP 的 Morpho 示例](https://docs.cdp.coinbase.com/get-started/demo-apps/app-examples/morpho-integration)查询链上钱包的金库份额。当前 Coinbase 检测仍使用 Advanced Trade 的账户和投资组合接口。
+
+2027-01-01 另用同一个只读凭证复查 [Coinbase App 账户列表](https://docs.cdp.coinbase.com/coinbase-app/track-apis/accounts#list-accounts)（`fetch_all=true`）。完整读完当前凭证可见的列表，未观察到 USDC 自托管钱包分类或可验证的 Base 借贷钱包地址。该试查不保留在日常检测中。
+
+同日依据 [Steakhouse 合作金库清单](https://www.steakhouse.financial/docs/products/vault-products/partnership-vaults/) 核对 Coinbase 的两款 Base 借贷金库。Core 是 Steakhouse USDC（Morpho v1，`0xbeeF010f9cb27031ad51e3333f9aF9C6B1228183`），High Yield 是 Steakhouse High Yield USDC Edition（Morpho v2，`0xbeeff2490FEffa212faC2f6553682C219E6a8845`）。在 Base 区块 77999331 实测，两款均以 Base 原生 USDC 为底层资产，同一个公开链上地址在两个金库均读到正份额并成功换算为 USDC。该公开样本不用于判断用户自己的钱包配置或持仓。
 
 ## Bitget 通用检测
 
@@ -52,7 +79,7 @@
 
 ### 如何读报告
 
-- `checks` 记录普通活期和定期，默认全量 112 项，单查 Bitget 16 项，单查一种币 4 项。产品的 `empty` 表示这次没返回该币该期限的产品。持仓的 `checked` 只说明接口调用成功。
+- `checks` 记录普通活期和定期，默认全量 128 项，单查 Bitget 或 Kraken 16 项，单查一种币 4 项。产品的 `empty` 表示这次没返回该币该期限的产品。持仓的 `checked` 只说明接口调用成功。
 - 产品行的 `aprStatus`、`capacityStatus` 和 `tierStructureStatus` 分别表示利率、额度和档位结构是否可用。若某档利率缺失，保留可读的区间和其他档位，缺失档不填 `apy`。明确返回的 0% 保留为 `0`。
 - `additionalChecks` 单列现金宝（`productType: "cashplus"`），不计入上述项数。只查现金宝时 `checks` 为空。现金宝仅探测，不加入日常同步或收益计算。
 - 现金宝使用 [Bitget UTA 申购信息](https://www.bitget.com/docs/catalog/earn/cashplus#get-cash-subscribe-info) 的 `GET /api/v3/earn/cashplus/subscribe-info`，需要统一账户管理读取权限。`result.aprPercent` 以百分数表示，`4.5` 表示 4.5%。`result.coins` 只列申购币种，不把收益来源币种加入列表。申购列表为空记为 `empty`，列表缺失、币种无效或有币种却缺少可读 APR 时记为 `partial`。

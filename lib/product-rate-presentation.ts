@@ -2,6 +2,12 @@ import { effectiveApr, formatAmount, type Product } from "./domain";
 import { productTypeIsResolved } from "./product-overrides";
 import { minimumOpportunityApr } from "./opportunity-policy";
 
+const firstTierAmountFormatter = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 8 });
+
+export function formatFirstTierAmount(amount: number) {
+  return firstTierAmountFormatter.format(amount);
+}
+
 /** Color the displayed, rounded APR; missing values have their own state. */
 export function rateAprTone(apr: number | undefined, threshold = minimumOpportunityApr) {
   if (apr === undefined || !Number.isFinite(apr)) return "missing";
@@ -13,10 +19,10 @@ export function rateAprTone(apr: number | undefined, threshold = minimumOpportun
 }
 
 /** A null bound is open-ended only when its explicit status confirms it. */
-export function productTierLabel(tier: Product["tiers"][number]) {
-  if (tier.max === null) return tier.maxStatus === "unlimited" ? `${formatAmount(tier.min)} 以上` : "上限未获取";
+export function productTierLabel(tier: Product["tiers"][number], formatBoundary = formatFirstTierAmount) {
+  if (tier.max === null) return tier.maxStatus === "unlimited" ? `${formatBoundary(tier.min)} 以上` : "上限未获取";
   return Number.isFinite(tier.min) && Number.isFinite(tier.max)
-    ? `${formatAmount(tier.min)}–${formatAmount(tier.max)}`
+    ? `${formatBoundary(tier.min)}–${formatBoundary(tier.max)}`
     : "上限未获取";
 }
 
@@ -28,8 +34,9 @@ export function firstTierCapacityText(product: Product, apiManaged = product.pro
       ? Number.isFinite(firstTier.max) && firstTier.max >= firstTier.min
       : firstTier.maxStatus === "unlimited" && product.tierStructureStatus !== "incomplete"
         && (apiManaged || product.source.kind === "demo" || product.capacityStatus === "available"));
+  const isFixed = productTypeIsResolved(product) && product.productType === "fixed";
   return hasCapacity
-    ? product.tiers.length === 1 && firstTier.min === 0 && firstTier.max === null ? "不限额" : productTierLabel(firstTier)
+    ? product.tiers.length === 1 && firstTier.min === 0 && firstTier.max === null ? "不限额" : productTierLabel(firstTier, isFixed ? formatAmount : formatFirstTierAmount)
     : null;
 }
 
@@ -42,9 +49,10 @@ export function rateHeadlineFor(product: Product, apiManaged = product.productDa
   const label = maximumOnly ? "官网最高" : capacityLabel;
   const apr = product.tiers[0]?.apr;
   if (product.rateCoverage === "unavailable" || product.aprStatus === "unavailable" || !Number.isFinite(apr)) {
-    return { label, value: apiManaged ? "APR 未获取" : "APR 待填写" };
+    return { label, value: apiManaged ? `${product.rateUnit ?? "APR"} 未获取` : "APR 待填写" };
   }
-  const value = `${apr.toFixed(2)}%`;
+  const apy = product.rateUnit === "APY" ? product.tiers[0]?.apy : undefined;
+  const value = apy !== undefined ? `${apy.toFixed(2)}% APY` : `${apr.toFixed(2)}%`;
   return maximumOnly ? { label, apr, value, valuePrefix: "最高" } : { label, apr, value };
 }
 

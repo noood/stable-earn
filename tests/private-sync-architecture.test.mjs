@@ -129,7 +129,7 @@ test("candidate builder prepares real catalogue statements without changing the 
       binanceGlobalResult: { status: "synced", snapshot: { rates: [rate], holdings: { candidate: 20 }, positions: [], apiStatuses: {
         flexibleProducts: "complete", flexibleHoldings: "complete", fixedProducts: "complete", fixedHoldings: "complete",
       } } },
-      binanceBahrainResult: inactive, bybitGlobalResult: inactive, bitgetResult: inactive, okxResult: inactive,
+      binanceBahrainResult: inactive, bybitGlobalResult: inactive, bitgetResult: inactive, okxResult: inactive, krakenResult: inactive, coinbaseResult: inactive,
     }) },
     "@/lib/live-rates": { summarizePublicFailures: (values) => values },
     "@/lib/sync-diagnostics": { syncDiagnostic() {} },
@@ -208,7 +208,7 @@ test("a complete sparse Bitget sync archives a product with an atomic zero event
           },
         },
       },
-      okxResult: inactive,
+      okxResult: inactive, krakenResult: inactive, coinbaseResult: inactive,
     }) },
     "@/lib/sync-diagnostics": {
       syncDiagnostic() {},

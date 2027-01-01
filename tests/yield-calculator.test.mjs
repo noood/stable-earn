@@ -5,6 +5,8 @@ import { moduleLoader } from "./helpers/load-ts.mjs";
 const load = moduleLoader();
 const { calculateFirstTierYield } = load("@/lib/yield-calculator");
 const { publicDemoProducts } = load("@/lib/public-demo");
+const { applyProductOverride, productNeedsManualLimit } = load("@/lib/product-overrides");
+const { bestAvailableFirstTierProduct, totalHighYieldRemaining } = load("@/lib/opportunity-policy");
 const now = Date.parse("2026-12-03T00:00:00Z");
 
 function product(id, max, apr, overrides = {}, laterTiers = []) {
@@ -70,6 +72,32 @@ test("uses an explicitly unlimited first tier, even if its existing holding is u
   ], 200, { holdings: { top: 10 }, isHoldingKnown: (item) => item.id !== "unlimited" });
   assert.equal(result.available, Infinity);
   assert.deepEqual(placements(result), [["top", 20], ["unlimited", 180]]);
+});
+
+test("Coinbase uses one shared cap and considers holdings in both vaults", () => {
+  const coinbase = { accountId: "coinbase-lending-base", asset: "USDC", productDataMode: "manual",
+    source: { kind: "manual", label: "整体 APR 由用户填写" }, capacityStatus: "unavailable" };
+  const base = product("core", null, 0, coinbase);
+  assert.equal(productNeedsManualLimit(base), false);
+  const core = applyProductOverride(base, { apr: 8, firstTierLimit: 100 });
+  const high = applyProductOverride(product("high", null, 0, coinbase), { apr: 10 });
+  const items = [core, high];
+  const holdings = { core: 3_000_000, high: 1_000_000 };
+  const isHoldingKnown = () => true;
+  const input = { asset: "USDC", holdings, isHoldingKnown };
+  const result = calculate(items, 2_000_000, input);
+  assert.deepEqual(placements(result), [["high", 1_000_000]]);
+  assert.equal(result.available, 1_000_000);
+  assert.equal(result.remaining, 1_000_000);
+  assert.equal(totalHighYieldRemaining(items, holdings, isHoldingKnown, now), 1_000_000);
+  assert.equal(bestAvailableFirstTierProduct(items, holdings, isHoldingKnown, now).id, "high");
+
+  const missingRate = applyProductOverride(base);
+  assert.equal(calculate([missingRate, high], 2_000_000, input).allocated, 1_000_000);
+  const unknown = (item) => item.id !== "core";
+  assert.equal(calculate(items, 2_000_000, { ...input, isHoldingKnown: unknown }).available, 0);
+  assert.equal(totalHighYieldRemaining(items, holdings, unknown, now), 0);
+  assert.equal(bestAvailableFirstTierProduct(items, { ...holdings, high: 2_000_000 }, isHoldingKnown, now), null);
 });
 
 test("leaves the excess unallocated when first tiers fill, including when a later tier earns more", () => {

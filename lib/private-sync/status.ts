@@ -74,6 +74,7 @@ export function buildFailures(status: PrivateStatuses, diagnostics: PrivateDiagn
     ["bybitGlobal", "Bybit Global"],
     ["bitget", "Bitget"],
     ["okx", "OKX"],
+    ["kraken", "Kraken"],
   ] as const).flatMap(([key, label]) => status[key] === "error"
     ? [privateFailureLabel(key, label, diagnostics[key])]
     : []);
@@ -83,6 +84,7 @@ export function buildFailures(status: PrivateStatuses, diagnostics: PrivateDiagn
     ...(status.bybitGlobal === "partial" ? scopedBybitFailures(diagnostics.bybitGlobal) : []),
     ...(status.bitget === "partial" ? scopedBitgetFailures(diagnostics.bitget) : []),
     ...(status.okx === "partial" ? scopedOkxFailures(diagnostics.okx) : []),
+    ...(status.kraken === "partial" ? ["Kraken（部分数据未完整返回）"] : []),
   ];
   const publicPlatforms = summarizePublicFailures(publicFailures);
   const partialPublicPlatforms = summarizePublicFailures(publicPartials).map((platform) => `${platform}（部分数据未返回）`);

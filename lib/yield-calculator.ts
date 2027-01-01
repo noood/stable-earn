@@ -1,6 +1,7 @@
 import type { Asset, HoldingMap, Product } from "./domain";
 import { displayProductKind } from "./product-kind";
-import { meetsOpportunityApr, minimumOpportunityApr, productCanOfferYield } from "./opportunity-policy";
+import { coinbaseLendingRemainingCapacity, meetsOpportunityApr, minimumOpportunityApr, productCanOfferYield } from "./opportunity-policy";
+import { COINBASE_LENDING_ACCOUNT_ID } from "./coinbase-lending-config";
 
 const daysPerYear = 365;
 const zero = BigInt(0);
@@ -44,6 +45,7 @@ type YieldCalculationInput = {
   includeFixed: boolean;
   highYieldOnly: boolean;
   productThreshold?: number;
+  coinbaseRemaining?: number;
   now: number;
 };
 
@@ -51,6 +53,7 @@ type Allocation = { product: Product; amount: number; apr: number; dailyIncome: 
 
 export function calculateFirstTierYield({
   asset, products, holdings, isHoldingKnown, amount, includeFixed, highYieldOnly, productThreshold = minimumOpportunityApr, now,
+  coinbaseRemaining = coinbaseLendingRemainingCapacity(products, holdings, isHoldingKnown),
 }: YieldCalculationInput) {
   const assetProducts = products.filter((product) => yieldAssetIncludes(asset, product.asset));
   const offers = assetProducts.flatMap((product) => {
@@ -58,11 +61,13 @@ export function calculateFirstTierYield({
     if (!includeFixed && displayProductKind(product) === "fixed") return [];
     const { max, apr } = product.tiers[0]!;
     if (highYieldOnly && !meetsOpportunityApr(apr, productThreshold)) return [];
-    const holding = holdings[product.id] ?? 0;
+    const isCoinbase = product.accountId === COINBASE_LENDING_ACCOUNT_ID;
+    const limit = isCoinbase ? coinbaseRemaining : max;
+    const holding = isCoinbase ? 0 : holdings[product.id] ?? 0;
     const minimum = product.minimumAmount ?? 0;
     if (!Number.isFinite(minimum) || (max !== null && (!isHoldingKnown(product) || !Number.isFinite(holding)))) return [];
-    return [{ product, apr, minimum: decimalParts(minimum), limit: max === null ? null : decimalParts(max),
-      holding: decimalParts(max === null ? 0 : holding) }];
+    return [{ product, apr, minimum: decimalParts(minimum), limit: limit === null ? null : decimalParts(limit),
+      holding: decimalParts(limit === null ? 0 : holding) }];
   }).sort((left, right) => right.apr - left.apr);
 
   // Compare and subtract in a common decimal unit to preserve the input precision at minimums.
@@ -71,7 +76,11 @@ export function calculateFirstTierYield({
     Math.max(scale, limit?.places ?? 0, holding.places, minimum.places), Math.max(0, requested.places));
   const units = ({ coefficient, places: digits }: ReturnType<typeof decimalParts>) => coefficient * ten ** BigInt(places - digits);
   const asAmount = (value: bigint) => Number(`${value}e-${places}`);
-  const candidates = offers.flatMap(({ product, apr, limit, holding, minimum }) => {
+  // Either Coinbase vault can use this same allowance, so give it to the higher-rate offer.
+  const bestCoinbase = offers.find(({ product }) => product.accountId === COINBASE_LENDING_ACCOUNT_ID);
+  const candidates = offers.flatMap((offer) => {
+    const { product, apr, limit, holding, minimum } = offer;
+    if (product.accountId === COINBASE_LENDING_ACCOUNT_ID && offer !== bestCoinbase) return [];
     const space = limit === null ? null : units(limit) - units(holding);
     const floor = units(minimum);
     return space === null || (space > zero && space >= floor) ? [{ product, apr, space, floor }] : [];

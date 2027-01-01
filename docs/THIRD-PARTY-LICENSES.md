@@ -15,7 +15,7 @@
 
 ### 平台图标
 
-以下素材来源已于 2026-10-31 核对，文件存放在 `public/platforms/`。应用使用 132×132 WebP，供现有 40px 徽标在高像素密度屏幕显示；不重绘标识。Bitget 使用官方品牌包的平面黑色图形与包内青色底色（`#00F0FF`），Bybit EU 使用用户指定的 Google Play 方形图；均不带 App Store 的高光或圆角效果。外层圆角统一由页面样式控制。
+平台图标及其来源如下，文件存放在 `public/platforms/`。应用使用 132×132 WebP，供现有 40px 徽标在高像素密度屏幕显示；不重绘标识。Bitget 使用官方品牌包的平面黑色图形与包内青色底色（`#00F0FF`），Bybit EU 使用用户指定的 Google Play 方形图；均不带 App Store 的高光或圆角效果。外层圆角统一由页面样式控制。
 
 | 本地文件 | 标识 | 来源 |
 |---|---|---|
@@ -24,10 +24,15 @@
 | `bybit-eu.webp` | Bybit EU | [用户指定的 Google Play 图片](https://play-lh.googleusercontent.com/DkPOKimrbh3RtDUj69dNGDtiAdXbw60SsZMwuEfIzKMaOT0Gq8uEqlZtrjVZXFIx_w2Cfme2uZY8qqHN4-aYng=w480-h960-rw) |
 | `bitget.webp` | Bitget | [官方品牌素材公告](https://www.bitget.com/support/articles/12560603882517)中的 [Bitget Brand Logos](https://www.bitget.com/cdnstatic/files/bg-logo-v1.zip)，`PNG/Icon/icon_black.png` |
 | `bitget-wallet.webp` | Bitget Wallet | [官方 Logo 素材仓库](https://github.com/bitgetwallet/download/blob/main/logo/png/Bitget%20Wallet-Logomark.png) |
+| `kraken.webp` | Kraken | [Kraken 的美国 App Store 应用图标](https://apps.apple.com/us/app/kraken-buy-crypto-stocks/id1481947260) |
+| `coinbase.webp` | Coinbase、Coinbase Lending 共用 | [Coinbase 的美国 App Store 应用图标](https://apps.apple.com/us/app/coinbase-buy-crypto-stocks/id886427730) |
 | `okx.webp` | OKX | [OKX GitHub](https://github.com/okx)组织头像 |
 | `mexc.webp` | MEXC PH / MEXC UK | [官方品牌规范](https://www.mexc.com/brand-guidelines)的 [MEXC Blue 图形标识](https://static.mocortech.com/image-host/index/logo-mark-blue.be49f05b5908.webp)；保留比例，居中留白后在 40px 方框中显示约 25px 宽 |
 
 各图标仅用于平台身份识别，不表示合作或背书；版权及商标权归各自权利人，不适用本项目的 PolyForm 许可证。项目选择保留这些标识；适用于本项目再分发的授权条款仍**待确认**，作为已知许可风险维护，不将官方来源或可下载素材等同于获得授权。
+
+- Coinbase 的[媒体素材页](https://www.coinbase.com/press)提供官方字标，并限制页面内容和商标的使用。[Coinbase Design System](https://github.com/coinbase/cds/blob/master/LICENSE) 采用 Apache 2.0，其[第 6 条](https://www.apache.org/licenses/LICENSE-2.0)对商标使用仅保留说明作品来源及复制 `NOTICE` 所需的例外。这两处均未核实到可随本项目源码或构建产物再分发 Coinbase 标识的授权。
+- Kraken 的[媒体素材页](https://www.kraken.com/press/kraken-images)要求联系 `press@kraken.com` 获取 Logo。[全球条款](https://www.kraken.com/legal/global-terms)第 8 条将商标纳入平台内容，并要求其他用途事先取得许可。尚未核实到覆盖本项目再分发的公开授权。
 
 MEXC 品牌页另明确要求品牌素材不得改动，活动、宣传材料或公告等使用需事先批准，且限制品牌素材用于描述官方关系、不得暗示其背书；页面下载入口不构成对本项目的授权。
 

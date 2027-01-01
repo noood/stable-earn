@@ -163,7 +163,7 @@ for (const engine of ["chromium", "webkit"]) {
         for (const item of [
           { kind: "api", title: "移除 API 配置及产品", trigger: "Binance Global 更多操作", action: "移除 API 配置" },
           { kind: "wallet", title: "移除钱包地址", trigger: "Bitget Wallet 更多操作", action: "移除钱包" },
-          { kind: "product", title: "移除手动产品" },
+          { kind: "product", title: "移除产品" },
         ]) {
           if (item.kind === "product") {
             await settings.getByRole("button", { name: "关闭", exact: true }).click();
@@ -214,10 +214,10 @@ for (const engine of ["chromium", "webkit"]) {
           if (item.kind === "product") {
             await show();
             await expect(layer).toHaveCSS("opacity", "1");
-            await dialog.getByRole("button", { name: "移除手动产品", exact: true }).click();
+            await dialog.getByRole("button", { name: "移除产品", exact: true }).click();
             await expect(product).toHaveCount(0);
             await expect(layer).toHaveAttribute("inert", "");
-            await expect(layer.locator("h2")).toHaveText("移除手动产品");
+            await expect(layer.locator("h2")).toHaveText("移除产品");
             await finishExit(layer);
           }
         }

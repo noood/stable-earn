@@ -1,6 +1,7 @@
 import type { HoldingSyncState, Product, ProductKind } from "./domain";
 import { productTypeCanHaveTerm, productTypeStatusIsResolved } from "./product-kind";
 import { apiFieldCapability } from "./api-capabilities";
+import { COINBASE_LENDING_ACCOUNT_ID } from "./coinbase-lending-config";
 
 export type ProductOverride = {
   apr: number | null;
@@ -23,6 +24,7 @@ const shanghaiDateFormatter = new Intl.DateTimeFormat("en-CA", {
 });
 
 export function applyProductOverride(product: Product, override?: ProductOverride) {
+  const hasSharedLendingLimit = product.accountId === COINBASE_LENDING_ACCOUNT_ID;
   const hasApr = override?.apr !== null && override?.apr !== undefined && Number.isFinite(override.apr);
   const hasLimit = override?.firstTierLimit !== null && override?.firstTierLimit !== undefined && Number.isFinite(override.firstTierLimit) && override.firstTierLimit > 0;
   const hasTerm = override?.termDays !== null && override?.termDays !== undefined && Number.isFinite(override.termDays) && override.termDays > 0;
@@ -54,12 +56,15 @@ export function applyProductOverride(product: Product, override?: ProductOverrid
       : product.rateCoverage,
     ...(needsManualApr ? { aprStatus: useManualApr ? "available" as const : "unavailable" as const } : {}),
     ...(needsManualLimit ? { capacityStatus: hasManualCapacity ? "available" as const : "unavailable" as const } : {}),
+    ...(hasSharedLendingLimit ? { capacityStatus: "available" as const } : {}),
     ...(useUnlimitedLimit ? { tierStructureStatus: "complete" as const } : {}),
     tiers: (useUnlimitedLimit ? product.tiers.slice(0, 1) : product.tiers).map((tier, index) => index === 0 ? {
       ...tier,
       apr: useManualApr ? override!.apr! : tier.apr,
       max: needsManualLimit ? useManualLimit ? tier.min + override!.firstTierLimit! : null : tier.max,
       ...(needsManualLimit ? { maxStatus: useUnlimitedLimit ? "unlimited" as const : undefined } : {}),
+      // Existing shares earn at the vault's rate. New deposits use the account-wide cap.
+      ...(hasSharedLendingLimit ? { max: null, maxStatus: "unlimited" as const } : {}),
     } : tier),
   };
 }
@@ -69,7 +74,7 @@ export function productNeedsManualApr(product: Product) {
 }
 
 export function productNeedsManualLimit(product: Product) {
-  return product.productDataMode === "manual" && product.source.kind !== "demo";
+  return productNeedsManualApr(product) && product.accountId !== COINBASE_LENDING_ACCOUNT_ID;
 }
 
 /** Missing flags inherit a confirmed legacy bound; explicit false clears that inheritance. */
@@ -86,13 +91,7 @@ export function productNeedsManualTerm(product: Product) {
 }
 
 export function productNeedsManualType(product: Product) {
-  return product.productTypeStatus === "missing" || hasEditableDefaultType(product);
-}
-
-/** Mixed-source product details may replace a known default without changing API holdings. */
-function hasEditableDefaultType(product: Product) {
-  return product.productDataMode === "manual" && product.holdingDataMode === "api"
-    && product.source.kind !== "demo" && productTypeIsResolved(product);
+  return product.productTypeStatus === "missing";
 }
 
 export function productTypeSelectionAvailable(
@@ -101,7 +100,6 @@ export function productTypeSelectionAvailable(
   hasHoldingFallback = false,
   syncFailed = false,
 ) {
-  if (hasEditableDefaultType(product)) return true;
   return productNeedsManualType(product)
     && product.holdingDataMode === "api"
     && holdingSyncState === "synced"
@@ -137,6 +135,7 @@ export function productOverrideForSave(product: Product, override: ProductOverri
       firstTierUnlimited: manualFirstTierIsUnlimited(product, override),
       firstTierLimit: manualFirstTierIsUnlimited(product, override) ? null : override.firstTierLimit,
     } : {}),
+    ...(override.manualKind != null && product.productTypeStatus === "known" ? { manualKind: null } : {}),
     termDays: productTypeCanHaveTerm(resolved) ? override.termDays : null,
     purchaseDate: productNeedsManualPurchaseDate(resolved) ? override.purchaseDate : null,
   };

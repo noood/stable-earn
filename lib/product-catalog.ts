@@ -113,6 +113,7 @@ export async function prepareProductCatalogSync(
   const incomingCanonicalIds = incomingIdentityKeys;
 
   for (const rate of normalizedIncomingRates.filter((candidate) => rateHasKnownApr(candidate)
+    || candidate.productVariant !== undefined
     || hasPositiveFreshHolding(candidate, freshHoldings)
     || byIdentity.has(candidate.identityKey ?? candidate.canonicalProductId ?? candidate.productId))) {
     const identityKey = rate.identityKey ?? rate.canonicalProductId ?? rate.productId;
@@ -606,6 +607,10 @@ function productFromRate(base: Product, rate: LiveRate, id: string, identityKey:
     manualKind,
     productTypeStatus,
     termDays: rate.clearedProductFields?.includes("termDays") ? undefined : rate.termDays ?? base.termDays,
+    termMonths: rate.termMonths ?? base.termMonths,
+    rateUnit: rate.rateUnit ?? base.rateUnit,
+    holdingRateStatus: rate.holdingRateStatus ?? base.holdingRateStatus,
+    productVariant: rate.productVariant ?? base.productVariant,
     minimumAmount: rate.minimumAmount ?? base.minimumAmount,
     subscriptionStartsAt: rate.subscriptionStartsAt ?? base.subscriptionStartsAt,
     subscriptionEndsAt: rate.clearedProductFields?.includes("subscriptionEndsAt") ? undefined : rate.subscriptionEndsAt ?? base.subscriptionEndsAt,
@@ -666,6 +671,10 @@ function productTemplateFromRate(rate: LiveRate, id: string, identityKey: string
     manualKind: rate.manualKind,
     productTypeStatus,
     termDays: rate.termDays,
+    termMonths: rate.termMonths,
+    rateUnit: rate.rateUnit,
+    holdingRateStatus: rate.holdingRateStatus,
+    productVariant: rate.productVariant,
     minimumAmount: rate.minimumAmount,
     subscriptionStartsAt: rate.subscriptionStartsAt,
     subscriptionEndsAt: rate.subscriptionEndsAt,

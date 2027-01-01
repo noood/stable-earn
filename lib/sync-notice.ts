@@ -49,10 +49,13 @@ export function syncFailureSummary(failures: string[], configuredWalletChains: r
   const incomplete: string[] = [];
   const actualFailures: string[] = [];
   const failedWalletChains = new Set<string>();
+  const failedCoinbaseVaults = new Set<string>();
   for (const failure of failures) {
     // Match the stored diagnostic and the older slash-separated label.
     const walletChain = failure.match(/^Bitget Wallet\s*[·/]\s*([^（]+?)(?:\s*（持仓接口读取失败）|\s+持仓)$/)?.[1];
+    const coinbaseVault = failure.match(/^Coinbase Lending · (Core|High Yield|Base) 持仓$/)?.[1];
     if (walletChain) failedWalletChains.add(walletChain);
+    else if (coinbaseVault) failedCoinbaseVaults.add(coinbaseVault);
     else if (isIncompleteFailure(failure)) incomplete.push(failure);
     else actualFailures.push(failure);
   }
@@ -67,6 +70,9 @@ export function syncFailureSummary(failures: string[], configuredWalletChains: r
       ? ([...new Set(actualFailures.map(failureTarget).filter(Boolean))].map((target) => `${target} API 暂不可用`).join("、") || "交易所 API 暂不可用")
       : "",
     walletFailure,
+    failedCoinbaseVaults.size
+      ? `Coinbase Lending 的 ${failedCoinbaseVaults.has("Base") || failedCoinbaseVaults.size > 1 ? "Base 链" : `${[...failedCoinbaseVaults][0]} `}持仓暂无法更新`
+      : "",
   ].filter(Boolean);
   return messages.join("，");
 }

@@ -6,6 +6,7 @@ const fieldCacheAccounts = new Set([
   "bybit-global",
   "bybit-eu",
   "bitget-global",
+  "kraken",
 ]);
 
 /**
@@ -56,6 +57,7 @@ export function mergeRateFields(primary: LiveRate[], fallback: LiveRate[]) {
         merged.tiers = rate.tiers?.map((tier, index) => ({
           ...tier,
           apr: cached.tiers![index]!.apr,
+          ...(cached.tiers![index]!.apy !== undefined ? { apy: cached.tiers![index]!.apy } : {}),
         }));
         merged.aprStatus = "available";
       } else {
@@ -171,6 +173,7 @@ function sameTierShape(left: LiveRate, right: LiveRate) {
 
 function copyAprPlan(target: LiveRate, source: LiveRate) {
   target.apr = source.apr;
+  target.rateUnit = source.rateUnit;
   target.baseApr = source.baseApr;
   target.bonusTiers = source.bonusTiers;
   target.tierAprs = source.tierAprs;

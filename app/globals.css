@@ -259,7 +259,13 @@ input:focus-visible,
 }
 .action-menu-popover,
 .api-row-menu-popover { position: absolute; right: 0; }
-.action-menu-popover { top: calc(100% + var(--space-2)); z-index: 30; width: 12rem; overflow: hidden; }
+.action-menu-popover {
+  top: calc(100% + var(--space-2));
+  z-index: 30;
+  width: max-content;
+  max-width: min(12rem, calc(100vw - var(--space-6)));
+  overflow: hidden;
+}
 .api-row-menu-popover { top: calc(100% + var(--space-1)); z-index: 20; }
 .menu-account { position: relative; border-bottom: 0; padding: var(--space-1) var(--space-2) var(--space-3) var(--nav-item-inset); }
 .menu-account::after { position: absolute; right: var(--space-2); bottom: 0; left: var(--nav-item-inset); height: var(--hairline); background: var(--border); content: ""; }
@@ -998,6 +1004,7 @@ details[open] > .popover-motion { opacity: 1; pointer-events: auto; }
 }
 .holding-editor-disabled input { cursor: not-allowed; color: var(--text-secondary); }
 .holding-editor-readonly { justify-content: space-between; margin-bottom: var(--space-3); background: var(--surface-muted); }
+.holding-editor-readonly-compact { gap: var(--space-1); padding-inline: var(--space-2); }
 html:has(.modal-backdrop) { overflow: hidden; scrollbar-gutter: stable; }
 .modal-backdrop {
   position: fixed;

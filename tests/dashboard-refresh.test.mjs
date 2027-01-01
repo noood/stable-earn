@@ -5,6 +5,7 @@ import ts from "typescript";
 import { moduleLoader } from "./helpers/load-ts.mjs";
 
 const { formatStartupRequestTiming } = moduleLoader()("@/lib/startup-timing-format");
+const { coinbaseLendingRemainingCapacity } = moduleLoader()("@/lib/opportunity-policy");
 
 // Exercise the actual refresh and PUT-body construction inside Dashboard,
 // with React state setters and network boundaries replaced by test doubles.
@@ -22,6 +23,7 @@ function createRefresh(deps) {
   const bindings = {
     previewThresholdQuery: () => "",
     minimumOpportunityApr: 6,
+    coinbaseLendingRemainingCapacity,
     currentMetricValues: { current: null },
     metricRollId: { current: 0 },
     latestMetricSnapshotAt: { current: Number.NEGATIVE_INFINITY },

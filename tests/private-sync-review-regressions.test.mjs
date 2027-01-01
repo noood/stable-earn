@@ -10,7 +10,7 @@ function fixture() {
   const db = sqliteDb();
   let snapshots = {
     publicSnapshot: { rates: [], failures: [] },
-    binanceGlobalResult: off, binanceBahrainResult: off,
+    binanceGlobalResult: off, binanceBahrainResult: off, krakenResult: off, coinbaseResult: off,
     bybitGlobalResult: off, bitgetResult: off, okxResult: off,
   };
   const load = moduleLoader({

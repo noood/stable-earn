@@ -352,6 +352,53 @@ test("empty allocation names the selected asset with either APR filter", async (
   await expect(emptyCell).toHaveText("BTC 没有符合条件的高息额度");
 });
 
+test("Coinbase shared quota includes a hidden zero vault and waits for both balances after a failure", async ({ page }) => {
+  const response = await page.request.get("/private/api/products?preview=1&syncScenario=coinbase-lending");
+  expect(response.ok()).toBe(true);
+  const preview = await response.json();
+  const core = preview.products.find((product) => product.productVariant === "Core");
+  const highYield = preview.products.find((product) => product.productVariant === "High Yield");
+  expect(core).toBeDefined();
+  expect(highYield).toBeDefined();
+
+  let cached = false;
+  await page.route("**/private/api/products**", (route) => route.fulfill({ json: {
+    ...preview,
+    products: [core, highYield],
+    holdingUpdates: { [core.id]: 1_000_000, [highYield.id]: 0 },
+    holdingSourceIds: [core.id, highYield.id],
+    holdingSyncStates: { [core.id]: "synced", [highYield.id]: cached ? "error" : "synced" },
+    holdingFallbacks: cached ? { [highYield.id]: previewAt } : {},
+  } }));
+  await page.route("**/private/api/holdings**", (route) => route.fulfill({ json: {
+    holdings: { [core.id]: 1_000_000 },
+    overrides: { [core.id]: { apr: 8 } },
+    manualProducts: [],
+    hiddenProductIds: [highYield.id],
+    found: true,
+  } }));
+
+  for (const useCache of [false, true]) {
+    cached = useCache;
+    await page.goto("/private?asset=USDC");
+    const table = page.getByRole("table");
+    await expect(table.getByText("Coinbase Core", { exact: true })).toBeVisible();
+    await expect(table.getByText("Coinbase High Yield", { exact: true })).toHaveCount(0);
+    await calculatorButton(page).click();
+    const dialog = calculator(page);
+    await expect(amountInput(dialog)).toHaveAccessibleDescription(
+      useCache ? "剩余高息额度 0.00" : "剩余高息额度 4,000,000.00",
+    );
+    await amountInput(dialog).fill("5000000");
+    if (useCache) {
+      await expect(dialog.getByRole("cell", { name: "USDC 没有符合条件的高息额度" })).toBeVisible();
+    } else {
+      await expect(allocationRows(dialog).first()).toContainText("Coinbase Core");
+      await expect(resultSummary(dialog)).toContainText("分配 4,000,000.00，剩余 1,000,000.00");
+    }
+  }
+});
+
 test("calculator switches coins independently and scrolls the whole dialog body on mobile", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.emulateMedia({ reducedMotion: "reduce" });

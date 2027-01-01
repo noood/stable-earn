@@ -16,7 +16,7 @@ function fixture(configured = true) {
   if (configured) db.sqlite.prepare("INSERT INTO wallet_configs VALUES (?,?,?)").run(userId, walletAddress, holdingTime);
   let snapshots = {
     publicSnapshot: { rates: [], failures: [], partials: [] },
-    binanceGlobalResult: off, binanceBahrainResult: off,
+    binanceGlobalResult: off, binanceBahrainResult: off, krakenResult: off, coinbaseResult: off,
     bybitGlobalResult: off, bitgetResult: off, okxResult: off,
     walletHoldingResult: configured ? holding() : off,
   };
@@ -231,5 +231,39 @@ test("switching wallets cannot restore the prior wallet holding or manual APR fr
     assert.equal(next.products[0].tiers[0].apr, 0);
     assert.equal(next.holdingUpdates[id], 25);
     assert.equal(next.holdingFallbacks[id], undefined);
+  } finally { f.close(); }
+});
+
+test("Coinbase vault sync retains a failed vault independently and accepts authoritative zero", async () => {
+  const f = fixture();
+  const newerTime = "2026-10-29T02:00:00.000Z";
+  const result = (holdings) => ({ status: "synced", snapshot: holdings });
+  const value = (amount, updatedAt = holdingTime) => ({ amount, updatedAt, blockNumber: "0x1234" });
+  try {
+    f.db.sqlite.prepare("INSERT INTO coinbase_lending_wallet_configs VALUES (?,?,?)").run(userId, walletAddress, holdingTime);
+    f.update({ coinbaseResult: result({ core: value(10), "high-yield": value(20) }) });
+    const first = await f.refresh();
+    const core = first.products.find((row) => row.productVariant === "Core");
+    const highYield = first.products.find((row) => row.productVariant === "High Yield");
+    assert.notEqual(core.id, highYield.id);
+    assert.equal(first.holdingUpdates[core.id], 10);
+    assert.equal(first.holdingUpdates[highYield.id], 20);
+
+    f.update({ coinbaseResult: result({ core: value(0, newerTime) }) });
+    const partial = await f.refresh();
+    assert.equal(partial.holdingUpdates[core.id], 0);
+    assert.equal(partial.holdingFetchedAt[core.id], newerTime);
+    assert.equal(partial.holdingSyncStates[core.id], "synced");
+    assert.equal(partial.holdingUpdates[highYield.id], 20);
+    assert.equal(partial.holdingSyncStates[highYield.id], "error");
+    assert.equal(partial.holdingFallbacks[highYield.id], holdingTime);
+    const { syncFailureSummary } = f.load("@/lib/sync-notice");
+    assert.equal(syncFailureSummary(partial.failures), "Coinbase Lending 的 High Yield 持仓暂无法更新");
+    assert.deepEqual(partial.apiFieldNotices, []);
+
+    f.update({ coinbaseResult: failed });
+    const unavailable = await f.refresh();
+    assert.equal(syncFailureSummary(unavailable.failures), "Coinbase Lending 的 Base 链持仓暂无法更新");
+    assert.equal(unavailable.holdingUpdates[highYield.id], 20);
   } finally { f.close(); }
 });

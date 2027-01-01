@@ -18,8 +18,8 @@ function fixture() {
   return { db, load, route: load("@/app/private/api/wallet/route"), user: (value) => { userId = value; } };
 }
 
-function request(method, body, origin = "https://test") {
-  return new Request("https://test/private/api/wallet", {
+function request(method, body, origin = "https://test", query = "") {
+  return new Request("https://test/private/api/wallet" + query, {
     method,
     headers: { origin, "content-type": "application/json" },
     ...(body !== undefined ? { body: typeof body === "string" ? body : JSON.stringify(body) } : {}),
@@ -134,6 +134,90 @@ test("ordered wallet migration is idempotent and enforces normalized public addr
   sqlite.prepare("INSERT INTO wallet_configs VALUES (?,?,?)").run("alice", firstAddress, "now");
   for (const invalid of ["0x" + "z".repeat(40), "0x" + "a".repeat(41), "0x" + "0".repeat(40), "0x" + "A".repeat(40)]) {
     assert.throws(() => sqlite.prepare("INSERT INTO wallet_configs VALUES (?,?,?)").run("bob", invalid, "now"), /CHECK constraint failed/);
+  }
+  sqlite.close();
+});
+
+const coinbase = "coinbase-lending-base";
+const morph = "bitget-wallet-morph";
+const baseRequest = (method, address, origin) => request(method, address ? { address } : undefined, origin, "?accountId=" + coinbase);
+
+test("Base is a separately scoped public address, never a fallback for an invalid wallet query", async () => {
+  const f = fixture();
+  await f.route.PUT(request("PUT", { address: firstAddress }));
+  assert.equal((await f.route.PUT(baseRequest("PUT", secondAddress, "https://elsewhere"))).status, 403);
+  assert.equal((await f.route.DELETE(baseRequest("DELETE", null, "https://elsewhere"))).status, 403);
+  assert.equal((await f.route.PUT(baseRequest("PUT", secondAddress))).status, 200);
+  assert.deepEqual(await (await f.route.GET(baseRequest("GET"))).json(), { address: secondAddress });
+  for (const query of ["?accountId=", "?accountId=unknown", "?accountId=coinbase-lending-base&accountId=bitget-wallet-morph", "?unknown=error"]) {
+    for (const method of ["GET", "PUT", "DELETE"]) {
+      const body = method === "PUT" ? { address: firstAddress } : undefined;
+      assert.equal((await f.route[method](request(method, body, undefined, query))).status, 400);
+    }
+  }
+  f.user("bob");
+  assert.deepEqual(await (await f.route.GET(baseRequest("GET"))).json(), { address: null });
+  await f.route.DELETE(baseRequest("DELETE"));
+  f.user("alice");
+  assert.deepEqual(await (await f.route.GET(baseRequest("GET"))).json(), { address: secondAddress });
+  assert.deepEqual(await (await f.route.GET(request("GET"))).json(), { address: firstAddress });
+  await f.route.DELETE(baseRequest("DELETE"));
+  assert.deepEqual(await (await f.route.GET(request("GET"))).json(), { address: firstAddress });
+  assert.deepEqual(await (await f.route.GET(baseRequest("GET"))).json(), { address: null });
+});
+
+test("wallet changes remove only that source's catalog and cache entries, preserving the other wallet's amount, time and overrides", async () => {
+  const f = fixture();
+  await f.route.PUT(request("PUT", { address: firstAddress }));
+  await f.route.PUT(baseRequest("PUT", firstAddress));
+  const products = [{ id: "core", accountId: coinbase }, { id: "high", accountId: coinbase },
+    { id: "morph", accountId: morph }, { id: "bitget", accountId: "bitget-global" }];
+  const fields = (value) => Object.fromEntries(products.map(({ id }) => [id, value]));
+  for (const { id, accountId } of products) insertProduct(f, "alice", id, accountId);
+  f.db.sqlite.prepare("INSERT INTO product_overrides (user_id,product_id,confirmed_apr,updated_at) VALUES ('alice','core',5,'now')").run();
+  const payload = {
+    products, rates: products.map(({ id }) => ({ productId: id })), holdingUpdates: fields(100),
+    holdingSourceIds: products.map(({ id }) => id), holdingSyncStates: fields("error"), holdingFetchedAt: fields("block-time"),
+    holdingFallbacks: fields("fallback-time"), holdingPositions: products.map(({ id }) => ({ productId: id, amount: 100 })),
+    identityChanges: fields("same"), failures: ["Bitget Wallet · Morph（持仓接口读取失败）", "Coinbase Lending · Core 持仓"],
+    configuredWalletChains: ["Morph", "Base"], partial: true, fetchedAt: "sync-time",
+  };
+  f.db.sqlite.prepare("INSERT INTO sync_snapshots (owner_id,cache_key,payload) VALUES ('alice','private-products',?)").run(JSON.stringify(payload));
+  const snapshot = () => JSON.parse(f.db.sqlite.prepare("SELECT payload FROM sync_snapshots WHERE owner_id='alice'").get().payload);
+  await f.route.PUT(baseRequest("PUT", firstAddress));
+  assert.deepEqual(snapshot(), payload);
+  await f.route.PUT(baseRequest("PUT", secondAddress));
+  const replaced = snapshot();
+  assert.deepEqual(replaced.holdingUpdates, { morph: 100, bitget: 100 });
+  assert.deepEqual(replaced.holdingFetchedAt, { morph: "block-time", bitget: "block-time" });
+  assert.deepEqual(replaced.failures, [payload.failures[0]]);
+  assert.deepEqual(replaced.configuredWalletChains, ["Morph", "Base"]);
+  assert.doesNotMatch(JSON.stringify(replaced), /core|high|coinbase/i);
+  assert.equal(f.db.sqlite.prepare("SELECT count(*) AS n FROM product_catalog WHERE owner_id='alice' AND status='archived'").get().n, 2);
+  assert.equal(f.db.sqlite.prepare("SELECT count(*) AS n FROM holding_positions WHERE user_id='alice'").get().n, 2);
+  assert.equal(f.db.sqlite.prepare("SELECT confirmed_apr FROM product_overrides WHERE product_id='core'").get().confirmed_apr, 5);
+  await f.route.DELETE(request("DELETE"));
+  const removed = snapshot();
+  assert.deepEqual(removed.holdingUpdates, { bitget: 100 });
+  assert.deepEqual(removed.configuredWalletChains, ["Base"]);
+  assert.equal(removed.partial, false);
+  assert.deepEqual(removed.failures, []);
+  assert.deepEqual(await (await f.route.GET(baseRequest("GET"))).json(), { address: secondAddress });
+});
+
+test("migration 0025 keeps an existing Morph address intact and enforces normalized Base addresses", () => {
+  const sqlite = new DatabaseSync(":memory:");
+  const apply = (name) => sqlite.exec(readFileSync(new URL("../drizzle/" + name, import.meta.url), "utf8"));
+  apply("0022_wallet_configs.sql");
+  sqlite.prepare("INSERT INTO wallet_configs VALUES ('alice',?, 'now')").run(firstAddress);
+  apply("0025_coinbase_lending_wallet_configs.sql");
+  const save = sqlite.prepare("INSERT INTO coinbase_lending_wallet_configs VALUES (?, ?, 'now')");
+  save.run("alice", secondAddress);
+  apply("0025_coinbase_lending_wallet_configs.sql");
+  assert.equal(sqlite.prepare("SELECT address FROM wallet_configs").get().address, firstAddress);
+  assert.equal(sqlite.prepare("SELECT address FROM coinbase_lending_wallet_configs").get().address, secondAddress);
+  for (const address of ["0x123", "0x" + "0".repeat(40), "0x" + "A".repeat(40)]) {
+    assert.throws(() => save.run("bob", address), /CHECK constraint/);
   }
   sqlite.close();
 });

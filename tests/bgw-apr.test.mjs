@@ -82,40 +82,36 @@ test("an obsolete APY marker cannot reinstate compound conversion for the manual
   assert.equal(rateHeadlineFor(p).label, "首档 不限额");
 });
 
-test("BGW retains its flexible default for legacy settings and permits editing independently of RPC status", () => {
+test("BGW stays flexible even when legacy settings requested another type", () => {
   const base = product();
-  for (const manualKind of [undefined, null]) {
-    const resolved = applyProductOverride(base, { apr: 6.73, firstTierUnlimited: true, manualKind });
+  for (const manualKind of [undefined, null, "flexible", "fixed", "limited"]) {
+    const resolved = applyProductOverride(base, { apr: 6.73, firstTierUnlimited: true, manualKind, termDays: 7, purchaseDate: "2026-10-01" });
     assert.equal(resolved.productType, "flexible");
     assert.equal(resolved.productTypeStatus, "known");
     assert.equal(productTermDays(resolved), null);
+    assert.equal(productParticipatesInInterest(resolved, 123), true);
   }
-  assert.equal(productNeedsManualType(base), true);
-  assert.equal(productTypeSelectionAvailable(base, "error", true, true), true);
+  assert.equal(productNeedsManualType(base), false);
+  assert.equal(productTypeSelectionAvailable(base, "synced"), false);
+  assert.equal(productTypeSelectionAvailable(base, "error", true, true), false);
   // A type returned by a product API remains owned by that API.
   const apiProduct = { ...base, productDataMode: "api" };
   assert.equal(productNeedsManualType(apiProduct), false);
   assert.equal(productTypeSelectionAvailable(apiProduct, "synced"), false);
 });
 
-test("BGW selected types reuse term validation and save cleanup and survive a fresh catalog default", () => {
+test("saving BGW settings clears old type and date fields while keeping APR and quota", () => {
   const base = product();
   for (const manualKind of ["fixed", "limited"]) {
     const input = { manualKind, apr: 6.73, firstTierUnlimited: true, termDays: 7, purchaseDate: "2026-10-01" };
     const parsed = parseProductOverride(base, input);
-    const resolved = applyProductOverride(product(), parsed);
-    assert.equal(resolved.manualKind, manualKind);
-    assert.equal(resolved.productType, manualKind === "fixed" ? "fixed" : "flexible");
-    assert.equal(resolved.productTypeStatus, "manual");
-    assert.equal(productTermDays(resolved), 7);
-    assert.equal(productParticipatesInInterest(resolved, 123, parsed), true);
-    assert.equal(parseProductOverride(base, { ...input, termDays: 0 }), null);
-    assert.equal(parseProductOverride(base, { ...input, purchaseDate: "2026-02-30" }), null);
-    const draft = { ...parsed, manualKind: "flexible" };
-    const saved = productOverrideForSave(base, draft);
-    assert.equal(saved.termDays, null);
-    assert.equal(saved.purchaseDate, null);
-    assert.equal(draft.termDays, 7);
-    assert.equal(draft.purchaseDate, "2026-10-01");
+    const saved = productOverrideForSave(base, input);
+    for (const override of [parsed, saved]) {
+      assert.equal(override.manualKind, null);
+      assert.equal(override.termDays, null);
+      assert.equal(override.purchaseDate, null);
+      assert.equal(override.apr, 6.73);
+      assert.equal(override.firstTierUnlimited, true);
+    }
   }
 });

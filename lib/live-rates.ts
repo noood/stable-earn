@@ -20,7 +20,7 @@ export type LiveRate = {
   /** Binance flexible bonus APR bands, kept separate from the final APR tiers. */
   bonusTiers?: Array<{ min: number; max: number; apr: number }>;
   tierAprs?: number[];
-  tiers?: Array<{ min: number; max: number | null; apr: number; maxStatus?: "unlimited" }>;
+  tiers?: Array<{ min: number; max: number | null; apr: number; apy?: number; maxStatus?: "unlimited" }>;
   fetchedAt: string;
   sourceLabel: string;
   productType?: "flexible" | "fixed";
@@ -28,6 +28,10 @@ export type LiveRate = {
   productTypeStatus?: ProductTypeStatus;
   manualKind?: ProductKind;
   termDays?: number;
+  termMonths?: number;
+  rateUnit?: Product["rateUnit"];
+  holdingRateStatus?: Product["holdingRateStatus"];
+  productVariant?: Product["productVariant"];
   /** Only set for an explicit upstream cancellation, never for null/omission. */
   clearedProductFields?: Array<"termDays" | "subscriptionEndsAt">;
   minimumAmount?: number;

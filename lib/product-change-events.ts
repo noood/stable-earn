@@ -81,9 +81,9 @@ export function buildSyncChangeEvents(
     if (rate.aprSource !== "cache" && beforeApr !== null && afterApr !== null && beforeApr !== afterApr) {
       add(rate.productId, {
         type: "rate",
-        title: afterApr < beforeApr ? "首档 APR 下调" : "首档 APR 上调",
-        before: formatApr(beforeApr),
-        after: formatApr(afterApr),
+        title: `首档 ${rate.rateUnit ?? "APR"} ${afterApr < beforeApr ? "下调" : "上调"}`,
+        before: formatApr(before.tiers?.[0]?.apy ?? beforeApr),
+        after: formatApr(rate.tiers?.[0]?.apy ?? afterApr),
         attention: crossedOpportunityThreshold(beforeApr, afterApr, threshold),
       });
     }
@@ -115,6 +115,14 @@ export function buildSyncChangeEvents(
         title: "锁定期限变化",
         before: formatTerm(before.termDays),
         after: termCleared ? "无锁定期限" : formatTerm(rate.termDays),
+      });
+    }
+    if (rate.termMonths !== undefined && before.termMonths !== rate.termMonths) {
+      add(rate.productId, {
+        type: "maturity",
+        title: "锁定期限变化",
+        before: before.termMonths === undefined ? "待确认" : `${before.termMonths} 个月`,
+        after: `${rate.termMonths} 个月`,
       });
     }
     const deadlineCleared = rate.clearedProductFields?.includes("subscriptionEndsAt");

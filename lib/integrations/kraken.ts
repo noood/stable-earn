@@ -1,0 +1,114 @@
+import type { Asset, HoldingPosition } from "../domain";
+import type { LiveRate } from "../live-rates";
+import { platformCapabilities, platformCapabilityScopeKey } from "../platform-capabilities";
+import { buildPlatformProductIdentity } from "../product-identity";
+import { readKrakenEarn, type KrakenStrategy } from "./kraken-probe";
+
+type SyncStatus = "complete" | "partial" | "error";
+export type KrakenSnapshot = {
+  rates: LiveRate[];
+  holdings: Record<string, number>;
+  positions: HoldingPosition[];
+  sync: {
+    products: boolean;
+    holdings: boolean;
+    productStatus: SyncStatus;
+    holdingStatus: SyncStatus;
+    productDiagnostic?: string;
+    holdingsDiagnostic?: string;
+    retryAfterSeconds?: number;
+    completeScopeKeys: string[];
+  };
+};
+
+const accountId = "kraken";
+const scopes = platformCapabilities.filter((entry) =>
+  entry.accountId === accountId && entry.productDailySync && entry.holdingDailySync);
+
+function includedStrategy(asset: Asset, lockType: string) {
+  // Kraken's "flex" Auto Earn strategies are distinct from instant Earn.
+  const type = lockType === "instant" ? "flexible" : lockType === "timed" ? "fixed" : null;
+  return scopes.some((entry) => entry.asset === asset && entry.productType === type);
+}
+
+function strategyRate(row: KrakenStrategy, fetchedAt: string): LiveRate {
+  const { asset, userCap, duration_months: duration } = row;
+  const productType = row.lockType === "timed" ? "fixed" : "flexible";
+  const identity = buildPlatformProductIdentity({ accountId, asset, productType, externalProductId: row.id });
+  const termMonths = duration && Number.isSafeInteger(duration) ? duration : undefined;
+  // The field is named apr_estimate but Kraken quotes APY percentages.
+  // Retain the quote and normalize only point estimates for APR calculations.
+  const apy = row.aprLowPercent === row.aprHighPercent ? row.aprLowPercent : null;
+  const apr = apy === null ? 0 : Math.expm1(Math.log1p(apy / 100) / 365) * 36500;
+  const unlimited = row.userCapStatus === "absent";
+  const knownCap = unlimited || userCap !== null;
+  return {
+    productId: identity.identityKey,
+    ...identity,
+    name: productType === "fixed" ? "Kraken Earn · Timed" : "Kraken Earn · Instant",
+    productType,
+    ...(productType === "fixed" ? { termMonths, holdingRateStatus: "unverified" as const } : {}),
+    rateUnit: "APY",
+    apr,
+    rateShape: apy === null ? "no_rate" : "single_rate",
+    aprStatus: apy === null ? "unavailable" : "available",
+    rateCoverage: apy === null ? "unavailable" : knownCap ? "complete" : "base_only",
+    tierStructureStatus: "complete",
+    tiers: [{ min: 0, max: userCap, apr, ...(apy === null ? {} : { apy }),
+      ...(unlimited ? { maxStatus: "unlimited" as const } : {}) }],
+    capacityStatus: knownCap ? "available" : "unavailable",
+    subscriptionMaximum: userCap,
+    subscriptionMaximumStatus: unlimited ? "unlimited" : userCap === null ? "unreadable" : "limited",
+    subscriptionMaximumSource: unlimited ? "not_returned" : "api",
+    // Kraken supplies a USD minimum, not a BTC amount. Stablecoins use USD parity.
+    ...(asset !== "BTC" && row.minimumUsd ? { minimumAmount: row.minimumUsd } : {}),
+    availability: userCap === 0 || row.canAllocate === false ? "unavailable" : row.canAllocate ? "available" : "unknown",
+    eligibilityStatus: row.canAllocate === null ? "unknown" : row.canAllocate ? "eligible" : "ineligible",
+    fetchedAt,
+    sourceLabel: "Kraken Earn 官方 API · APY",
+    catalog: { accountId, exchange: "kraken", region: "global", asset, holdingDataMode: "api", apiAccess: "authenticated" },
+  };
+}
+
+export async function fetchKrakenSnapshot(
+  credential: { apiKey: string; apiSecret: string },
+  fetchedAt = new Date().toISOString(),
+): Promise<KrakenSnapshot> {
+  const { products, holdings: allocations, checks } = await readKrakenEarn(credential, { include: includedStrategy });
+  const retryAfterSeconds = checks.find((check) => check.retryAfterSeconds !== undefined)?.retryAfterSeconds;
+  const productStatus = !products ? "error" : products.partial ? "partial" : "complete";
+  // Without the complete strategy list a missing allocation cannot prove zero.
+  const holdingStatus = !allocations ? "error" : allocations.partial || products?.partial ? "partial" : "complete";
+  const complete = productStatus === "complete" && holdingStatus === "complete";
+  const rates: LiveRate[] = [];
+  const holdings: Record<string, number> = {};
+  const positions: HoldingPosition[] = [];
+  for (const strategy of products?.byId.values() ?? []) {
+    if (!strategy) continue;
+    const rate = strategyRate(strategy, fetchedAt);
+    rates.push(rate);
+    // hide_zero_allocations is set on the all-strategies request.
+    const amount = allocations?.amounts.get(strategy.id) ?? 0;
+    if (!complete && amount === 0) continue;
+    const productId = rate.productId;
+    holdings[productId] = amount;
+    if (rate.productType === "fixed" && amount > 0) {
+      // A per-strategy aggregate does not imply a purchase date or a locked rate.
+      positions.push({ productId, accountId, amount, updatedAt: fetchedAt, source: "api" });
+    }
+  }
+  return {
+    rates, holdings, positions,
+    sync: {
+      products: productStatus === "complete",
+      holdings: holdingStatus === "complete",
+      productStatus, holdingStatus,
+      ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+      ...(productStatus !== "complete" ? { productDiagnostic: products ? "scopes:产品部分返回" : "scopes:产品请求失败" } : {}),
+      ...(holdingStatus !== "complete" ? { holdingsDiagnostic: allocations ? "scopes:持仓部分返回" : "scopes:持仓请求失败" } : {}),
+      completeScopeKeys: complete
+        ? scopes.map((scope) => platformCapabilityScopeKey(accountId, scope.asset, scope.productType))
+        : [],
+    },
+  };
+}

@@ -108,7 +108,7 @@ test("extracted product row retains known, zero and unknown holding presentation
   const known = renderRow();
   assert.equal((known.match(/<td/g) ?? []).length, 5);
   assert.match(known, /持仓 20\.00/);
-  assert.match(known, /首档 100\.00/);
+  assert.match(known, /首档 100<\/span>/);
   assert.match(known, /还可放 80\.00<\/p>/);
   const zero = renderRow({}, { holding: 0 });
   assert.match(zero, /product-row-empty/);
@@ -134,8 +134,8 @@ test("extracted product row preserves cache timestamps and known capacity when A
   assert.ok(cached.includes(`持仓沿用 ${formatSyncDateTime("2026-10-04T01:02:00.000Z")} 的缓存数据`));
   const missingApr = renderRow({ rateCoverage: "unavailable", aprStatus: "unavailable" });
   assert.match(missingApr, /APR 未获取/);
-  assert.match(missingApr, /首档 0\.00–100\.00/);
-  assert.match(missingApr, /首档 100\.00/);
+  assert.match(missingApr, /首档 0–100/);
+  assert.match(missingApr, /首档 100/);
   assert.doesNotMatch(missingApr, /8\.00%|0\.00%/);
 });
 
