@@ -7,18 +7,22 @@ export const accountDisplayNames = {
   "bitget-global": "Bitget",
   "bitget-wallet-morph": "Bitget Wallet",
   kraken: "Kraken",
-  "coinbase-lending-base": "Coinbase Lending",
+  "coinbase-lending-base": "Coinbase",
   "okx-global": "OKX",
   "mexc-ph": "MEXC PH",
   "mexc-uk": "MEXC UK",
 } as const;
 
 export const walletSources = [
-  { id: "bitget-wallet-morph", label: accountDisplayNames["bitget-wallet-morph"], description: "自动同步 Morph 链上 Morpho 金库的 USDC 持仓" },
-  { id: "coinbase-lending-base", label: accountDisplayNames["coinbase-lending-base"], description: "自动同步 Base 链上 Morpho 金库的 USDC 持仓" },
+  { id: "bitget-wallet-morph", label: accountDisplayNames["bitget-wallet-morph"], description: "自动同步 Morph 链上 Gauntlet 金库的 USDC 持仓" },
+  { id: "coinbase-lending-base", label: "Coinbase Lending", description: "自动同步 Base 链上 Core 和 High Yield 金库的 USDC 持仓" },
 ] as const;
 
 export type WalletSource = (typeof walletSources)[number];
+
+export function platformProductName(platform: string, variant?: string) {
+  return variant ? `${platform} ${variant}` : platform;
+}
 
 export function walletSettingsUrl(source: WalletSource) {
   return source.id === "bitget-wallet-morph" ? "/private/api/wallet" : `/private/api/wallet?accountId=${source.id}`;

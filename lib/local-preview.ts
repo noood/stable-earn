@@ -6,6 +6,8 @@ import { buildManualProductIdentity } from "./product-identity";
 import { nextScheduledRefreshAt } from "./sync-cache";
 import { isLocalDevelopmentRequest } from "./request-security";
 import { bitgetWalletRate } from "./bitget-wallet-product";
+import { COINBASE_LENDING_ACCOUNT_ID } from "./coinbase-lending-config";
+import { coinbaseVaultProducts } from "./wallet-products";
 import { buildSyncChangeEvents } from "./product-change-events";
 
 const bgwPreviewId = "preview-bgw-morph-usdc";
@@ -414,8 +416,43 @@ export function localProductThresholdPreview(now: Date, threshold: number) {
   return { ...preview, products, productThreshold: threshold };
 }
 
+function localCoinbaseLendingPreview(now: Date) {
+  const preview = localPrivateProductsPreview(now);
+  const demoAmounts = { core: 300_000_000_000, "high-yield": 200_000_000_000 };
+  const products = coinbaseVaultProducts.map(({ identityKey, externalProductId, label }): Product => ({
+    id: identityKey,
+    identityKey,
+    externalProductId,
+    accountId: COINBASE_LENDING_ACCOUNT_ID,
+    exchange: "coinbase-lending",
+    region: "base",
+    asset: "USDC",
+    name: label,
+    productVariant: label,
+    productDataMode: "manual",
+    holdingDataMode: "api",
+    productType: "flexible",
+    productTypeStatus: "known",
+    rateCoverage: "unavailable",
+    aprStatus: "unavailable",
+    capacityStatus: "unavailable",
+    tierStructureStatus: "complete",
+    tiers: [{ id: `${identityKey}-tier-0`, min: 0, max: null, apr: 0 }],
+    source: { kind: "manual", label: "整体 APR 由用户填写" },
+  }));
+  const holdings = Object.fromEntries(coinbaseVaultProducts.map(({ id, identityKey }) => [identityKey, demoAmounts[id]]));
+  return {
+    ...preview,
+    products: [...preview.products, ...products],
+    holdingUpdates: { ...preview.holdingUpdates, ...holdings },
+    holdingSourceIds: [...preview.holdingSourceIds, ...Object.keys(holdings)],
+    holdingSyncStates: { ...preview.holdingSyncStates, ...Object.fromEntries(products.map(({ id }) => [id, "synced" as const])) },
+  };
+}
+
 export function localSyncScenarioPreview(scenario: string | null, now = new Date(), motionStep = 0) {
   if (scenario === "value-refresh") return localValueRefreshPreview(now, motionStep);
+  if (scenario === "coinbase-lending") return localCoinbaseLendingPreview(now);
   if (scenario === "history-long") {
     const preview = localPrivateProductsPreview(now);
     const event: ProductChangeEvent = {

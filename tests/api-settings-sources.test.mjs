@@ -20,7 +20,7 @@ test("Bybit EU has public product APR and manual holdings, without a useless Ear
       ["bitget-global", "Bitget"],
       ["bitget-wallet-morph", "Bitget Wallet"],
       ["kraken", "Kraken"],
-      ["coinbase-lending-base", "Coinbase Lending"],
+      ["coinbase-lending-base", "Coinbase"],
       ["okx-global", "OKX"],
       ["mexc-ph", "MEXC PH"],
       ["mexc-uk", "MEXC UK"],

@@ -63,7 +63,7 @@ test("missing APR does not hide a confirmed quota in either source mode", () => 
   for (const productDataMode of ["api", "manual"]) {
     const incomplete = product({ productDataMode, rateCoverage: "unavailable", aprStatus: "unavailable", capacityStatus: "available",
       tiers: [{ id: "tier", min: 0, max: 300, apr: 0 }] });
-    assert.equal(rateHeadlineFor(incomplete).label, "首档 0.00–300.00");
+    assert.equal(rateHeadlineFor(incomplete).label, "首档 0–300");
     assert.equal(rateHeadlineFor(incomplete).value, productDataMode === "api" ? "APR 未获取" : "APR 待填写");
     assert.equal(productParticipatesInInterest(incomplete, 20), false);
   }
@@ -79,9 +79,19 @@ test("both missing fields are named without converting either into zero or unlim
 test("an unknown product type does not replace known APR or quota information", () => {
   const unknown = product({ productTypeStatus: "missing", rateCoverage: "complete",
     tiers: [{ id: "tier", min: 0, max: 300, apr: 8 }] });
-  assert.deepEqual(rateHeadlineFor(unknown), { label: "首档 0.00–300.00", value: "8.00%", apr: 8 });
+  assert.deepEqual(rateHeadlineFor(unknown), { label: "首档 0–300", value: "8.00%", apr: 8 });
   assert.deepEqual(productInformationIssues(unknown), []);
   assert.equal(productParticipatesInInterest(unknown, 20), true);
+});
+
+test("first-tier labels keep significant fractional digits and compact integer bounds", () => {
+  const firstTier = { id: "first", min: 0, max: 5_000_000, apr: 7 };
+  assert.equal(rateHeadlineFor(product({ tiers: [firstTier] })).label, "首档 0–5,000,000");
+  assert.equal(rateHeadlineFor(product({ tiers: [{ ...firstTier, max: 300.5 }] })).label, "首档 0–300.5");
+  assert.equal(rateHeadlineFor(product({ asset: "BTC", tiers: [{ ...firstTier, max: 0.00000001 }] })).label, "首档 0–0.00000001");
+  assert.equal(rateHeadlineFor(product({
+    productType: "fixed", productTypeStatus: "known", tiers: [{ ...firstTier, max: 300 }],
+  })).label, "申购额度 0.00–300.00");
 });
 
 test("manual template bounds do not claim an unfilled manual quota is unlimited or complete", () => {

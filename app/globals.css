@@ -1004,6 +1004,7 @@ details[open] > .popover-motion { opacity: 1; pointer-events: auto; }
 }
 .holding-editor-disabled input { cursor: not-allowed; color: var(--text-secondary); }
 .holding-editor-readonly { justify-content: space-between; margin-bottom: var(--space-3); background: var(--surface-muted); }
+.holding-editor-readonly-compact { gap: var(--space-1); padding-inline: var(--space-2); }
 html:has(.modal-backdrop) { overflow: hidden; scrollbar-gutter: stable; }
 .modal-backdrop {
   position: fixed;

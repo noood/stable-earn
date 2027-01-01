@@ -1,12 +1,8 @@
 import { normalizeWalletAddress } from "../wallet-address";
+import { COINBASE_LENDING_CHAIN_ID, COINBASE_LENDING_VAULTS } from "../coinbase-lending-config";
 import { readUsdcVaults, type UsdcVaultHolding } from "./usdc-vault";
 
-export const COINBASE_LENDING_ACCOUNT_ID = "coinbase-lending-base";
-export const COINBASE_LENDING_CHAIN_ID = 8453;
-export const COINBASE_LENDING_VAULTS = [
-  { id: "core", label: "Core", address: "0xbeef010f9cb27031ad51e3333f9af9c6b1228183" },
-  { id: "high-yield", label: "High Yield", address: "0xbeeff2490feffa212fac2f6553682c219e6a8845" },
-] as const;
+export { COINBASE_LENDING_ACCOUNT_ID, COINBASE_LENDING_CHAIN_ID, COINBASE_LENDING_VAULTS } from "../coinbase-lending-config";
 
 export type CoinbaseLendingVaultId = (typeof COINBASE_LENDING_VAULTS)[number]["id"];
 export type CoinbaseLendingHoldings = Partial<Record<CoinbaseLendingVaultId, UsdcVaultHolding>>;

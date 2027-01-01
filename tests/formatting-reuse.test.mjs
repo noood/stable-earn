@@ -19,6 +19,7 @@ function formatters() {
   }, { Intl: observedIntl });
   return {
     formatAmount: load("@/lib/domain").formatAmount,
+    formatFirstTierAmount: load("@/lib/product-rate-presentation").formatFirstTierAmount,
     formatSyncDateTime: load("@/app/components/dashboard/product-row.tsx").formatSyncDateTime,
     creations,
   };
@@ -60,13 +61,17 @@ test("reused sync timestamp formatter preserves invalid input and local calendar
   assert.equal(formatSyncDateTime(sample.toISOString()), `${two(sample.getMonth() + 1)}/${two(sample.getDate())} ${two(sample.getHours())}:${two(sample.getMinutes())}`);
 });
 
-test("repeated formatting constructs neither a new amount nor a new sync date formatter", () => {
-  const { formatAmount, formatSyncDateTime, creations } = formatters();
+test("repeated formatting constructs no additional amount or date formatters", () => {
+  const { formatAmount, formatFirstTierAmount, formatSyncDateTime, creations } = formatters();
   const before = creations.length;
-  assert.equal(creations.filter(({ kind }) => kind === "number").length, 1);
+  assert.deepEqual(creations.filter(({ kind }) => kind === "number").map(({ args }) => args), [
+    ["zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }],
+    ["zh-CN", { maximumFractionDigits: 8 }],
+  ]);
   assert.equal(creations.filter(({ kind, args }) => kind === "date" && args[0] === "zh-CN").length, 1);
   for (let index = 0; index < 100; index++) {
     formatAmount(index + 0.12);
+    formatFirstTierAmount(index + 0.12);
     formatSyncDateTime("2026-10-20T00:00:00Z");
     formatSyncDateTime("bad-date");
   }

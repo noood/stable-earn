@@ -25,7 +25,7 @@ import type { ApiFieldNotice } from "@/lib/live-rates";
 import { completedDataSummary, dashboardReadState, scheduledRefreshPending, serverReadFailureMessage, syncFailureSummary } from "@/lib/sync-notice";
 import { publicDemoChangeEvents, publicDemoHoldings, publicDemoOverrides, publicDemoProducts } from "@/lib/public-demo";
 import { accounts } from "@/lib/seed-data";
-import { bestAvailableFirstTierProduct, minimumOpportunityApr, productCanOfferYield, productHasKnownCapacity, totalHighYieldRemaining } from "@/lib/opportunity-policy";
+import { bestAvailableFirstTierProduct, coinbaseLendingRemainingCapacity, minimumOpportunityApr, productCanOfferYield, productHasKnownCapacity, totalHighYieldRemaining } from "@/lib/opportunity-policy";
 import { buildManualChangeEvents, sameManualProduct } from "@/lib/product-change-events";
 import { createLocalProductHistoryPreviewLoader } from "@/lib/product-history-preview";
 import { userProductInputToProduct } from "@/lib/user-products";
@@ -163,6 +163,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   const [holdingFallbacks, setHoldingFallbacks] = useState<Record<string, string>>({});
   const [holdingSyncStates, setHoldingSyncStates] = useState<ApiResult["holdingSyncStates"]>({});
   const [holdingPositions, setHoldingPositions] = useState<HoldingPosition[]>([]);
+  const [coinbaseRemaining, setCoinbaseRemaining] = useState(0);
   const [changeEvents, setChangeEvents] = useState<ProductChangeEvent[]>(() => isDemo ? publicDemoChangeEvents : []);
   const [historySummaries, setHistorySummaries] = useState<ProductHistorySummary[]>();
   const [showApiSettings, setShowApiSettings] = useState(false);
@@ -474,6 +475,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
           if (errorData.historySummaries) setHistorySummaries((current) => mergeProductHistorySummaries(current, errorData.historySummaries!));
           setProductSnapshotReady(true);
           setSyncCache(errorData.cache);
+          setCoinbaseRemaining(0);
           setSyncing(false);
           setHasSyncFailure(true);
           setSyncFailureState({ failures: ["产品和持仓数据更新失败"] });
@@ -514,6 +516,11 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
       // directory on the client.
       const nextProducts: Product[] = data.products ?? [];
       setProducts(nextProducts);
+      // Shared allowance uses the returned vault balances, including a hidden zero row.
+      setCoinbaseRemaining(hardFailure ? 0 : coinbaseLendingRemainingCapacity(
+        nextProducts, data.holdingUpdates ?? {},
+        (product) => data.holdingSyncStates?.[product.id] === "synced" && !data.holdingFallbacks?.[product.id],
+      ));
       const appliedThreshold = data.productThreshold ?? minimumOpportunityApr;
       setProductThreshold(appliedThreshold);
       setPendingProductThreshold((pending) => pending === appliedThreshold ? undefined : pending);
@@ -562,6 +569,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
       reportStartupDiagnostic(diagnosticKey, diagnosticLabel, timing("请求或响应读取失败"));
       // A network/read failure does not start a repeating exchange retry loop.
       if (!options?.manual && !options?.cacheOnly) dailyRefreshPendingRef.current = false;
+      setCoinbaseRemaining(0);
       setSyncing(false);
       if (!options?.silent) {
         setHasSyncFailure(true);
@@ -852,8 +860,8 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   const calculableHolding = calculableProducts.reduce((sum, product) => sum + (activeHoldings[product.id] ?? 0), 0);
   const annualEarn = calculableProducts.reduce((sum, product) => sum + (activeHoldings[product.id] ?? 0) * effectiveApr(product, activeHoldings[product.id] ?? 0) / 100, 0);
   const portfolioApr = calculableHolding ? annualEarn / calculableHolding * 100 : 0;
-  const bestProduct = bestAvailableFirstTierProduct(assetProducts, activeHoldings, holdingIsKnown, clock);
-  const highYieldLeft = totalHighYieldRemaining(assetProducts, activeHoldings, holdingIsKnown, clock, productThreshold);
+  const bestProduct = bestAvailableFirstTierProduct(assetProducts, activeHoldings, holdingIsKnown, clock, coinbaseRemaining);
+  const highYieldLeft = totalHighYieldRemaining(assetProducts, activeHoldings, holdingIsKnown, clock, productThreshold, coinbaseRemaining);
   const sumFirstTierOverflow = (products: readonly Product[]) => products.reduce((sum, product) => holdingIsKnown(product) && productHasKnownCapacity(product)
     ? sum + overflowFromFirstTier(product, activeHoldings[product.id] ?? 0)
     : sum, 0);
@@ -1156,7 +1164,6 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
           {dataBlocked ? <tr><td colSpan={5}><ProductTableEmptyState message={serverReadFailureMessage} /></td></tr> : initialLoading ? <ProductTableSkeletonRows /> : assetProducts.length > 0 ? assetProducts.map((listedProduct) => {
             const baseProduct = activeBaseProducts.find((product) => product.id === listedProduct.id) ?? listedProduct;
             const manualSettings = activeOverrides[listedProduct.id];
-            const displayProduct = applyProductOverride(baseProduct, manualSettings);
             // Manual/API is a product property, not an ID naming convention.
             // This keeps migrated manual catalog rows removable as well.
             const isManualProduct = activeManualProducts.some((product) => product.id === baseProduct.id);
@@ -1185,7 +1192,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
             const historySummary = historySummaries === undefined ? undefined : historySummaries.find((summary) => summary.productId === listedProduct.id)
               ?? { productId: listedProduct.id, eventCount: 0, unreadCount: 0 };
             const highlightStep = editing ? undefined : attentionFlash;
-            return <ProductRow key={listedProduct.id} highlightStep={highlightStep} product={displayProduct} productThreshold={productThreshold} baseProduct={baseProduct} manualSettings={manualSettings} holdingTiming={holdingTimingByProduct.get(listedProduct.id)} holding={activeHoldings[listedProduct.id] ?? 0} holdingAvailable={holdingIsKnown(baseProduct)} holdingSyncState={holdingSyncStates?.[listedProduct.id]} editing={editing} editable={isDemo || (baseProduct.holdingDataMode === "manual" && !apiHoldingSource)} saving={savingHoldings} manualProduct={isManualProduct} typeSelectionAvailable={typeSelectionAvailable} apiDeleteDisabled={apiDeleteBlocked} apiDeleteDisabledReason={apiDeleteDisabledReason} rateFallbackAt={baseProduct.productDataMode === "api" ? rateFallbacks[listedProduct.id] : undefined} holdingFallbackAt={!isDemo && holdingFromApi ? holdingFallbacks[listedProduct.id] : undefined} changeEvents={changeEvents.filter((event) => event.productId === listedProduct.id)} historySummary={historySummary} loadHistoryPage={loadHistoryPage} readOnlyHistoryPreview={isHistoryPreviewProduct} onEventsRead={(readAt, eventIds, summary) => {
+            return <ProductRow key={listedProduct.id} highlightStep={highlightStep} product={listedProduct} productThreshold={productThreshold} baseProduct={baseProduct} manualSettings={manualSettings} holdingTiming={holdingTimingByProduct.get(listedProduct.id)} holding={activeHoldings[listedProduct.id] ?? 0} holdingAvailable={holdingIsKnown(baseProduct)} holdingSyncState={holdingSyncStates?.[listedProduct.id]} editing={editing} editable={isDemo || (baseProduct.holdingDataMode === "manual" && !apiHoldingSource)} saving={savingHoldings} manualProduct={isManualProduct} typeSelectionAvailable={typeSelectionAvailable} apiDeleteDisabled={apiDeleteBlocked} apiDeleteDisabledReason={apiDeleteDisabledReason} rateFallbackAt={baseProduct.productDataMode === "api" ? rateFallbacks[listedProduct.id] : undefined} holdingFallbackAt={!isDemo && holdingFromApi ? holdingFallbacks[listedProduct.id] : undefined} changeEvents={changeEvents.filter((event) => event.productId === listedProduct.id)} historySummary={historySummary} loadHistoryPage={loadHistoryPage} readOnlyHistoryPreview={isHistoryPreviewProduct} onEventsRead={(readAt, eventIds, summary) => {
               if (summary) setHistorySummaries((current) => mergeProductHistorySummaries(current, [summary]));
               const readIds = new Set(eventIds);
               setChangeEvents((current) => current.map((event) => event.productId === listedProduct.id
@@ -1200,6 +1207,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
       {!isDemo && apiSettingsMounted && <ApiSettings open={showApiSettings} onClose={() => setShowApiSettings(false)} onCredentialsRemoved={async () => {
         // New settings invalidate both halves of the previous account snapshot.
         productRequestGenerationRef.current += 1;
+        setCoinbaseRemaining(0);
         personalDataLoadingRef.current = false;
         refreshInFlightRef.current = false;
         setLoading(false);
@@ -1236,13 +1244,13 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
         readOnly={isDemo} />
       <YieldCalculator productThreshold={productThreshold} open={calculator.open} openingId={calculator.openingId} initialAsset={asset} products={orderedProducts} holdings={activeHoldings} isHoldingKnown={holdingIsKnown}
         overrides={activeOverrides} holdingTimingByProduct={holdingTimingByProduct} rateFallbacks={rateFallbacks}
-        sumFirstTierOverflow={sumFirstTierOverflow} now={clock}
+        sumFirstTierOverflow={sumFirstTierOverflow} coinbaseRemaining={coinbaseRemaining} now={clock}
         onClose={() => setCalculator((current) => ({ ...current, open: false }))} />
       {productRemoval && <ModalFrame
           compact
           open={productRemoval.open}
-          ariaLabel={productRemoval.manual ? "移除手动产品" : "移除产品"}
-          title={productRemoval.manual ? "移除手动产品" : "移除产品"}
+          ariaLabel="移除产品"
+          title="移除产品"
           onClose={closeProductRemoval}
           onAfterClose={() => setProductRemoval(null)}
         >
@@ -1251,7 +1259,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
             : "移除该产品，产品记录和变更历史会保留；之后检测到持仓时会再次显示。"}</p>
           <div className="modal-actions">
             <ActionButton variant="secondary" onClick={closeProductRemoval}>取消</ActionButton>
-            <ActionButton variant="danger" onClick={() => deleteDraftProduct(productRemoval.productId)}>{productRemoval.manual ? "移除手动产品" : "移除产品"}</ActionButton>
+            <ActionButton variant="danger" onClick={() => deleteDraftProduct(productRemoval.productId)}>移除产品</ActionButton>
           </div>
         </ModalFrame>}
     </DashboardPageFrame>

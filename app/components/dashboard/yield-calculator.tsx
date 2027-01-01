@@ -11,6 +11,7 @@ import type { HoldingTiming } from "@/lib/holding-timing";
 import { displayProductKind, productKindLabel } from "@/lib/product-kind";
 import type { ProductOverrideMap } from "@/lib/product-overrides";
 import { accounts } from "@/lib/seed-data";
+import { platformProductName } from "@/lib/platform-display";
 import { calculateFirstTierYield, yieldAssetIncludes, type YieldAsset } from "@/lib/yield-calculator";
 
 const usdScope = "包含 USDT、USDC 和 USDGO，按每单位约等于 1 USD 估算。";
@@ -32,6 +33,7 @@ type YieldCalculatorInput = {
   holdingTimingByProduct: ReadonlyMap<string, HoldingTiming>;
   rateFallbacks: Readonly<Record<string, string>>;
   sumFirstTierOverflow: (products: readonly Product[]) => number;
+  coinbaseRemaining: number;
   now: number;
 };
 
@@ -45,7 +47,7 @@ export function YieldCalculator({ open, openingId, onClose, ...input }: YieldCal
   </ModalFrame>;
 }
 
-function YieldCalculatorContents({ initialAsset, productThreshold, products, holdings, isHoldingKnown, overrides, holdingTimingByProduct, rateFallbacks, sumFirstTierOverflow, now }: YieldCalculatorInput) {
+function YieldCalculatorContents({ initialAsset, productThreshold, products, holdings, isHoldingKnown, overrides, holdingTimingByProduct, rateFallbacks, sumFirstTierOverflow, coinbaseRemaining, now }: YieldCalculatorInput) {
   const inputId = useId();
   const availableId = useId();
   const resultsTitleId = useId();
@@ -60,7 +62,7 @@ function YieldCalculatorContents({ initialAsset, productThreshold, products, hol
     amount: sumFirstTierOverflow(products.filter((product) => product.asset === coin)),
   }));
   const overflow = overflowByAsset.reduce((sum, entry) => sum + entry.amount, 0);
-  const result = calculateFirstTierYield({ asset, products, holdings, isHoldingKnown, amount, includeFixed, highYieldOnly, productThreshold, now });
+  const result = calculateFirstTierYield({ asset, products, holdings, isHoldingKnown, amount, includeFixed, highYieldOnly, productThreshold, coinbaseRemaining, now });
   const formatBudget = (value: number) => `${asset === "USD" ? "USD " : ""}${formatAmount(value)}`;
   const hasAvailableCapacity = result.available > 0;
   const totalAvailable = result.available === Infinity ? "不限额" : formatBudget(result.available);
@@ -125,7 +127,7 @@ function YieldCalculatorContents({ initialAsset, productThreshold, products, hol
                   <td><div className="yield-product">
                     {account && <AccountBadge account={account} />}
                     <div className="min-w-0">
-                      <p className="type-body font-semibold">{account?.name ?? product.accountId}</p>
+                      <p className="type-body font-semibold">{platformProductName(account?.name ?? product.accountId, product.productVariant)}</p>
                       <p className="type-caption text-muted">{productKindLabel(displayProductKind(product))}</p>
                     </div>
                   </div></td>

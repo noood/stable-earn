@@ -281,7 +281,8 @@ test("dashed explanations open sooner than history and manual refresh, with the 
   const tooltip = page.getByRole("tooltip");
   for (const [trigger, bubble, openDelay] of [
     [page.getByText("组合有效 APR", { exact: true }), tooltip, 60],
-    [page.getByRole("heading", { name: "USDT 持仓" }).locator(".text-tooltip-trigger"), tooltip, 60],
+    [page.getByRole("heading", { name: "USDT 持仓" }).locator(".text-tooltip-trigger"),
+      page.getByRole("dialog", { name: "USDT 持仓" }), 60],
     [refresh, tooltip, 200],
     [page.getByRole("button", { name: "查看变更记录", exact: true }).first(), page.getByRole("dialog", { name: "产品变更记录" }), 200],
   ]) {
@@ -393,10 +394,11 @@ test.describe("dashed explanations on touch screens", () => {
     await expect(tooltip).toBeHidden();
 
     const holdingsTitle = page.getByRole("heading", { name: "USDC 持仓" }).locator(".text-tooltip-trigger");
+    const holdingsExplanation = page.getByRole("dialog", { name: "USDC 持仓" });
     await holdingsTitle.tap();
-    await expect(tooltip).toContainText("手动添加产品会始终展示");
+    await expect(holdingsExplanation).toHaveText("仅展示高于门槛（6%）、手动添加或有持仓的产品，了解更多");
     await holdingsTitle.tap();
-    await expect(tooltip).toBeHidden();
+    await expect(holdingsExplanation).toBeHidden();
   });
 });
 
@@ -795,7 +797,7 @@ test("unknown product type keeps known APR, quota, and remaining capacity visibl
   await expect(row.locator(".product-rate-headline")).not.toContainText("产品类型");
   await expect(row.locator(".product-meta-danger")).toHaveCount(0);
   await expect(row.locator(".product-fact").filter({ hasText: /期限/ })).toHaveCount(0);
-  await expect(row.locator(".holding-summary")).toContainText("持仓 0.00 / 首档 500.00");
+  await expect(row.locator(".holding-summary")).toContainText("持仓 0.00 / 首档 500");
   await expect(row.locator(".holding-summary-note")).toHaveText("首档剩余 500.00");
   await expect(row.getByRole("progressbar", { name: "OKX 首档使用进度" })).toBeVisible();
   await expect(row.locator("td").nth(3)).toHaveText("—");
@@ -1092,7 +1094,7 @@ test("cache notes stay field-specific and retain field times through a full prod
     await route.fulfill({ response, json: payload });
   });
   await page.goto("/private");
-  const row = page.locator("tr.product-row").filter({ hasText: "持仓 650.00 / 首档 300.00" });
+  const row = page.locator("tr.product-row").filter({ hasText: "持仓 650.00 / 首档 300" });
   for (const editing of [false, true]) {
     if (editing) await page.getByRole("button", { name: "编辑持仓" }).click();
     const productCell = row.locator("td").nth(1);
@@ -1115,7 +1117,7 @@ test("a known first tier stays visible without claiming an unknown later rate", 
 
   await page.goto("/private");
   const row = page.locator("tr.product-row").filter({ hasText: "阶梯结构未获取" });
-  await expect(row.locator(".holding-summary")).toContainText("持仓 650.00 / 首档 300.00");
+  await expect(row.locator(".holding-summary")).toContainText("持仓 650.00 / 首档 300");
   await expect(row.locator(".holding-summary").getByText("超出首档，后续档位待确认", { exact: true })).toBeVisible();
   await expect(row.locator("td").nth(3)).toHaveText("—");
 });
@@ -1536,7 +1538,7 @@ test("scrolling the product history popover at its boundary does not scroll the 
   await expect(page.getByRole("heading", { name: "USDT 持仓" })).toBeVisible();
 
   const row = page.locator("tr.product-row").filter({ hasText: "Binance Global" })
-    .filter({ hasText: "持仓 650.00 / 首档 300.00" });
+    .filter({ hasText: "持仓 650.00 / 首档 300" });
   await row.getByRole("button", { name: /查看变更记录/ }).click();
   const popover = page.getByRole("dialog", { name: "产品变更记录" });
   await expect(popover).toBeVisible();
@@ -2477,11 +2479,11 @@ test("removing a manual product confirms the copy and submits a local preview de
 
   const productRow = page.locator("tr.product-row").filter({ hasText: "Binance Global" }).filter({ hasText: "持仓 40.00" });
   await productRow.getByRole("button", { name: "移除产品" }).click();
-  const dialog = page.getByRole("dialog", { name: "移除手动产品" });
+  const dialog = page.getByRole("dialog", { name: "移除产品", exact: true });
   await expect(dialog).toHaveCSS("max-width", "480px");
   await expect(page.locator(".modal-backdrop")).toHaveCSS("background-color", "rgba(0, 0, 0, 0.44)");
   await expect(dialog).toContainText("移除该产品及其已保存的持仓和人工设置；产品变更记录仍会保留。");
-  await dialog.getByRole("button", { name: "移除手动产品" }).click();
+  await dialog.getByRole("button", { name: "移除产品", exact: true }).click();
   await expect(productRow).toHaveCount(0);
 
   await page.getByRole("button", { name: "保存持仓" }).click();
@@ -2607,6 +2609,12 @@ for (const viewport of [
   });
 
   test(`private settings and history match the ${viewport.name} visual baselines`, async ({ page }) => {
+    await page.route("**/private/api/credentials", async (route) => {
+      const response = await route.fetch();
+      const data = await response.json();
+      const sources = data.sources.map((source) => ({ ...source, configured: false }));
+      await route.fulfill({ response, json: { ...data, sources } });
+    });
     await openFixedPrivatePreview(page, viewport);
     await page.locator(".action-menu-trigger").click();
     await page.getByRole("button", { name: "数据源设置" }).click();
@@ -2650,7 +2658,7 @@ for (const viewport of [
     await dialog.getByRole("button", { name: "关闭" }).click();
 
     const historyRow = page.locator("tr.product-row").filter({ hasText: "Binance Global" })
-      .filter({ hasText: "持仓 650.00 / 首档 300.00" });
+      .filter({ hasText: "持仓 650.00 / 首档 300" });
     const historyTrigger = historyRow.getByRole("button", { name: "查看变更记录" });
     await expect(historyTrigger).toHaveCSS("border-radius", "8px");
     await historyTrigger.click();

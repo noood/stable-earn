@@ -1,4 +1,4 @@
-import { COINBASE_LENDING_ACCOUNT_ID, COINBASE_LENDING_CHAIN_ID, COINBASE_LENDING_VAULTS } from "./integrations/coinbase-lending";
+import { COINBASE_LENDING_ACCOUNT_ID, COINBASE_LENDING_CHAIN_ID, COINBASE_LENDING_VAULTS } from "./coinbase-lending-config";
 import { buildPlatformProductIdentity } from "./product-identity";
 import { bitgetWalletRate } from "./bitget-wallet-product";
 import type { LiveRate } from "./live-rates";

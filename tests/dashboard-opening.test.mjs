@@ -6,6 +6,7 @@ import { moduleLoader } from "./helpers/load-ts.mjs";
 
 const { dashboardReadState } = moduleLoader()("@/lib/sync-notice");
 const { formatStartupRequestTiming } = moduleLoader()("@/lib/startup-timing-format");
+const { coinbaseLendingRemainingCapacity } = moduleLoader()("@/lib/opportunity-policy");
 const source = ts.createSourceFile("dashboard.tsx", readFileSync(new URL("../app/components/dashboard/dashboard.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const functions = [];
 function visit(node) {
@@ -34,6 +35,7 @@ async function open({ personalFailure = false, cacheFailure = false, dailyFailur
     reportStartupDiagnostic: () => {},
     lastProductRequestAtRef: { current: null },
     formatStartupRequestTiming,
+    coinbaseLendingRemainingCapacity,
     holdingsRef: { current: {} }, productOverridesRef: { current: {} }, manualProductsRef: { current: [] }, hiddenProductIdsRef: { current: [] },
     personalDataReadyRef: { current: false }, personalDataLoadingRef: { current: false },
     dailyRefreshPendingRef: { current: daily }, refreshInFlightRef: { current: false }, productRequestGenerationRef: { current: 0 },

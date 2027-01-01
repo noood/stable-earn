@@ -6,7 +6,7 @@
 
 ## 全量逐项能力表（128 项）
 
-此表对应“API 检测”报告的普通活期和定期 `checks`。[Bitget 现金宝](DIAGNOSTICS.md#bitget-通用检测) 的 APR 和申购币种仅探测，单列在 `additionalChecks`，不计入 128 项。Bitget Wallet 和 Coinbase Lending 的链上持仓与手动 APR 使用独立配置，范围、实测状态和限制见 [数据源设置](DATA-SOURCES.md#钱包地址)和[链上调研](research/BITGET-WALLET-MORPH-USDC.md)，不计入下面的交易所矩阵。
+此表对应“API 检测”报告的普通活期和定期 `checks`。[Bitget 现金宝](DIAGNOSTICS.md#bitget-通用检测) 的 APR 和申购币种仅探测，单列在 `additionalChecks`，不计入 128 项。Bitget Wallet 和 Coinbase Lending 的链上持仓与手动 APR 使用独立的[钱包配置](DATA-SOURCES.md#钱包地址)。链上证据分别见 [Bitget Wallet 调研](research/BITGET-WALLET-MORPH-USDC.md)和 [Coinbase 金库核验](DIAGNOSTICS.md#本地-kraken-和-coinbase-检测)。两者不计入下方的交易所矩阵。
 
 本表按“8 个展示平台 × 4 种资产 × 活期/定期 × 产品/APR、持仓”逐项列出，共 128 项。交易所能力配置中有 9 个平台/地区账号条目；总览将 MEXC PH、MEXC UK 合并为一个展示平台，所以是 8 组。最近检查日期只说明端点或公开产品目录何时核验；鉴权持仓的账户结果不在本表公开。MEXC 的 PH、UK 依据分别列在同一行。日常接入状态来自代码能力配置，不由检查结果推断。
 
