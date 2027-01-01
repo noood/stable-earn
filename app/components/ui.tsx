@@ -59,8 +59,9 @@ function MetricLabel({ label, description }: MetricLabelProps) {
   return <p className="text-muted type-caption">{description ? <InfoTooltip trigger="text" label={label} preferredSide="above">{description}</InfoTooltip> : label}</p>;
 }
 
-export function Metric({ label, description, value, highlight = false, valueTone = "default", motion }: MetricLabelProps & {
+export function Metric({ label, description, value, valueDetail, highlight = false, valueTone = "default", motion }: MetricLabelProps & {
   value: string;
+  valueDetail?: string;
   highlight?: boolean;
   valueTone?: "default" | "danger";
   motion?: MetricMotion;
@@ -68,11 +69,15 @@ export function Metric({ label, description, value, highlight = false, valueTone
   const metricRef = useRef<HTMLDivElement>(null);
   const valueRef = useRef<HTMLSpanElement>(null);
   useMetricMotion(metricRef, valueRef, value, motion);
+  const metricValue = <p className={`metric-value type-metric ${valueTone === "danger" ? "text-danger" : ""}`}>{motion
+    ? <output aria-live="off" aria-label={value}><span ref={valueRef} className="metric-value-display" aria-hidden="true">{value}</span></output>
+    : value}</p>;
   return <div ref={metricRef} className={`metric-item ${highlight ? "metric-item-highlight" : ""}`}>
     <MetricLabel label={label} description={description} />
-    <p className={`metric-value type-metric ${valueTone === "danger" ? "text-danger" : ""}`}>{motion
-      ? <output aria-live="off" aria-label={value}><span ref={valueRef} className="metric-value-display" aria-hidden="true">{value}</span></output>
-      : value}</p>
+    {valueDetail ? <div className="metric-value-row">
+      {metricValue}
+      <span className="metric-value-detail text-muted type-caption" title={valueDetail}>{valueDetail}</span>
+    </div> : metricValue}
   </div>;
 }
 

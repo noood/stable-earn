@@ -69,7 +69,7 @@ test("personal read failure keeps six metric cards with missing values instead o
   const html = render("metrics");
   assert.equal((html.match(/class="metric-value[^\"]*">—<\/p>/g) ?? []).length, 6);
   assert.match(html, /metric-item-highlight/);
-  for (const label of ["总持仓", "组合有效 APR", "预计每日收益", "最佳 APR", "剩余高息额度", "超出首档"]) assert.ok(html.includes(label));
+  for (const label of ["总持仓", "组合有效 APR", "预计每日收益", "最佳 APR", "剩余高息额度", "超出高息额度"]) assert.ok(html.includes(label));
   assert.doesNotMatch(html, /个持仓产品|暂无产品|未超出首档|已进入次档|Test Exchange|text-danger|尚未加载|skeleton/);
 });
 
@@ -112,11 +112,11 @@ test("loading retains skeletons and loaded metrics retain actual values", () => 
   const loaded = render("metrics", { dataBlocked: false });
   assert.match(loaded, /100\.00/);
   assert.doesNotMatch(loaded, /个持仓产品|已进入次档|未超出首档/);
-  assert.match(loaded, /最佳 APR · Test Exchange/);
+  assert.match(loaded, />最佳 APR<\/p><div class="metric-value-row"><p[^>]*>10\.00%<\/p><span[^>]*>Test Exchange<\/span>/);
   assert.match(loaded, /metric-value type-metric text-danger/);
   const noBest = render("metrics", { dataBlocked: false, bestProduct: null });
   assert.match(noBest, />最佳 APR<\/p><p class="metric-value[^"]*">—<\/p>/);
-  assert.doesNotMatch(noBest, /metric-note|最佳 APR ·/);
+  assert.doesNotMatch(noBest, /metric-value-detail|Test Exchange/);
 });
 
 test("updating shows the spinner and hides previous failures and timestamps", () => {
