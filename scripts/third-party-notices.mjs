@@ -23,9 +23,9 @@ export function renderThirdPartyNotices(entries, materials) {
       if (key === "@unpic/core@1.0.3") {
         text = materials.unpicImg;
         source = "https://github.com/ascorbic/unpic-img/blob/%40unpic/core%401.0.3/README.md#license\nhttps://github.com/ascorbic/unpic-img/blob/%40unpic/core%401.0.3/packages/react/LICENSE";
-      } else if (key === "@vitejs/plugin-rsc@0.5.38") {
+      } else if (key === "@vitejs/plugin-rsc@0.5.41") {
         text = materials.vitePlugin;
-        source = "https://github.com/vitejs/vite-plugin-react/blob/2e8512f98a4fc1b302af760c9d41900c2fa66d0a/LICENSE";
+        source = "https://github.com/vitejs/vite-plugin-react/blob/286987da22d22b0a84f543dd529dd61c695a5ee6/LICENSE";
       } else if (key === "unpic@4.2.2") {
         // Explicitly retained review exception, not a fabricated copyright notice.
         text = "Package metadata declares MIT. The complete upstream copyright notice remains unconfirmed. See docs/THIRD-PARTY-LICENSES.md in the source repository.\nSource: https://github.com/ascorbic/unpic/tree/eefd6174338cc1377f8f238b84af94f48acd6da4";

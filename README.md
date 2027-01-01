@@ -26,7 +26,7 @@ Stable Earn 是运行在 Cloudflare Workers 上的稳定币与 BTC 理财监控�
 
 ### 手动启动
 
-1. 安装 [Node.js LTS](https://nodejs.org/zh-cn/download)，版本至少为 **22.13**。安装后重新打开终端，可用 `node --version` 查看版本。
+1. 安装 [Node.js LTS](https://nodejs.org/zh-cn/download)，版本至少为 **22.19**。安装后重新打开终端，可用 `node --version` 查看版本。
 2. 在 [GitHub 仓库](https://github.com/noood/stable-earn)点击 **Code → Download ZIP**，解压；也可以用 Git 克隆。
 3. 在项目文件夹（包含 `package.json`）打开终端。Windows：在文件资源管理器地址栏输入 `powershell` 后回车。macOS：打开“终端”，输入 `cd `（末尾有空格），将项目文件夹拖入窗口后回车。
 4. 依次运行以下命令，首次安装依赖需要联网：

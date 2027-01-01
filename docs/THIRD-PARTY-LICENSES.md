@@ -1,6 +1,6 @@
 # 第三方依赖许可证盘点
 
-锁文件统计于 2026-12-23 核对，共 653 个依赖包条目（不含根项目）。Worker 产物盘点使用 Vite 的 `build.license` 模块报告和 `npm ls --omit=dev sharp caniuse-lite`。更新依赖或改变分发方式时，应重新核对锁文件和构建产物。
+锁文件统计于 2027-01-01 核对，共 646 个依赖包条目（不含根项目）。Worker 产物盘点使用 Vite 的 `build.license` 模块报告和 `npm ls --omit=dev sharp caniuse-lite`。更新依赖或改变分发方式时，应重新核对锁文件和构建产物。
 
 ## 项目自身许可
 
@@ -44,19 +44,19 @@ Vite 原生许可报告依据构建产物中的模块来源列出实际打包的
 |---|---|---|
 | `@unpic/core` | 1.0.3 | 安装包缺全文；对应源码标签的根 README 明确给出项目级 MIT 及 © Matt Kane 2023，同标签 `packages/react/LICENSE` 提供相符的 MIT 全文；可据此补齐项目级归属，不能声称安装包本身已附全文 |
 | `@unpic/react` | 1.0.2 | 安装包 `LICENSE`，2023 Matt Kane |
-| `@vitejs/plugin-rsc` | 0.5.38 | 安装包缺全文；已按 npm `gitHead` 找到对应源码提交的根 `LICENSE`，2019–present Yuxi (Evan) You and Vite contributors |
+| `@vitejs/plugin-rsc` | 0.5.41 | 安装包未附插件自身的许可全文。npm `gitHead` 对应提交的根 `LICENSE` 与本地补充材料一致，2019–present Yuxi (Evan) You and Vite contributors |
 | `ipaddr.js` | 2.5.0 | 安装包 `LICENSE`，2011–2017 whitequark |
 | `react`、`react-dom`、`react-server-dom-webpack` | 各 19.3.1 | 各包 `LICENSE`，Meta Platforms, Inc. and affiliates |
 | `scheduler` | 0.28.0 | 安装包 `LICENSE`，Meta Platforms, Inc. and affiliates |
 | `unpic` | 4.2.2 | 安装包及 npm `gitHead` 对应源码树未找到独立 LICENSE；元数据声明 MIT，完整版权文本仍待确认 |
-| `vinext` | 1.4.6 | 安装包 `LICENSE`，2026 Cloudflare, Inc.；另有 `THIRD_PARTY_LICENSES.md` |
+| `vinext` | 1.4.9 | 安装包 `LICENSE`，2026 Cloudflare, Inc.；另有 `THIRD_PARTY_LICENSES.md` |
 | `jose`（仅 RSC 服务端） | 6.2.18 | 安装包 `LICENSE.md`，2018 Filip Skokan |
 
-版本对应证据：[`@unpic/core` 包元数据](https://github.com/ascorbic/unpic-img/blob/%40unpic/core%401.0.3/packages/core/package.json)、[同标签项目 README 的许可声明](https://github.com/ascorbic/unpic-img/blob/%40unpic/core%401.0.3/README.md#license)、[同标签 MIT 全文](https://github.com/ascorbic/unpic-img/blob/%40unpic/core%401.0.3/packages/react/LICENSE)、[Vite 插件对应提交的 LICENSE](https://github.com/vitejs/vite-plugin-react/blob/2e8512f98a4fc1b302af760c9d41900c2fa66d0a/LICENSE)、[`unpic` 对应源码提交](https://github.com/ascorbic/unpic/tree/eefd6174338cc1377f8f238b84af94f48acd6da4)。
+版本对应证据：[`@unpic/core` 包元数据](https://github.com/ascorbic/unpic-img/blob/%40unpic/core%401.0.3/packages/core/package.json)、[同标签项目 README 的许可声明](https://github.com/ascorbic/unpic-img/blob/%40unpic/core%401.0.3/README.md#license)、[同标签 MIT 全文](https://github.com/ascorbic/unpic-img/blob/%40unpic/core%401.0.3/packages/react/LICENSE)、[Vite 插件对应提交的 LICENSE](https://github.com/vitejs/vite-plugin-react/blob/286987da22d22b0a84f543dd529dd61c695a5ee6/LICENSE)、[`unpic` 对应源码提交](https://github.com/ascorbic/unpic/tree/eefd6174338cc1377f8f238b84af94f48acd6da4)。
 
 [MIT 条款](https://opensource.org/license/mit)要求随软件副本或实质部分保留版权和许可声明；浏览器收到的打包代码也应纳入声明材料处理，不能仅在依赖元数据写 `MIT`。标准构建通过 `scripts/third-party-notices.mjs` 将各环境的实际包许可、已核实的版本绑定补充材料、Vinext 附带的第三方声明及字体 OFL 合并成 `third-party-notices.txt`。客户端文件随静态资源发布，可通过站点的 `/third-party-notices.txt` 读取；服务端与 SSR 产物也各保留本环境文件，服务端专用 `jose` 不混入客户端清单。`.vite/third-party-licenses.json` 保留原始包来源报告，不代替补齐后的文本文件。文件仅供读取，不新增页面提示或首屏请求。
 
-`vinext@1.4.6/THIRD_PARTY_LICENSES.md` 另列出 `ua-parser-js` 的 MIT 声明、从 dotenv 16.3.1 改编解析器的 BSD 风格声明，以及 `iconv-lite@0.4.24` 和 `safer-buffer@2.1.2` 的 MIT 声明。构建会完整附带此文件的内容，不能只保留 Vinext 自身的 MIT；这些随包提供的声明也不能直接当成本项目新增 npm 依赖的清单。
+`vinext@1.4.9/THIRD_PARTY_LICENSES.md` 另列出 `ua-parser-js` 的 MIT 声明、从 dotenv 16.3.1 改编解析器的 BSD 风格声明，以及 `iconv-lite@0.4.24` 和 `safer-buffer@2.1.2` 的 MIT 声明。构建会完整附带此文件的内容，不能只保留 Vinext 自身的 MIT；这些随包提供的声明也不能直接当成本项目新增 npm 依赖的清单。
 
 `licenses/unpic-img-MIT.txt` 与 `licenses/vite-plugin-react-MIT.txt` 保存上述已核对的上游全文；它们只用于代码中绑定的包版本及 MIT 标识，不自动套用到升级版本。Vite 原生报告只读取包许可文件，因此额外保留 Vinext 的 `THIRD_PARTY_LICENSES.md`，并附加 `licenses/geist-OFL.txt`。新增包缺少标识/全文、或已核对包升级后仍缺全文时，构建报错，要求重新核对，不静默省略。`unpic@4.2.2` 是明确保留的待确认例外：输出其原始 MIT 元数据和缺口说明，不借用 `@unpic/core` 的版权文本，也不声称整体许可材料已齐全。此例外仅限该版本及 MIT 标识。
 
@@ -74,13 +74,13 @@ Google Fonts 的 [Geist OFL](https://github.com/google/fonts/blob/main/ofl/geist
 
 | 许可证元数据 | 包数 | 初步处理 |
 |---|---:|---|
-| MIT | 527 | 通常保留版权与许可证文本 |
-| Apache-2.0 | 48 | 保留许可证及 NOTICE（若上游提供） |
+| MIT | 522 | 通常保留版权与许可证文本 |
+| Apache-2.0 | 46 | 保留许可证及 NOTICE（若上游提供） |
 | MPL-2.0 | 16 | 当前均标记为开发依赖；分发相关文件或修改时保留 MPL 条款和声明 |
 | ISC | 19 | 保留许可文本和版权声明 |
-| BSD-2-Clause / BSD-3-Clause | 16 | 保留许可文本和免责声明 |
+| BSD-2-Clause / BSD-3-Clause | 15 | 保留许可文本和免责声明 |
 | LGPL-3.0-or-later 及组合声明 | 14 | 主要是 sharp 的平台绑定/libvips 预编译包；检查是否进入目标平台分发物，以及相应 LGPL 义务 |
-| 其他（0BSD、BlueOak、CC-BY、CC0、Python-2.0、MIT OR Apache-2.0） | 13 | 按具体包保留归属与许可条件 |
+| 其他（0BSD、BlueOak、CC-BY、CC0、Python-2.0、MIT OR Apache-2.0） | 14 | 按具体包保留归属与许可条件 |
 
 每个锁文件包条目计一次，组合许可证按其表达式归入对应行。
 

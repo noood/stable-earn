@@ -22,14 +22,15 @@ test("notices preserve installed license text and font copyright and full OFL", 
 test("only the verified versions receive their matching upstream supplements", () => {
   const output = renderThirdPartyNotices([
     { name: "@unpic/core", version: "1.0.3", identifier: "MIT" },
-    { name: "@vitejs/plugin-rsc", version: "0.5.38", identifier: "MIT" },
+    { name: "@vitejs/plugin-rsc", version: "0.5.41", identifier: "MIT" },
   ], materials);
   assert.ok(output.includes(materials.unpicImg.trim()));
   assert.ok(output.includes(materials.vitePlugin.trim()));
-  assert.match(output, /2e8512f98a4fc1b302af760c9d41900c2fa66d0a/);
+  assert.match(output, /286987da22d22b0a84f543dd529dd61c695a5ee6/);
   for (const entry of [
     { name: "@unpic/core", version: "1.0.4", identifier: "MIT" },
-    { name: "@vitejs/plugin-rsc", version: "0.5.39", identifier: "MIT" },
+    { name: "@vitejs/plugin-rsc", version: "0.5.42", identifier: "MIT" },
+    { name: "@vitejs/plugin-rsc", version: "0.5.41", identifier: "Apache-2.0" },
     { name: "@unpic/core", version: "1.0.3", identifier: "Apache-2.0" },
   ]) assert.throws(() => renderThirdPartyNotices([entry], materials), /Missing third-party license material/);
 });
