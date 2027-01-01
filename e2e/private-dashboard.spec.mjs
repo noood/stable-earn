@@ -2538,19 +2538,25 @@ for (const viewport of [
   });
 
   test(`settled private page and editing match the ${viewport.name} full-page baselines`, async ({ page }) => {
+    if (viewport.name === "mobile") await page.emulateMedia({ reducedMotion: "reduce" });
     for (const asset of ["USDT", "USDC", "USDGO", "BTC"]) {
       await openFixedPrivatePreview(page, viewport, asset);
       await expect(page.getByRole("heading", { name: `${asset} 持仓` })).toBeVisible();
       if (viewport.name === "mobile") {
-        // Capture a consistent scroll position independently of browser scroll restoration.
-        await page.locator(".asset-switch").evaluate((strip, atEnd) => {
+        // Capture the tab strip after any pending layout and scroll updates.
+        const strip = page.locator(".asset-switch");
+        await expect(strip).toHaveAttribute("data-slider-ready", "true");
+        await strip.evaluate(async (strip, atEnd) => {
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
           strip.scrollLeft = atEnd ? strip.scrollWidth : 0;
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         }, asset === "BTC");
       }
       await expect(page).toHaveScreenshot(`private-settled-${asset.toLowerCase()}-${viewport.name}.png`, {
         fullPage: true, animations: "disabled", caret: "hide",
       });
     }
+    if (viewport.name === "mobile") await page.emulateMedia({ reducedMotion: "no-preference" });
 
     await page.getByRole("button", { name: "USDT", exact: true }).first().click();
     await expect(page.getByRole("heading", { name: "USDT 持仓" })).toBeVisible();
@@ -2850,7 +2856,7 @@ test("table fits the effective APR and keeps uniform spacing at desktop and mobi
     }
     expect(layout.widths[3]).toBeGreaterThan(124);
     expect(layout.widths[4]).toBeCloseTo(104, 0);
-    expect(layout.headerPadding).toEqual(Array(5).fill("20px 0px"));
+    expect(layout.headerPadding).toEqual(Array(5).fill("16px 8px"));
     expect(layout.padding.every(([left, right]) => left === "32px" && right === "32px")).toBe(true);
     expect(layout.dividerSize).toBe("calc(100% - 64px) 0.5px");
     expect(layout.dividerPosition).toBe("50% 100%");
