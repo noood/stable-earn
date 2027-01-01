@@ -13,7 +13,7 @@ test("account, credential and manual-source labels use the same display definiti
   for (const account of [...credentialAccounts, ...manualDataAccounts]) {
     assert.equal(account.label, accountDisplayNames[account.id]);
   }
-  assert.equal(credentialAccounts.length, 5);
+  assert.equal(credentialAccounts.length, 6);
   assert.deepEqual(manualDataAccounts.map(({ id }) => id), ["bybit-eu", "mexc-ph", "mexc-uk"]);
 });
 

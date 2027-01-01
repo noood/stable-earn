@@ -24,6 +24,8 @@
 | `bybit-eu.webp` | Bybit EU | [用户指定的 Google Play 图片](https://play-lh.googleusercontent.com/DkPOKimrbh3RtDUj69dNGDtiAdXbw60SsZMwuEfIzKMaOT0Gq8uEqlZtrjVZXFIx_w2Cfme2uZY8qqHN4-aYng=w480-h960-rw) |
 | `bitget.webp` | Bitget | [官方品牌素材公告](https://www.bitget.com/support/articles/12560603882517)中的 [Bitget Brand Logos](https://www.bitget.com/cdnstatic/files/bg-logo-v1.zip)，`PNG/Icon/icon_black.png` |
 | `bitget-wallet.webp` | Bitget Wallet | [官方 Logo 素材仓库](https://github.com/bitgetwallet/download/blob/main/logo/png/Bitget%20Wallet-Logomark.png) |
+| `kraken.webp` | Kraken | [Kraken 的美国 App Store 应用图标](https://apps.apple.com/us/app/kraken-buy-crypto-stocks/id1481947260) |
+| `coinbase.webp` | Coinbase、Coinbase Lending 共用 | [Coinbase 的美国 App Store 应用图标](https://apps.apple.com/us/app/coinbase-buy-crypto-stocks/id886427730) |
 | `okx.webp` | OKX | [OKX GitHub](https://github.com/okx)组织头像 |
 | `mexc.webp` | MEXC PH / MEXC UK | [官方品牌规范](https://www.mexc.com/brand-guidelines)的 [MEXC Blue 图形标识](https://static.mocortech.com/image-host/index/logo-mark-blue.be49f05b5908.webp)；保留比例，居中留白后在 40px 方框中显示约 25px 宽 |
 

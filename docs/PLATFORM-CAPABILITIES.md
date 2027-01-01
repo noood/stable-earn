@@ -4,11 +4,11 @@
 
 **能力矩阵**记录“项目对这个字段有没有可用 API”以及“日常同步是否已接入”。它不是具体产品目录：产品 ID、APR、额度档、期限和资格仍来自产品接口的每次响应。`public` 是公开接口，`authenticated` 需要已保存的账号凭证；“项目没有可用接口”表示按项目当前范围改由手动维护，不宣称交易所绝无任何其他产品线或未来接口。
 
-## 全量逐项能力表（112 项）
+## 全量逐项能力表（128 项）
 
-此表对应“API 检测”报告的普通活期和定期 `checks`。[Bitget 现金宝](DIAGNOSTICS.md#bitget-通用检测) 的 APR 和申购币种仅探测，单列在 `additionalChecks`，不计入 112 项。Bitget Wallet / Morph 的钱包公开读取与手动整体 APR 使用独立配置，范围、实测状态和限制见 [数据源设置](DATA-SOURCES.md#钱包地址)和[链上调研](research/BITGET-WALLET-MORPH-USDC.md)，不计入下面的交易所矩阵。
+此表对应“API 检测”报告的普通活期和定期 `checks`。[Bitget 现金宝](DIAGNOSTICS.md#bitget-通用检测) 的 APR 和申购币种仅探测，单列在 `additionalChecks`，不计入 128 项。Bitget Wallet 和 Coinbase Lending 的链上持仓与手动 APR 使用独立配置，范围、实测状态和限制见 [数据源设置](DATA-SOURCES.md#钱包地址)和[链上调研](research/BITGET-WALLET-MORPH-USDC.md)，不计入下面的交易所矩阵。
 
-本表按“7 个展示平台 × 4 种资产 × 活期/定期 × 产品/APR、持仓”逐项列出，共 112 项。交易所能力配置中有 8 个平台/地区账号条目；总览将 MEXC PH、MEXC UK 合并为一个展示平台，所以是 7 组。最近检查日期只说明端点或公开产品目录何时核验；鉴权持仓的账户结果不在本表公开。MEXC 的 PH、UK 依据分别列在同一行。日常接入状态来自代码能力配置，不由检查结果推断。
+本表按“8 个展示平台 × 4 种资产 × 活期/定期 × 产品/APR、持仓”逐项列出，共 128 项。交易所能力配置中有 9 个平台/地区账号条目；总览将 MEXC PH、MEXC UK 合并为一个展示平台，所以是 8 组。最近检查日期只说明端点或公开产品目录何时核验；鉴权持仓的账户结果不在本表公开。MEXC 的 PH、UK 依据分别列在同一行。日常接入状态来自代码能力配置，不由检查结果推断。
 
 **“是否支持 API”的口径：**依据项目已核验并配置的接口能力与适用范围；有可用接口即标“支持”，没有项目可用接口才标“不支持”。某次请求为空、未配置凭证、暂时失败或只返回部分数据，不会改变这项能力结论；这些情况单独记录在“最近结果”。产品/APR 行中，`有数据` 后分项列产品 APR、档位边界、额度字段和资格；成功但空统一写“没有返回该币种产品”。
 
@@ -96,6 +96,22 @@
 | Bitget | BTC | 活期 | 持仓 | 支持 | 完整读取（不展示持仓明细） | 2026-10-04 01:09 CST | 鉴权 API | GET api.bitget.com/api/v2/earn/savings/assets | 鉴权 API：API Key + Secret + Passphrase；只读 Savings/资产权限，关闭交易/提现权限 | [官方文档](https://www.bitget.com/docs/catalog/earn-classic-savings/classic-earn-savings) | 已接入日常同步 | 可以；仅在本次请求范围正确、完整读取全部分页、没有解析/身份错误时成立；这些端点按币种与活期/定期返回产品级持仓行并含稳定产品 ID，完整快照中缺少该产品可视为该产品当前无持仓。 |
 | Bitget | BTC | 定期 | 产品/APR | 支持 | 没有返回该币种产品 | 2026-10-05（产品回包） | 鉴权 API | GET api.bitget.com/api/v2/earn/savings/product | 鉴权 API：API Key + Secret + Passphrase；只读 Savings/资产权限，关闭交易/提现权限 | [官方文档](https://www.bitget.com/docs/catalog/earn-classic-savings/classic-earn-savings) | 已接入日常同步 | — |
 | Bitget | BTC | 定期 | 持仓 | 支持 | 完整读取（不展示持仓明细） | 2026-10-04 01:09 CST | 鉴权 API | GET api.bitget.com/api/v2/earn/savings/assets | 鉴权 API：API Key + Secret + Passphrase；只读 Savings/资产权限，关闭交易/提现权限 | [官方文档](https://www.bitget.com/docs/catalog/earn-classic-savings/classic-earn-savings) | 已接入日常同步 | 可以；仅在本次请求范围正确、完整读取全部分页、没有解析/身份错误时成立；这些端点按币种与活期/定期返回产品级持仓行并含稳定产品 ID，完整快照中缺少该产品可视为该产品当前无持仓。 |
+| Kraken | USDT | 活期 | 产品/APR | 支持 | 由账户可见的 Instant 策略决定 | 2027-01-01（只读检测与接口核对） | 鉴权 API | POST api.kraken.com/0/private/Earn/Strategies | API Key + Secret；仅 Query Funds | [官方文档](https://docs.kraken.com/api-reference/earn/list-earn-strategies) | 已接入日常同步 | — |
+| Kraken | USDT | 活期 | 持仓 | 支持 | 接口已核对（账户结果仅在报告内显示状态） | 2027-01-01（只读检测与接口核对） | 鉴权 API | POST api.kraken.com/0/private/Earn/Allocations | API Key + Secret；仅 Query Funds | [官方文档](https://docs.kraken.com/api-reference/earn/list-earn-allocations) | 已接入日常同步 | 可以；策略和持仓分页及身份/金额完整时成立 |
+| Kraken | USDT | 定期 | 产品/APR | 支持 | 有数据；3、6、12、18、24、36 个月 APY 报价 | 2027-01-01（只读检测与接口核对） | 鉴权 API | POST api.kraken.com/0/private/Earn/Strategies | API Key + Secret；仅 Query Funds | [官方文档](https://docs.kraken.com/api-reference/earn/list-earn-strategies) | 已接入日常同步 | — |
+| Kraken | USDT | 定期 | 持仓 | 支持 | 接口已核对（账户结果仅在报告内显示状态） | 2027-01-01（只读检测与接口核对） | 鉴权 API | POST api.kraken.com/0/private/Earn/Allocations | API Key + Secret；仅 Query Funds | [官方文档](https://docs.kraken.com/api-reference/earn/list-earn-allocations) | 已接入日常同步 | 可以；策略和持仓分页及身份/金额完整时成立 |
+| Kraken | USDC | 活期 | 产品/APR | 支持 | 由账户可见的 Instant 策略决定 | 2027-01-01（只读检测与接口核对） | 鉴权 API | POST api.kraken.com/0/private/Earn/Strategies | API Key + Secret；仅 Query Funds | [官方文档](https://docs.kraken.com/api-reference/earn/list-earn-strategies) | 已接入日常同步 | — |
+| Kraken | USDC | 活期 | 持仓 | 支持 | 接口已核对（账户结果仅在报告内显示状态） | 2027-01-01（只读检测与接口核对） | 鉴权 API | POST api.kraken.com/0/private/Earn/Allocations | API Key + Secret；仅 Query Funds | [官方文档](https://docs.kraken.com/api-reference/earn/list-earn-allocations) | 已接入日常同步 | 可以；策略和持仓分页及身份/金额完整时成立 |
+| Kraken | USDC | 定期 | 产品/APR | 支持 | 有数据；3、6、12、18、24、36 个月 APY 报价 | 2027-01-01（只读检测与接口核对） | 鉴权 API | POST api.kraken.com/0/private/Earn/Strategies | API Key + Secret；仅 Query Funds | [官方文档](https://docs.kraken.com/api-reference/earn/list-earn-strategies) | 已接入日常同步 | — |
+| Kraken | USDC | 定期 | 持仓 | 支持 | 接口已核对（账户结果仅在报告内显示状态） | 2027-01-01（只读检测与接口核对） | 鉴权 API | POST api.kraken.com/0/private/Earn/Allocations | API Key + Secret；仅 Query Funds | [官方文档](https://docs.kraken.com/api-reference/earn/list-earn-allocations) | 已接入日常同步 | 可以；策略和持仓分页及身份/金额完整时成立 |
+| Kraken | USDGO | 活期 | 产品/APR | 不支持 | 项目未接入该范围 | 项目接入范围 | 项目范围外 | — | — | [官方文档](https://docs.kraken.com/api-reference/earn/list-earn-strategies) | 不适用／人工维护 | — |
+| Kraken | USDGO | 活期 | 持仓 | 不支持 | 未查询：项目无可用接口 | 项目接入范围 | 项目范围外 | — | — | [官方文档](https://docs.kraken.com/api-reference/earn/list-earn-allocations) | 不适用／人工维护 | 不可以；项目未查询该范围 |
+| Kraken | USDGO | 定期 | 产品/APR | 不支持 | 项目未接入该范围 | 项目接入范围 | 项目范围外 | — | — | [官方文档](https://docs.kraken.com/api-reference/earn/list-earn-strategies) | 不适用／人工维护 | — |
+| Kraken | USDGO | 定期 | 持仓 | 不支持 | 未查询：项目无可用接口 | 项目接入范围 | 项目范围外 | — | — | [官方文档](https://docs.kraken.com/api-reference/earn/list-earn-allocations) | 不适用／人工维护 | 不可以；项目未查询该范围 |
+| Kraken | BTC | 活期 | 产品/APR | 支持 | 由账户可见的 Instant 策略决定 | 2027-01-01（只读检测与接口核对） | 鉴权 API | POST api.kraken.com/0/private/Earn/Strategies | API Key + Secret；仅 Query Funds | [官方文档](https://docs.kraken.com/api-reference/earn/list-earn-strategies) | 已接入日常同步 | — |
+| Kraken | BTC | 活期 | 持仓 | 支持 | 接口已核对（账户结果仅在报告内显示状态） | 2027-01-01（只读检测与接口核对） | 鉴权 API | POST api.kraken.com/0/private/Earn/Allocations | API Key + Secret；仅 Query Funds | [官方文档](https://docs.kraken.com/api-reference/earn/list-earn-allocations) | 已接入日常同步 | 可以；策略和持仓分页及身份/金额完整时成立 |
+| Kraken | BTC | 定期 | 产品/APR | 不支持 | 项目未接入该范围 | 项目接入范围 | 项目范围外 | — | — | [官方文档](https://docs.kraken.com/api-reference/earn/list-earn-strategies) | 不适用／人工维护 | — |
+| Kraken | BTC | 定期 | 持仓 | 不支持 | 未查询：项目无可用接口 | 项目接入范围 | 项目范围外 | — | — | [官方文档](https://docs.kraken.com/api-reference/earn/list-earn-allocations) | 不适用／人工维护 | 不可以；项目未查询该范围 |
 | OKX | USDT | 活期 | 产品/APR | 不支持 | 项目没有可用接口 | 2026-10-04：官方接口范围核对；该项未请求 | 人工维护／项目无可用 API | —（项目没有可用接口） | 项目当前没有可用接口；人工维护 | [官方文档](https://www.okx.com/docs-v5/en/#financial-product) | 不适用／人工维护 | — |
 | OKX | USDT | 活期 | 持仓 | 支持 | 完整读取（不展示持仓明细） | 2026-10-04 01:09 CST：余额接口实测（币种级） | 鉴权 API | GET openapi.okx.com / www.okx.com/api/v5/finance/savings/balance | 鉴权 API：API Key + Secret + Passphrase；只读金融产品权限，关闭交易/提现权限 | [官方文档](https://www.okx.com/docs-v5/en/#financial-product-get-savings-balance) | 已接入日常同步 | 可以；项目在该币种只跟踪一条 OKX 活期产品，完整、有效回包中缺少币种行按该产品持仓为零；回包结构异常、币种无法识别、该币种重复行或金额无效时不成立。 |
 | OKX | USDT | 定期 | 产品/APR | 不支持 | 项目没有可用接口 | 2026-10-04：官方接口范围核对；该项未请求 | 人工维护／项目无可用 API | —（项目没有可用接口） | 项目当前没有可用接口；人工维护 | [官方文档](https://www.okx.com/docs-v5/en/#financial-product) | 不适用／人工维护 | — |
@@ -129,7 +145,7 @@
 | MEXC PH / MEXC UK | BTC | 定期 | 产品/APR | 不支持 | 项目没有可用接口 | 2026-10-04：PH/UK 官方目录核对；没有可用 API，未请求 | 人工维护／项目无可用 API | —（项目没有可用接口） | 项目当前没有可用接口；人工维护 | [PH 官方目录](https://www.mexc.com/api-docs/spot-v3/introduction)；[UK 官方目录](https://www.mexc.com/api-docs/spot-v3/introduction) | 不适用／人工维护 | — |
 | MEXC PH / MEXC UK | BTC | 定期 | 持仓 | 不支持 | 未查询：项目无可用接口 | 2026-10-04：PH/UK 官方目录核对；没有可用 API，未请求 | 人工维护／项目无可用 API | —（项目没有可用接口） | 项目当前没有可用接口；人工维护 | [PH 官方目录](https://www.mexc.com/api-docs/spot-v3/introduction)；[UK 官方目录](https://www.mexc.com/api-docs/spot-v3/introduction) | 不适用／人工维护 | 不可以；项目没有可用的产品级持仓接口，不能用空结果推断具体产品为零。 |
 
-＊ Bybit 定期 USDGO：未筛选产品目录请求成功但没有产品行；显式传入 USDGO 参数时接口拒绝。MEXC PH 与 UK 分别检查了官方 API 目录，没有本项目可用的 Earn/Savings API，因此未发送 API 请求。OKX 普通 Savings APR 没有本项目可用接口。On-chain Earn 是另一类产品，不属于这 112 项，也不在默认 API 检测中。
+＊ Bybit 定期 USDGO：未筛选产品目录请求成功但没有产品行；显式传入 USDGO 参数时接口拒绝。MEXC PH 与 UK 分别检查了官方 API 目录，没有本项目可用的 Earn/Savings API，因此未发送 API 请求。OKX 普通 Savings APR 没有本项目可用接口。On-chain Earn 是另一类产品，不属于这 128 项，也不在默认 API 检测中。
 
 “持仓空结果能否判零”的依据按接口分别限定：Binance Simple Earn position 返回产品 ID 和持仓量；Bitget Savings assets 返回币种、期限类型、产品 ID 和持仓量；Bybit Global 活期官方说明已全部赎回的 Flexible Saving position 仍会返回，定期接口则只返回活动中的 position、排除已结算记录。只有请求范围正确、所有分页读完、必要字段/产品身份校验通过时，这些完整快照才允许把缺行解释为当前零持仓。OKX 虽只返回币种汇总，但本项目每个币种只跟踪一条 OKX 活期产品，因此在回包为数组、币种身份可读、受监控币种没有重复行且金额有效时，缺少该币种行可映射为该产品持仓为零；回包失败或不完整时不成立。Bybit EU 与 MEXC 没有本项目可用的产品级持仓接口。
 ## 空、部分、失败及目录处理规则
@@ -158,7 +174,7 @@
 - **适配器与能力配置：**`lib/platform-capabilities.ts` 是日常接入状态、查询路径、权限、官方文档及持仓空结果判零依据的代码来源；新能力仍需人工审核后加入，不会自动发现未知端点。
 - **同步与目录：**Binance、Bitget、Bybit、OKX 已区分完整、部分、失败的关键持仓结果；Bybit 目录/持仓扫描会跟随接口返回的 cursor，游标重复、下一页失败、必要身份或持仓金额异常时标为部分，不能当成功空。可识别产品的 APR/额度缺失只影响该行字段有效性，不等同于扫描不完整。目录按稳定产品身份匹配，Bitget 和 Bybit 定期身份包含期限。缺行补零及以缺行为依据的归档共用逐项能力配置的判零闸门；本轮明确返回的有效持仓按资产门槛判断，不把低于门槛的正数改写为零。
 - **OKX 汇总余额：**日常同步更新 USDT、USDC、BTC。虽然接口不含产品 ID，但项目每币种只跟踪一条活期产品；有效完整数组中缺少该币种时补零并解除旧缓存标记。响应字段异常、币种不可识别、目标币重复行或金额无效时不补零，沿用已知缓存并标记部分结果。
-- **检查 API：**[检测中止](DIAGNOSTICS.md#api-检测遇到错误时)时不提供下载。全量检测完成的报告含 112 条自足 `checks` 记录，分别列出产品/APR 与持仓；每条带平台、地区、币种、期限、信息项、API 支持、最近结果、接口方式、方法/路径、权限、官方文档、检查时间、日常接入状态及持仓空结果判零依据。`apiSupport` 来自经过核验的项目接口配置，不随一次请求是否为空、是否失败或是否配置凭证而改变；最近结果单独记录。鉴权持仓只显示“接口调用成功 / 部分返回 / 请求失败”等状态，不输出是否非空、行数、持仓产品 ID、正持仓判断或金额；公开产品目录可保留产品行信息。MEXC 的 PH/UK 依据放在同一平台记录的地区子项中。检查器不自动发现未知端点，不写入产品、持仓、缓存或历史；不请求 OKX On-chain Earn。
+- **检查 API：**[检测中止](DIAGNOSTICS.md#api-检测遇到错误时)时不提供下载。全量检测完成的报告含 128 条自足 `checks` 记录，分别列出产品/APR 与持仓；每条带平台、地区、币种、期限、信息项、API 支持、最近结果、接口方式、方法/路径、权限、官方文档、检查时间、日常接入状态及持仓空结果判零依据。`apiSupport` 来自经过核验的项目接口配置，不随一次请求是否为空、是否失败或是否配置凭证而改变；最近结果单独记录。鉴权持仓只显示“接口调用成功 / 部分返回 / 请求失败”等状态，不输出是否非空、行数、持仓产品 ID、正持仓判断或金额；公开产品目录可保留产品行信息。MEXC 的 PH/UK 依据放在同一平台记录的地区子项中。检查器不自动发现未知端点，不写入产品、持仓、缓存或历史；不请求 OKX On-chain Earn。
 
 ## 复查与新能力发现
 

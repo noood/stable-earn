@@ -1,19 +1,22 @@
 import { fetchBinanceFlexibleSnapshot, fetchBinanceLockedSnapshot } from "@/lib/integrations/binance";
 import { probeBitgetAssets, probeBitgetCashPlusProduct } from "@/lib/integrations/bitget";
 import { bybitGlobalApiBases, fetchBybitFlexibleHoldings, scanBybitFixedHoldings, scanBybitFixedProducts, scanBybitFlexibleProducts } from "@/lib/integrations/bybit";
+import { fetchKrakenSnapshot } from "@/lib/integrations/kraken";
 import { fetchOkxSavingsHoldings } from "@/lib/integrations/okx";
 import { stopCapabilityProbeOnError, withCapabilityProbeRequestGuard } from "@/lib/exchange-fetch";
 import { parseExchangeNumber } from "@/lib/exchange-number";
 import { isAsset, type Asset } from "@/lib/domain";
 import type { LiveRate } from "@/lib/live-rates";
-import { apiAssetsFor, availableApiAssetsFor, bitgetCashPlusApi, capabilityApiReference, monitoredAssets, platformCapabilities, type CapabilityProductType, type PlatformApiMode } from "@/lib/platform-capabilities";
+import { apiAssetsFor, availableApiAssetsFor, bitgetCashPlusApi, capabilityApiReference, monitoredAssets, platformCapabilities, platformCapabilityScopeKey, type CapabilityProductType, type PlatformApiMode } from "@/lib/platform-capabilities";
 import { accountDisplayNames, capabilityPlatformName } from "@/lib/platform-display";
 import { collectSyncDiagnostics, withSyncPlatform } from "@/lib/sync-diagnostics";
 
-export type CapabilityProbeScope = { accountId: "bitget-global" } & (
-  | { asset?: Asset; productType?: never }
-  | { asset?: never; productType: "cashplus" }
-);
+export type CapabilityProbeScope =
+  | { accountId: "kraken"; asset?: never; productType?: never }
+  | ({ accountId: "bitget-global" } & (
+    | { asset?: Asset; productType?: never }
+    | { asset?: never; productType: "cashplus" }
+  ));
 type ProbeCredential = { apiKey: string; apiSecret: string; passphrase?: string };
 type ProbeStatus = "unsupported" | "not_configured" | "not_checked" | "returned" | "empty" | "checked" | "partial" | "error";
 type RateShape = "single_rate" | "tiered_rate" | "no_rate";
@@ -24,6 +27,7 @@ type SafeApiRow = {
   periodType?: string;
   period?: string;
   duration?: string;
+  durationMonths?: number;
   tierCount?: number;
   rateShape?: RateShape;
   aprStatus?: "available" | "unavailable";
@@ -76,7 +80,7 @@ const reportIdLimit = 40;
  */
 export async function probePlatformCapabilities(credentials: Partial<Record<string, ProbeCredential>>, target?: CapabilityProbeScope) {
   const generatedAt = new Date().toISOString();
-  const includeCashPlus = !target?.asset;
+  const includeCashPlus = !target || (target.accountId === "bitget-global" && !target.asset);
   const includeSavings = target?.productType !== "cashplus";
   const credentialReady = (accountId: string) => {
     if (target && target.accountId !== accountId) return false;
@@ -97,6 +101,7 @@ export async function probePlatformCapabilities(credentials: Partial<Record<stri
     scope.accountId === accountId && scope.asset === asset && scope.productType === productType
   ));
   let failedAccount: string | undefined;
+  let krakenRetryAfter: number | undefined;
   const stopForAccount = (accountId: string) => {
     failedAccount ??= accountId;
     stopCapabilityProbeOnError();
@@ -379,6 +384,31 @@ export async function probePlatformCapabilities(credentials: Partial<Record<stri
       }).catch(() => stopForAccount("bitget-global")));
     }
 
+    const krakenCredential = credentials.kraken;
+    if (krakenCredential && credentialReady("kraken")) {
+      jobs.push(withSyncPlatform("kraken", async () => {
+        const snapshot = await fetchKrakenSnapshot(krakenCredential);
+        krakenRetryAfter = snapshot.sync.retryAfterSeconds;
+        const completeScopes = new Set(snapshot.sync.completeScopeKeys);
+        for (const scope of scopes) {
+          if (scope.accountId !== "kraken" || !isAsset(scope.asset)) continue;
+          const rows = snapshot.rates.filter((rate) => rate.catalog?.asset === scope.asset
+            && rate.productType === scope.productType).map(safeLiveRateRow);
+          const productStatus = snapshot.sync.productStatus;
+          setResult("kraken", scope.asset, scope.productType, "productApi", {
+            status: productStatus === "complete" ? rows.length ? "returned" : "empty" : productStatus,
+            rows,
+            ids: rows.flatMap(({ id }) => id === null ? [] : [id]),
+            rowCount: rows.length,
+          });
+          const complete = completeScopes.has(platformCapabilityScopeKey("kraken", scope.asset, scope.productType));
+          setResult("kraken", scope.asset, scope.productType, "holdingApi", {
+            status: complete ? "checked" : snapshot.sync.holdingStatus === "error" ? "error" : "partial",
+            complete,
+          });
+        }
+      }).catch(() => stopForAccount("kraken")));
+    }
     const okxCredential = credentials["okx-global"];
     if (credentialReady("okx-global")) {
       jobs.push(withSyncPlatform("okx-global", async () => {
@@ -431,12 +461,14 @@ export async function probePlatformCapabilities(credentials: Partial<Record<stri
     && (cashPlus.httpStatus === 400 || cashPlus.httpStatus === 200)
     && (!guardedProbe.failedRequestId || (failure?.endpoint === bitgetCashPlusApi.path && failure.apiCode === "40084"));
   const account = guardedProbe.failedRequestId ? failure?.accountId : failedAccount ?? (cashPlusFailed ? "bitget-global" : undefined);
-  const platform = account ? capabilityPlatformName(account) : "平台";
-  const stopReason = failure && isExchangeRateLimit(failure) ? "rate_limited"
+  const platform = krakenRetryAfter !== undefined ? capabilityPlatformName("kraken")
+    : account ? capabilityPlatformName(account) : "平台";
+  const stopReason = krakenRetryAfter !== undefined || (failure && isExchangeRateLimit(failure)) ? "rate_limited"
     : incompatible && guardedProbe.stopReason === "request_failed" ? null : guardedProbe.stopReason;
   if (stopReason === "request_failed" || (!stopReason && (failedAccount || (cashPlusFailed && !incompatible)))) {
     return { error: capabilityFailureMessage(platform, failure), status: 502 };
   }
+  const retryAfterSeconds = krakenRetryAfter ?? guardedProbe.retryAfterSeconds;
   const checks = buildCapabilityChecks(scopes);
   return {
     generatedAt,
@@ -451,7 +483,7 @@ export async function probePlatformCapabilities(credentials: Partial<Record<stri
       concurrencyLimit: guardedProbe.concurrencyLimit,
       stopReason,
       ...(stopReason === "rate_limited" ? { rateLimitedPlatform: platform } : {}),
-      ...(guardedProbe.retryAfterSeconds !== undefined ? { retryAfterSeconds: guardedProbe.retryAfterSeconds } : {}),
+      ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
     },
     checks,
     additionalChecks: includeCashPlus ? [{
@@ -551,7 +583,7 @@ type CapabilityCheck = {
   };
   api: {
     mode: "public" | "authenticated" | "manual";
-    method: "GET" | null;
+    method: "GET" | "POST" | null;
     path: string | null;
     host: string | null;
     requiredPermission: string;
@@ -927,6 +959,8 @@ function safeLiveRateRow(rate: LiveRate): SafeApiRow {
   row.rateCalculation = rate.catalog?.exchange === "binance" && rate.productType !== "fixed" ? "base_plus_bonus" : "direct";
   if (rate.minimumAmount !== undefined) row.subscriptionMinimum = rate.minimumAmount;
   if (rate.termDays !== undefined) row.duration = String(rate.termDays);
+  if (rate.termMonths !== undefined) row.durationMonths = rate.termMonths;
+  if (rate.rateUnit === "APY") row.apy = rate.tiers?.[0]?.apy;
   if (rate.subscriptionMaximum !== undefined) row.subscriptionMaximum = rate.subscriptionMaximum;
   if (rate.subscriptionMaximumStatus) row.subscriptionMaximumStatus = rate.subscriptionMaximumStatus;
   if (rate.subscriptionMaximumSource) row.subscriptionMaximumSource = rate.subscriptionMaximumSource;

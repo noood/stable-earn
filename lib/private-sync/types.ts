@@ -27,6 +27,7 @@ export type PrivateStatuses = {
   bybitGlobal: PrivateStatus;
   bitget: PrivateStatus;
   okx: PrivateStatus;
+  kraken: PrivateStatus;
 };
 
 export type PrivateDiagnostics = Partial<Record<keyof PrivateStatuses, string>>;

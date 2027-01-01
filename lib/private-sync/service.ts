@@ -155,6 +155,7 @@ export async function listPrivateSyncUserIds(db: D1Database) {
   const statements = [
     "SELECT user_id FROM exchange_credentials",
     "SELECT user_id FROM wallet_configs",
+    "SELECT user_id FROM coinbase_lending_wallet_configs",
     "SELECT user_id FROM holdings",
     "SELECT user_id FROM holding_positions",
     "SELECT user_id FROM user_products",

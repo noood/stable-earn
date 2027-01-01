@@ -92,7 +92,7 @@ export function productNeedsManualType(product: Product) {
 /** Mixed-source product details may replace a known default without changing API holdings. */
 function hasEditableDefaultType(product: Product) {
   return product.productDataMode === "manual" && product.holdingDataMode === "api"
-    && product.source.kind !== "demo" && productTypeIsResolved(product);
+    && !product.productVariant && product.source.kind !== "demo" && productTypeIsResolved(product);
 }
 
 export function productTypeSelectionAvailable(

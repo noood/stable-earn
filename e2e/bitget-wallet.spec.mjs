@@ -5,6 +5,10 @@ const productId = "preview-bgw-morph-usdc";
 const address = "0x1111111111111111111111111111111111111111";
 const previewAt = "2026-10-06T10:00:00.000Z";
 const sourceAt = "2026-10-05T04:34:00.000Z";
+test.beforeEach(async ({ page }) => {
+  await page.route("**/private/api/wallet?accountId=coinbase-lending-base", (route) => route.fulfill({ json: { address: null } }));
+});
+
 const identityKey = "bitget-wallet-morph:2818:0x9131eb40bd0bdce73c72755f1bb2cf39a9453341";
 const referenceApr = 6.73;
 // Isolate dialog screenshots from dashboard content visible around rounded corners.
@@ -331,7 +335,8 @@ test("wallet settings validate the address, save locally and confirm removal bef
   const dialog = page.getByRole("dialog", { name: "数据源设置" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("heading", { name: "钱包地址", exact: true })).toBeVisible();
-  await dialog.getByRole("button", { name: "添加", exact: true }).click();
+  const walletRow = dialog.locator(".api-connection-row").filter({ hasText: "Bitget Wallet" });
+  await walletRow.getByRole("button", { name: "添加", exact: true }).click();
   const input = dialog.getByRole("textbox", { name: "钱包地址" });
   const save = dialog.getByRole("button", { name: "保存", exact: true });
   await input.fill("0x123");
@@ -373,8 +378,8 @@ test("wallet settings validate the address, save locally and confirm removal bef
   await expect(dialog).toContainText("钱包地址已移除");
   await expect.poll(() => reads.holdings).toBeGreaterThan(beforeRemoveReads);
   expect(mutations).toEqual([{ method: "PUT", body: { address } }, { method: "DELETE" }]);
-  await expect(dialog.getByRole("button", { name: "添加", exact: true })).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "添加", exact: true })).toBeEnabled();
+  await expect(walletRow.getByRole("button", { name: "添加", exact: true })).toBeVisible();
+  await expect(walletRow.getByRole("button", { name: "添加", exact: true })).toBeEnabled();
 });
 
 for (const width of [1280, 375]) {
@@ -404,8 +409,8 @@ for (const width of [1280, 375]) {
     }
     const walletRow = dialog.locator(".api-connection-row").filter({ hasText: "Bitget Wallet" });
     await expect(walletRow.locator(".account-badge")).toHaveAttribute("src", "/platforms/bitget-wallet.webp");
-    await expect(walletRow.getByText("Morph 链", { exact: true })).toBeVisible();
-    await expect(walletRow.getByText("Morph 链", { exact: true })).toHaveCSS("margin-top", "4px");
+    await expect(walletRow.getByText("自动同步 Morph 链上 Morpho 金库的 USDC 持仓", { exact: true })).toBeVisible();
+    await expect(walletRow.getByText("自动同步 Morph 链上 Morpho 金库的 USDC 持仓", { exact: true })).toHaveCSS("margin-top", "4px");
     await expect(walletRow.getByText("未配置", { exact: true })).toHaveCSS("font-weight", "400");
     await expect(walletRow).not.toContainText("整体 APR");
     await expect(dialog).not.toContainText("无需私钥");
@@ -489,7 +494,7 @@ for (const width of [1280, 375]) {
     const close = dialog.getByRole("button", { name: "关闭", exact: true });
     await close.focus();
     await page.keyboard.press("Shift+Tab");
-    await expect(walletMenuTrigger).toBeFocused();
+    await expect(dialog.locator(".api-connection-row").filter({ hasText: "Coinbase Lending" }).getByRole("button", { name: "添加", exact: true })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(close).toBeFocused();
     await page.keyboard.press("Escape");
@@ -952,3 +957,93 @@ for (const width of [1280, 375]) {
     await expect(fields).toHaveScreenshot(`quota-unlimited-separator-${width}.png`, { animations: "disabled" });
   });
 }
+
+test("Coinbase Lending wallet is configured independently of Bitget Wallet", async ({ page }) => {
+  await installLocalBgwPreview(page);
+  await page.route("**/private/api/wallet", (route) => route.fulfill({ json: { address } }));
+  let baseAddress = null;
+  let firstBaseRead = true;
+  const writes = [];
+  await page.route("**/private/api/wallet?accountId=coinbase-lending-base", (route) => {
+    const method = route.request().method();
+    if (method === "GET" && firstBaseRead) {
+      firstBaseRead = false;
+      return route.fulfill({ status: 500, json: { error: "模拟配置读取失败" } });
+    }
+    if (method === "PUT") {
+      baseAddress = route.request().postDataJSON().address;
+      writes.push([method, baseAddress]);
+    } else if (method === "DELETE") {
+      baseAddress = null;
+      writes.push([method, baseAddress]);
+    }
+    return route.fulfill({ json: { address: baseAddress } });
+  });
+  await openBgwPreview(page);
+  await page.locator(".action-menu-trigger").click();
+  await page.getByRole("button", { name: "数据源设置", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "数据源设置" });
+  const morph = dialog.locator(".api-connection-row").filter({ hasText: "Bitget Wallet" });
+  const base = dialog.locator(".api-connection-row").filter({ hasText: "Coinbase Lending" });
+  await expect(morph).toContainText("自动同步 Morph 链上 Morpho 金库的 USDC 持仓");
+  const loadError = dialog.getByRole("alert").filter({ hasText: "Coinbase Lending 钱包配置读取失败" });
+  await expect(loadError).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await loadError.getByRole("button", { name: "重试读取钱包" }).click();
+  await expect(loadError).toHaveCount(0);
+  await expect(base).toContainText("自动同步 Base 链上 Morpho 金库的 USDC 持仓");
+  await expect(base.locator("img.account-badge")).toHaveAttribute("src", "/platforms/coinbase.webp");
+  await base.getByRole("button", { name: "添加", exact: true }).click();
+  const nextAddress = "0x" + "2".repeat(40);
+  await base.getByRole("textbox", { name: "钱包地址" }).fill(nextAddress);
+  await base.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(base).toContainText("已配置");
+  const menu = base.getByLabel("Coinbase Lending 更多操作");
+  await expect(menu).toHaveAttribute("aria-disabled", "false");
+  await menu.click();
+  await base.getByRole("button", { name: "移除钱包", exact: true }).click();
+  const confirmation = page.getByRole("dialog", { name: "移除钱包地址" });
+  await expect(confirmation).toContainText("Coinbase Lending");
+  await confirmation.getByRole("button", { name: "确认移除钱包" }).click();
+  await expect(base).toContainText("未配置");
+  await expect(morph).toContainText("已配置");
+  expect(writes).toEqual([["PUT", nextAddress], ["DELETE", null]]);
+});
+
+test("Coinbase vault variants and Kraken calendar term render on held products", async ({ page }) => {
+  const variants = ["Core", "High Yield"].map((variant, index) => bgwProduct({
+    id: "coinbase-vault-" + index,
+    identityKey: "coinbase-vault-" + index,
+    accountId: "coinbase-lending-base", exchange: "coinbase-lending", region: "base",
+    productVariant: variant,
+  }));
+  const fixed = bgwProduct({
+    id: "kraken-fixed", identityKey: "kraken-fixed", accountId: "kraken",
+    exchange: "kraken", region: "global", productType: "fixed", termMonths: 36,
+    productDataMode: "api", apiAccess: "authenticated", holdingRateStatus: "unverified", rateUnit: "APY",
+    rateCoverage: "complete", aprStatus: "available",
+    tiers: [{ id: "kraken-fixed-tier", min: 0, max: null, maxStatus: "unlimited", apr: 6.02, apy: 6.2 }],
+    source: { kind: "live", label: "Kraken APY", fetchedAt: previewAt },
+  });
+  await installLocalBgwPreview(page, {
+    onlyWallet: true,
+    beforeProductFulfill(payload) {
+      for (const row of [...variants, fixed]) {
+        payload.products.push(row);
+        payload.holdingUpdates[row.id] = 100;
+        payload.holdingSourceIds.push(row.id);
+        payload.holdingSyncStates[row.id] = "synced";
+      }
+    },
+  });
+  await openBgwPreview(page);
+  for (const product of variants) {
+    const row = page.locator(`[data-product-row-id="${product.id}"]`);
+    await expect(row.getByText("Coinbase Lending", { exact: true })).toBeVisible();
+    await expect(row.getByText(`活期理财 ${product.productVariant}`, { exact: true })).toBeVisible();
+  }
+  const row = page.locator('[data-product-row-id="kraken-fixed"]');
+  await expect(row.getByText("36 个月", { exact: true })).toBeVisible();
+  await expect(row.getByText("6.20% APY", { exact: true })).toBeVisible();
+  await expect(row.getByText(/锁定 APY 未核实、到期日未核实，不参与收益计算/)).toBeVisible();
+  await expect(row.locator("td").nth(3)).toHaveText("—");
+});

@@ -9,10 +9,10 @@ test("platform capability matrix covers every monitored account, asset, and prod
   const { accounts: seedAccounts } = load("@/lib/seed-data");
   const accountIds = [
     "binance-global", "binance-bahrain", "bybit-global", "bybit-eu",
-    "bitget-global", "okx-global", "mexc-ph", "mexc-uk",
+    "bitget-global", "kraken", "okx-global", "mexc-ph", "mexc-uk",
   ];
   // Wallet JSON-RPC and its manual APR use their own configuration, not exchange credential probes.
-  assert.deepEqual(seedAccounts.filter((account) => account.exchange !== "bitget-wallet").map((account) => account.id), accountIds);
+  assert.deepEqual(seedAccounts.filter((account) => !["bitget-wallet", "coinbase-lending"].includes(account.exchange)).map((account) => account.id), accountIds);
   assert.ok(seedAccounts.some((account) => account.id === "bitget-wallet-morph"));
   assert.equal(platformCapabilities.length, accountIds.length * monitoredAssets.length * 2);
   for (const accountId of accountIds) {
@@ -67,7 +67,7 @@ test("each capability scope has endpoint metadata and explicit holding-zero sema
   assert.equal(capabilityApiReference("bitget-global", "BTC", "fixed", "holdingApi").emptyHoldingMeansZero, "yes");
   assert.match(capabilityApiReference("bybit-global", "USDT", "flexible", "holdingApi").emptyHoldingEvidence, /全部赎回/);
   assert.match(capabilityApiReference("bybit-global", "USDT", "fixed", "holdingApi").emptyHoldingEvidence, /Active positions/);
-  assert.equal(platformCapabilities.length / (monitoredAssets.length * 2), 8);
+  assert.equal(platformCapabilities.length / (monitoredAssets.length * 2), 9);
 
   const bybitZeroScopes = authoritativeEmptyHoldingScopeKeys(["bybit-global"]);
   assert.ok(bybitZeroScopes.includes("bybit-global:USDT:flexible"));
@@ -82,23 +82,23 @@ test("each capability scope has endpoint metadata and explicit holding-zero sema
   assert.deepEqual(authoritativeEmptyHoldingScopeKeys(["bybit-eu", "mexc-ph", "mexc-uk"]), []);
 });
 
-test("capability document contains a complete 112-row Markdown matrix with API support before recent results", () => {
+test("capability document contains a complete 128-row Markdown matrix with API support before recent results", () => {
   const load = moduleLoader();
   const { monitoredAssets } = load("@/lib/platform-capabilities");
   const document = readFileSync(new URL("../docs/PLATFORM-CAPABILITIES.md", import.meta.url), "utf8");
-  const section = document.split("## 全量逐项能力表（112 项）")[1]?.split("## 空、部分、失败及目录处理规则")[0] ?? "";
+  const section = document.split("## 全量逐项能力表（128 项）")[1]?.split("## 空、部分、失败及目录处理规则")[0] ?? "";
   const tableRows = [...section.matchAll(/^\|.*\|$/gm)].map((match) =>
     match[0].slice(1, -1).split(/(?<!\\)\|/).map((cell) => cell.replace(/\\\|/g, "|").trim()),
   );
   const headers = tableRows[0] ?? [];
   const dataRows = tableRows.slice(2);
   assert.equal(monitoredAssets.length, 4);
-  assert.equal(dataRows.length, 112);
+  assert.equal(dataRows.length, 128);
   assert.deepEqual(headers.slice(0, 7), ["平台/地区", "币种", "期限", "信息项", "是否支持 API", "最近结果", "最近检查/依据日期"]);
   assert.equal(dataRows.every((row) => row.length === headers.length), true);
   assert.equal(dataRows.every((row) => /^(支持|不支持|待确认)$/.test(row[4])), true);
   assert.deepEqual([...new Set(dataRows.map((row) => row[0]))], [
-    "Binance Global", "Binance Bahrain", "Bybit Global", "Bybit EU", "Bitget", "OKX", "MEXC PH / MEXC UK",
+    "Binance Global", "Binance Bahrain", "Bybit Global", "Bybit EU", "Bitget", "Kraken", "OKX", "MEXC PH / MEXC UK",
   ]);
   assert.doesNotMatch(section, /^\| (?:Binance Global|Binance Bahrain|Bybit Global|Bybit EU|Bitget|OKX)（(?:Global|Bahrain|EU)） \|/m);
   assert.equal(dataRows.filter((row) => row[0].includes("MEXC PH / MEXC UK")).length, 16);
@@ -106,9 +106,9 @@ test("capability document contains a complete 112-row Markdown matrix with API s
   assert.equal(section.includes("UK 官方目录"), true);
   assert.match(section, /依据项目已核验并配置的接口能力[\s\S]*?不会改变这项能力结论/);
   const holdingRows = dataRows.filter((row) => row[3] === "持仓");
-  assert.equal(holdingRows.length, 56);
+  assert.equal(holdingRows.length, 64);
   assert.equal(holdingRows.every((row) => row[4] === "支持"
-    ? row[5] === "完整读取（不展示持仓明细）"
+    ? row[5] === "完整读取（不展示持仓明细）" || (row[0] === "Kraken" && row[5] === "接口已核对（账户结果仅在报告内显示状态）")
     : row[5].includes("未查询：项目无可用接口")), true);
   assert.doesNotMatch(section, /账户结果不公开/);
   assert.match(section, /用于计算收益、额度占用/);
@@ -116,7 +116,7 @@ test("capability document contains a complete 112-row Markdown matrix with API s
   assert.doesNotMatch(document, /Bybit Global USDC 活期持仓曾返回|有数据（\d+ 条，正持仓）/);
 
   const productRows = dataRows.filter((row) => row[3] === "产品/APR");
-  assert.equal(productRows.length, 56);
+  assert.equal(productRows.length, 64);
   assert.doesNotMatch(section, /有数据（\d+ 条）|成功但空＊/);
   assert.match(section, /没有返回该币种产品/);
   assert.match(section, /基础 APR 2\.768876% \+ 0–1,000 USDT 奖励 APR 4%/);

@@ -141,9 +141,9 @@ test("capability probe returns all scopes without exposing holding amounts or cr
   assert.equal(result.dataChangesCommitted, false);
   assert.equal(result.cooldownRecorded, false);
   assert.equal(result.includesHoldingAmounts, false);
-  assert.equal(result.checkedScopeCount, 56);
-  assert.equal(result.checkedItemCount, 112);
-  assert.equal(result.checks.length, 112);
+  assert.equal(result.checkedScopeCount, 64);
+  assert.equal(result.checkedItemCount, 128);
+  assert.equal(result.checks.length, 128);
   assert.deepEqual(result.requestSafety, { requestsStarted: 0, requestLimit: 40, concurrencyLimit: 3, stopReason: null });
   assert.equal(result.checks.every((entry) => entry.platform && entry.region && entry.asset && entry.productType && entry.item && entry.apiSupport && entry.result && entry.api), true);
   assert.equal(json.includes("secret-key"), false);
@@ -447,7 +447,7 @@ test("Cash+ 40084 is scoped to the last quote and leaves the whole report downlo
       cashPlus: () => Response.json({ code: "40084", msg: "private-upstream" }, { status }),
     });
     const report = await run(bitgetCredentials);
-    assert.equal(report.checkedItemCount, 112);
+    assert.equal(report.checkedItemCount, 128);
     assert.equal(report.requestSafety.stopReason, null);
     assert.equal(report.requestSafety.requestsStarted, requests.length);
     assert.deepEqual(report.apiFailureSummary, []);

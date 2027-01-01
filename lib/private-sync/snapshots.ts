@@ -7,6 +7,8 @@ import { fetchPublicRateSnapshot } from "@/lib/live-rates";
 import { diagnosticErrorKind, syncDiagnostic, withSyncPlatform } from "@/lib/sync-diagnostics";
 import { combineApiReadStatuses, safeDiagnostic } from "./status";
 import type { BinanceAccountSnapshot, PrivateResult } from "./types";
+import { fetchKrakenSnapshot } from "@/lib/integrations/kraken";
+import { COINBASE_LENDING_ACCOUNT_ID, fetchCoinbaseLendingHoldings } from "@/lib/integrations/coinbase-lending";
 import { fetchBitgetWalletHolding } from "@/lib/integrations/bitget-wallet";
 
 /** Read all configured platform scopes concurrently; this layer never writes data. */
@@ -15,6 +17,7 @@ export async function fetchPrivateSnapshots(
   wallet?: { address: string } | null,
   // Accounts whose stored credential could not be read; reported as errors, never as not configured.
   unreadable: readonly string[] = [],
+  coinbaseWallet?: { address: string } | null,
 ) {
   const runPrivate = <T,>(platform: string, configured: boolean, task: () => Promise<T>): Promise<PrivateResult<T>> => (
     unreadable.includes(platform) ? unreadablePrivate<T>(platform) : runConfiguredPrivate(platform, configured, task)
@@ -127,7 +130,11 @@ export async function fetchPrivateSnapshots(
     }),
   );
   const walletHoldingJob = runPrivate("bitget-wallet-morph", Boolean(wallet), () => fetchBitgetWalletHolding(wallet!.address));
-  const [publicSnapshot, binanceGlobalResult, binanceBahrainResult, bybitGlobalResult, bitgetResult, okxResult, walletHoldingResult] = await Promise.all([
+  const krakenCredential = credentials.kraken;
+  const krakenJob = runPrivate("kraken", Boolean(krakenCredential), () => fetchKrakenSnapshot(krakenCredential!));
+  const coinbaseJob = runPrivate(COINBASE_LENDING_ACCOUNT_ID, Boolean(coinbaseWallet),
+    () => fetchCoinbaseLendingHoldings(coinbaseWallet!.address));
+  const [publicSnapshot, binanceGlobalResult, binanceBahrainResult, bybitGlobalResult, bitgetResult, okxResult, walletHoldingResult, krakenResult, coinbaseResult] = await Promise.all([
     publicSnapshotPromise,
     binanceGlobalJob,
     binanceBahrainJob,
@@ -135,8 +142,10 @@ export async function fetchPrivateSnapshots(
     bitgetJob,
     okxJob,
     walletHoldingJob,
+    krakenJob,
+    coinbaseJob,
   ]);
-  return { publicSnapshot, binanceGlobalResult, binanceBahrainResult, bybitGlobalResult, bitgetResult, okxResult, walletHoldingResult };
+  return { publicSnapshot, binanceGlobalResult, binanceBahrainResult, bybitGlobalResult, bitgetResult, okxResult, walletHoldingResult, krakenResult, coinbaseResult };
 }
 
 function unreadablePrivate<T>(platform: string): Promise<PrivateResult<T>> {

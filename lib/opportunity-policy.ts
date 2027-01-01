@@ -26,6 +26,7 @@ function productFitsOpportunityTerm(product: Product) {
   if (!productTypeCanBeScreened(product)) return false;
   if (product.productTypeStatus === "missing") return true;
   if (product.productType !== "fixed") return true;
+  if (product.termMonths !== undefined) return false;
   const termDays = productTermDays(product);
   return termDays !== null && termDays <= maximumShortTermDays;
 }
@@ -139,6 +140,6 @@ export function productShouldBeActive(
 function productRateDecisionIsIncomplete(product: Product, threshold: number) {
   if (!productHasComparableApr(product) || product.rateCoverage !== "complete") return true;
   if (product.productType === "fixed" && meetsOpportunityApr(highestProductApr(product), threshold)
-    && productTermDays(product) === null) return true;
+    && product.termMonths === undefined && productTermDays(product) === null) return true;
   return false;
 }

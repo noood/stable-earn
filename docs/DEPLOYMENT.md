@@ -107,3 +107,7 @@ BGW 接入增加 `wallet_configs` 表。新版本的同步流程会读取该表�
 从已有版本升级时，在合并触发自动部署之前备份目标 D1，并执行 [0024 迁移](../drizzle/0024_product_threshold_settings.sql)。核对 `product_threshold_settings` 包含 `user_id` 主键和 `minimum_apr`。迁移只新增账号设置表，已有账户和旧产品快照默认使用 6%。
 
 `wrangler.jsonc` 默认将 `SCHEDULED_SYNC_ENABLED` 设为 `false`，因此不会启用每日队列同步；每日首次打开和手动刷新仍可使用。若要启用定时同步，应先确认 Cloudflare Queues 已创建并绑定，再按自己的请求额度评估后修改该设置并重新部署。
+
+### Coinbase Lending 钱包配置迁移（0025）
+
+升级现有 D1 时，按前文的迁移步骤应用 `0025_coinbase_lending_wallet_configs.sql`，再发布使用新钱包来源的 Worker。迁移新增 Base 钱包配置表，原 Morph 钱包地址留在原表。

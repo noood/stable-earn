@@ -7,7 +7,7 @@ export type CapabilityField = "productApi" | "holdingApi";
 export type EmptyHoldingVerdict = "yes" | "no" | "unverified";
 
 export type CapabilityApiReference = {
-  method: "GET" | null;
+  method: "GET" | "POST" | null;
   path: string | null;
   host: string | null;
   permission: string;
@@ -46,7 +46,7 @@ export type PlatformCapability = {
 
 type AccountRule = {
   accountId: string;
-  exchange: "binance" | "bybit" | "bitget" | "okx" | "mexc";
+  exchange: "binance" | "bybit" | "bitget" | "okx" | "mexc" | "kraken";
   region: "global" | "bahrain" | "eu" | "philippines" | "uk";
   flexible: Rule;
   fixed: Rule;
@@ -127,6 +127,13 @@ const accountRules: AccountRule[] = [
     fixed: rule(allAssets, allAssets, "authenticated", "authenticated", allAssets, allAssets),
   },
   {
+    accountId: "kraken",
+    exchange: "kraken",
+    region: "global",
+    flexible: rule(["USDT", "USDC", "BTC"], ["USDT", "USDC", "BTC"], "authenticated", "authenticated", ["USDT", "USDC", "BTC"], ["USDT", "USDC", "BTC"]),
+    fixed: rule(["USDT", "USDC"], ["USDT", "USDC"], "authenticated", "authenticated", ["USDT", "USDC"], ["USDT", "USDC"]),
+  },
+  {
     accountId: "okx-global",
     exchange: "okx",
     region: "global",
@@ -169,7 +176,7 @@ function expandCapabilities(account: AccountRule): PlatformCapability[] {
   });
 }
 
-/** Complete account × asset × product-type matrix: 8 × 4 × 2 = 64 rows. */
+/** Complete account × asset × product-type matrix: 9 × 4 × 2 = 72 rows. */
 export const platformCapabilities = accountRules.flatMap(expandCapabilities);
 
 export function platformCapability(accountId: string, productType: CapabilityProductType, asset: Asset) {
@@ -231,6 +238,7 @@ export function capabilityApiReference(
       ? ["https://bybit-exchange.github.io/docs/v5/finance/earn/easy-onchain/product-info"]
       : ["https://bybit-exchange.github.io/docs/v5/finance/earn/fixed-saving/product"],
     bitget: ["https://www.bitget.com/docs/catalog/earn-classic-savings/classic-earn-savings"],
+    kraken: ["https://docs.kraken.com/api-reference/earn/list-earn-strategies"],
     okx: ["https://www.okx.com/docs-v5/en/#financial-product"],
     mexc: ["https://www.mexc.com/api-docs/spot-v3/introduction"],
   } as const;
@@ -242,12 +250,15 @@ export function capabilityApiReference(
       ? ["https://bybit-exchange.github.io/docs/v5/finance/earn/easy-onchain/position"]
       : ["https://bybit-exchange.github.io/docs/v5/finance/earn/fixed-saving/position"],
     bitget: ["https://www.bitget.com/docs/catalog/earn-classic-savings/classic-earn-savings"],
+    kraken: ["https://docs.kraken.com/api-reference/earn/list-earn-allocations"],
     okx: ["https://www.okx.com/docs-v5/en/#financial-product-get-savings-balance"],
     mexc: ["https://www.mexc.com/api-docs/spot-v3/introduction"],
   } as const;
   const exchange = capability?.exchange;
   const path = (mode === "unsupported" && exchange !== "bybit") || (accountId === "bybit-eu" && isHolding)
     ? null
+    : exchange === "kraken"
+    ? `/0/private/Earn/${isHolding ? "Allocations" : "Strategies"}`
     : exchange === "binance"
     ? `/sapi/v1/simple-earn/${productType === "flexible" ? "flexible" : "locked"}/${isHolding ? "position" : "list"}`
     : exchange === "bybit"
@@ -259,7 +270,7 @@ export function capabilityApiReference(
         : exchange === "okx" && isHolding && productType === "flexible"
           ? "/api/v5/finance/savings/balance"
           : null;
-  const host = exchange === "binance"
+  const host = exchange === "kraken" && path ? "api.kraken.com" : exchange === "binance"
     ? "api-gcp.binance.com (默认；账号地区路由)"
     : exchange === "bybit"
       ? capability?.region === "eu" ? "api.bybit.eu" : "api.bybit.com / api.bytick.com"
@@ -271,7 +282,7 @@ export function capabilityApiReference(
   const permission = mode === "public"
     ? "公开 API，无需账号密钥"
     : mode === "authenticated"
-      ? exchange === "binance"
+      ? exchange === "kraken" ? "鉴权 API：API Key + Secret；仅 Query Funds" : exchange === "binance"
         ? "鉴权 API：API Key + Secret；只读账户权限（USER_DATA），关闭交易/提现权限"
         : exchange === "bitget"
           ? "鉴权 API：API Key + Secret + Passphrase；只读 Savings/资产权限，关闭交易/提现权限"
@@ -305,6 +316,9 @@ export function capabilityApiReference(
       emptyHoldingEvidence = productType === "flexible"
         ? "Bybit 官方说明 Flexible Saving 持仓响应含 coin、productId、amount，且已全部赎回的 Flexible Saving position 仍会返回；完整读取 nextPageCursor 的所有页并校验身份/金额后，未出现的产品可视为当前持仓为零。"
         : "Bybit 官方说明定期持仓接口只返回 Active positions（已结算的 position 不返回），且 productId、coin、duration、amount 可逐产品识别；完整读取 nextPageCursor 的所有页并校验身份/金额后，未出现的产品可视为当前无活动持仓。";
+    } else if (exchange === "kraken") {
+      emptyHoldingMeansZero = "yes";
+      emptyHoldingEvidence = "仅在策略与持仓分页完整、可识别范围内的产品身份及持仓金额校验通过时，未出现的产品可视为当前无持仓。";
     } else if (exchange === "okx") {
       emptyHoldingMeansZero = "yes";
       emptyHoldingEvidence = "OKX Savings balance 按币种汇总且不返回产品 ID；本项目每个受监控币种只跟踪一条活期产品，因此完整成功回包中未出现该币种时按该产品当前持仓为零。仅在 data 为数组、所有返回行币种可识别、受监控币种没有重复行且金额有效时成立；请求失败或响应不完整时不成立。";
@@ -316,7 +330,7 @@ export function capabilityApiReference(
     }
   }
   return {
-    method: path ? "GET" : null,
+    method: path ? exchange === "kraken" ? "POST" : "GET" : null,
     path,
     host,
     permission,

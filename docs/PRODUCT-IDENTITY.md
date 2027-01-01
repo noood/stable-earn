@@ -41,7 +41,7 @@ bitget-global:USDT:flexible:bg-usdt-standard
 bitget-wallet-morph:2818:0x9131eb40bd0bdce73c72755f1bb2cf39a9453341
 ```
 
-`externalProductId` 为“链 ID:合约地址”，用户钱包地址属于账户配置，不参与产品身份。APR、奖励活动及用户申购时间不进入身份；不同用户的持仓和手动设置仍由用户范围隔离。钱包更换时的数据清理见[数据规则](DATA-STATES.md#bitget-wallet--morph)。
+`externalProductId` 为“链 ID:合约地址”，Coinbase Lending 的 Core 和 High Yield 分别用 `coinbase-lending-base:USDC:flexible:8453:<金库合约地址>` 标识。用户钱包地址属于账户配置，不参与产品身份。APR、奖励活动及用户申购时间不进入身份；不同用户的持仓和手动设置仍由用户范围隔离。钱包更换时的数据清理见[数据规则](DATA-STATES.md#bitget-wallet--morph)。
 
 ### 手动产品
 

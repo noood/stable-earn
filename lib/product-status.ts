@@ -14,6 +14,7 @@ import {
 
 export type ProductInformationIssue =
   | "APR 未获取"
+  | "APY 未获取"
   | "APR 待填写"
   | "阶梯 APR 未获取"
   | "阶梯结构未获取"
@@ -24,6 +25,8 @@ export type ProductInformationIssue =
   | "活动期限未获取"
   | "锁定期限待填写"
   | "锁定期限未获取"
+  | "锁定 APY 未核实"
+  | "到期日未核实"
   | "买入日未获取"
   | "买入日待填写";
 
@@ -55,7 +58,7 @@ export function productInformationIssues(
   const issues: ProductInformationIssue[] = [];
   const apiManaged = product.productDataMode === "api";
 
-  if (product.rateCoverage === "unavailable") issues.push(apiManaged ? "APR 未获取" : "APR 待填写");
+  if (product.rateCoverage === "unavailable") issues.push(apiManaged ? product.rateUnit === "APY" ? "APY 未获取" : "APR 未获取" : "APR 待填写");
   if (product.rateCoverage === "max_only") issues.push("阶梯 APR 未获取");
   if (product.rateCoverage === "partial") issues.push("阶梯结构未获取");
   if (apiManaged && (product.rateCoverage === "base_only" || product.capacityStatus === "unavailable") && !productHasUnknownTierCapacity(product)) {
@@ -69,7 +72,7 @@ export function productInformationIssues(
   const durationRequired = productTypeIsResolved(product)
     && (product.productType === "fixed" || product.manualKind === "limited" || productNeedsManualTerm(product));
   const durationDays = productTermDays(product);
-  if (durationRequired && durationDays === null) {
+  if (durationRequired && durationDays === null && product.termMonths === undefined) {
     const missingTerm = productNeedsManualTerm(product) || !apiManaged ? "待填写" : "未获取";
     const activity = product.manualKind === "limited"
       || (product.productType !== "fixed" && productNeedsManualTerm(product));
@@ -79,6 +82,9 @@ export function productInformationIssues(
     issues.push(apiManaged && apiFieldCapability(product, "purchaseAt") === "supported" ? "买入日未获取" : "买入日待填写");
   }
 
+  if (hasHolding && product.holdingRateStatus === "unverified") {
+    issues.push("锁定 APY 未核实", "到期日未核实");
+  }
   return issues;
 }
 

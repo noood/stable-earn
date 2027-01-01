@@ -7,7 +7,8 @@ import { useTransitionPresence } from "@/app/components/use-transition-presence"
 import { LoadingIcon } from "./loading-icon";
 import type { Account } from "@/lib/domain";
 import { accounts } from "@/lib/seed-data";
-import { apiCheckSuccessFeedbackMs, formatRetryWait, initialApiCheckUiState, parseRetryAfterSeconds, transitionApiCheckUiState } from "@/lib/api-check-ui-state";
+import { apiCheckSuccessFeedbackMs, apiCheckWarning, formatRetryWait, initialApiCheckUiState, parseRetryAfterSeconds, transitionApiCheckUiState } from "@/lib/api-check-ui-state";
+import { earnCheckAccounts, walletSettingsUrl, walletSources, type WalletSource } from "@/lib/platform-display";
 import { normalizeWalletAddress } from "@/lib/wallet-address";
 
 type ApiCredentialSource = {
@@ -94,6 +95,14 @@ function isLocalRateLimitDemoUrl() {
 }
 
 export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boolean; onClose: () => void; onCredentialsRemoved: () => Promise<boolean> }) {
+  const [earnCheckScope] = useState(() => {
+    if (process.env.NODE_ENV !== "development" || typeof window === "undefined"
+      || !["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname)) return null;
+    const scope = new URLSearchParams(window.location.search).get("earnChecks");
+    return scope === "1" ? scope : earnCheckAccounts.find((account) => account.id === scope)?.id ?? null;
+  });
+  const earnChecks = earnCheckScope !== null;
+  const earnCheckPlatform = earnCheckAccounts.find((account) => account.id === earnCheckScope);
   const [status, setStatus] = useState<ApiConfigResult | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [pendingRemoval, setPendingRemoval] = useState<ApiCredentialSource | null>(null);
@@ -108,84 +117,88 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
   const [localRateLimitDemoEnabled, setLocalRateLimitDemoEnabled] = useState(false);
   const [message, setMessage] = useState<CredentialFeedback | null>(null);
   const [statusError, setStatusError] = useState(false);
-  const [walletAddress, setWalletAddress] = useState<string | null | undefined>(undefined);
+  const [walletAddresses, setWalletAddresses] = useState<Partial<Record<WalletSource["id"], string | null>>>({});
   const [walletDraft, setWalletDraft] = useState("");
-  const [editingWallet, setEditingWallet] = useState(false);
-  const [pendingWalletRemoval, setPendingWalletRemoval] = useState(false);
+  const [editingWallet, setEditingWallet] = useState<WalletSource | null>(null);
+  const [pendingWalletRemoval, setPendingWalletRemoval] = useState<WalletSource | null>(null);
   const [removalOpen, setRemovalOpen] = useState(false);
   const [removalError, setRemovalError] = useState<string | null>(null);
   const [walletBusy, setWalletBusy] = useState(false);
-  const [walletLoadError, setWalletLoadError] = useState(false);
+  const [walletLoadErrors, setWalletLoadErrors] = useState<WalletSource["id"][]>([]);
   const [walletMessage, setWalletMessage] = useState<string | null>(null);
   const [walletMessageError, setWalletMessageError] = useState(false);
-  const walletRequestGeneration = useRef(0);
+  const walletRequestGeneration = useRef({ "bitget-wallet-morph": 0, "coinbase-lending-base": 0 });
   const statusRequestGeneration = useRef(0);
   const capabilityCompletionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  async function loadStatus() {
+  const loadStatus = useCallback(async () => {
     const generation = ++statusRequestGeneration.current;
     setStatusError(false);
     try {
-      const response = await fetch("/private/api/credentials", { cache: "no-store" });
+      const response = await fetch(earnChecks ? "/private/api/credentials?scope=earn" : "/private/api/credentials", { cache: "no-store" });
       const result = await readObject(response);
       if (!response.ok || !isApiConfig(result)) throw new Error("status unavailable");
+      if (earnCheckPlatform) result.sources = result.sources.filter((source) => source.id === earnCheckPlatform.id);
       if (generation === statusRequestGeneration.current) setStatus(result);
     } catch {
       if (generation === statusRequestGeneration.current) setStatusError(true);
     }
-  }
+  }, [earnChecks, earnCheckPlatform]);
 
   useEffect(() => {
     if (open) void loadStatus();
     return () => { statusRequestGeneration.current += 1; };
-  }, [open]);
+  }, [open, loadStatus]);
 
   useEffect(() => {
     setLocalRateLimitDemoEnabled(isLocalRateLimitDemoUrl());
   }, []);
 
-  async function loadWallet() {
-    const generation = ++walletRequestGeneration.current;
-    setWalletLoadError(false);
+  const loadWallet = useCallback(async (source: WalletSource) => {
+    const generation = ++walletRequestGeneration.current[source.id];
+    setWalletLoadErrors((errors) => errors.filter((id) => id !== source.id));
     try {
-      const response = await fetch("/private/api/wallet", { cache: "no-store" });
+      const response = await fetch(walletSettingsUrl(source), { cache: "no-store" });
       if (!response.ok) throw new Error("wallet unavailable");
       const result = await response.json() as { address: string | null };
       if (result.address !== null && !normalizeWalletAddress(result.address)) throw new Error("invalid wallet");
-      if (generation !== walletRequestGeneration.current) return;
-      setWalletAddress(result.address);
-      setWalletLoadError(false);
+      if (generation === walletRequestGeneration.current[source.id]) {
+        setWalletAddresses((addresses) => ({ ...addresses, [source.id]: result.address }));
+      }
     } catch {
-      if (generation !== walletRequestGeneration.current) return;
-      setWalletLoadError(true);
+      if (generation === walletRequestGeneration.current[source.id]) setWalletLoadErrors((errors) => [...errors, source.id]);
     }
-  }
+  }, []);
 
   useEffect(() => {
-    if (open) void loadWallet();
-    else walletRequestGeneration.current += 1;
-  }, [open]);
+    const generations = walletRequestGeneration.current;
+    if (open && !earnChecks) {
+      for (const source of walletSources) void loadWallet(source);
+    }
+    return () => {
+      for (const { id } of walletSources) generations[id] += 1;
+    };
+  }, [open, earnChecks, loadWallet]);
 
-  async function changeWallet(remove = false) {
+  async function changeWallet(source: WalletSource, remove = false) {
     const address = remove ? null : normalizeWalletAddress(walletDraft);
     if (!remove && !address) return;
-    walletRequestGeneration.current += 1;
+    walletRequestGeneration.current[source.id] += 1;
     setWalletBusy(true);
     setWalletMessage(null);
     if (remove) setRemovalError(null);
     setWalletMessageError(false);
     const failure = remove ? "钱包移除失败，请稍后重试。" : "钱包保存失败，请稍后重试。";
     try {
-      const result = await submitSettings("/private/api/wallet", {
+      const result = await submitSettings(walletSettingsUrl(source), {
         method: remove ? "DELETE" : "PUT",
         ...(remove ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ address }) }),
       }, failure);
       if (result?.address !== address) throw new Error(remove ? "未能确认钱包地址已移除，请稍后重试。" : "未能确认钱包地址已保存，请稍后重试。");
-      setWalletAddress(address);
+      setWalletAddresses((addresses) => ({ ...addresses, [source.id]: address }));
       setWalletDraft("");
-      setEditingWallet(false);
+      setEditingWallet(null);
       if (remove) setRemovalOpen(false);
-      setWalletLoadError(false);
       setWalletMessage(remove ? "钱包地址已移除。" : "钱包地址已保存；下次刷新将读取此钱包的持仓。");
       if (!await onCredentialsRemoved().catch(() => false)) {
         setWalletMessage(remove ? "钱包已移除，页面数据读取失败，请刷新页面。" : "钱包已保存，页面数据读取失败，请刷新页面。");
@@ -214,10 +227,10 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
   }, [retryWaitSeconds]);
 
   const resetClosedSettings = useCallback(() => {
-    setWalletAddress(undefined);
-    setWalletLoadError(false);
-    setEditingWallet(false);
-    setPendingWalletRemoval(false);
+    setWalletAddresses({});
+    setWalletLoadErrors([]);
+    setEditingWallet(null);
+    setPendingWalletRemoval(null);
     setWalletDraft("");
     setWalletMessage(null);
     setApiKey("");
@@ -236,6 +249,10 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
   }
 
   function confirmConfigured(accountId: string, configured: boolean) {
+    if (earnChecks) {
+      setCapabilityReport(null);
+      setApiCheckState(initialApiCheckUiState);
+    }
     setStatus((current) => current && {
       ...current,
       sources: current.sources.map((source) => source.id === accountId ? { ...source, configured } : source),
@@ -257,7 +274,6 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
       confirmConfigured(selected.id, true);
       clearForm();
       setSelectedId(null);
-      setMessage({ location: "list", text: `${selected.label} 已加密保存到当前邮箱。` });
       await loadStatus();
     } catch (error) {
       setMessage({ location: "form", text: error instanceof Error ? error.message : failureMessage });
@@ -272,7 +288,7 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
 
   const finishRemoval = useCallback(() => {
     setPendingRemoval(null);
-    setPendingWalletRemoval(false);
+    setPendingWalletRemoval(null);
     setRemovalError(null);
   }, []);
 
@@ -286,6 +302,7 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
       confirmConfigured(accountId, false);
       setRemovalOpen(false);
       setMessage({ location: "list", text: `${label} 的 API 配置已移除。` });
+      if (earnChecks && accountId === "coinbase") return;
       const [, refreshed] = await Promise.all([loadStatus(), onCredentialsRemoved().catch(() => false)]);
       if (!refreshed) setMessage({ location: "list", error: true, text: `${label} 的 API 配置已移除，页面数据读取失败，请刷新页面。` });
     } catch (error) {
@@ -297,6 +314,7 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
 
   async function probeCapabilities() {
     if (retryWaitSeconds > 0) return;
+    setMessage((current) => current?.location === "list" && !current.error ? null : current);
     if (capabilityCompletionTimer.current) clearTimeout(capabilityCompletionTimer.current);
     capabilityCompletionTimer.current = null;
     setApiCheckState((current) => transitionApiCheckUiState(current, { type: "start" }));
@@ -305,20 +323,22 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
     setRetryWaitSeconds(0);
     try {
       let result: CapabilityReport;
-      if (localRateLimitDemoEnabled) {
+      if (localRateLimitDemoEnabled && !earnChecks) {
         await new Promise((resolve) => setTimeout(resolve, 250));
         result = {
           generatedAt: new Date().toISOString(),
           dataChangesCommitted: false,
           cooldownRecorded: true,
           includesHoldingAmounts: false,
-          checkedScopeCount: 56,
-          checkedItemCount: 112,
+          checkedScopeCount: 64,
+          checkedItemCount: 128,
           checks: [],
           requestSafety: { requestsStarted: 8, requestLimit: 40, concurrencyLimit: 3, stopReason: "rate_limited", retryAfterSeconds: 292 },
         };
       } else {
-        const response = await fetch("/private/api/diagnostics/platform-capabilities", {
+        const endpoint = "/private/api/diagnostics/platform-capabilities";
+        const query = earnChecks ? "?scope=earn" + (earnCheckPlatform ? "&accountId=" + earnCheckPlatform.id : "") : "";
+        const response = await fetch(endpoint + query, {
           method: "POST",
           cache: "no-store",
         }).catch(() => null);
@@ -339,9 +359,13 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
         setRateLimitDetected(true);
         setRetryWaitSeconds(Math.max(0, result.requestSafety.retryAfterSeconds ?? 60));
       }
-      const partialReport = result.requestSafety?.stopReason != null;
-      setApiCheckState((current) => transitionApiCheckUiState(current, { type: partialReport ? "partial_report" : "report_generated" }));
-      if (!partialReport) {
+      if (result.requestSafety?.stopReason != null) {
+        setApiCheckState((current) => transitionApiCheckUiState(current, { type: "partial_report" }));
+        return;
+      }
+      const warning = apiCheckWarning(result);
+      setApiCheckState((current) => transitionApiCheckUiState(current, { type: "report_generated", warning }));
+      if (!warning) {
         capabilityCompletionTimer.current = setTimeout(() => {
           setApiCheckState((current) => transitionApiCheckUiState(current, { type: "feedback_elapsed" }));
           capabilityCompletionTimer.current = null;
@@ -370,35 +394,43 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
   const probingCapabilities = apiCheckState.phase === "checking";
   const modalBusy = busy || walletBusy || probingCapabilities;
   const retryWaitLabel = formatRetryWait(retryWaitSeconds);
+  const safety = capabilityReport?.requestSafety;
+  const canDownload = capabilityReport && apiCheckState.downloadable && !rateLimitDetected && safety?.stopReason == null;
+  const checkIssue = rateLimitDetected
+    ? `${safety?.rateLimitedPlatform ?? "平台"}限制了请求，${retryWaitSeconds > 0 ? "请在倒计时结束后重试。" : "现在可以重新检测。"}`
+    : safety?.stopReason === "request_limit"
+      ? "已达到单次请求上限，检测已停止。"
+      : apiCheckState.error ?? apiCheckState.warning;
 
   const removalDialog = pendingWalletRemoval ? (
     <ModalFrame key="remove-wallet" compact open={open && removalOpen} ariaLabel="移除钱包地址" title="移除钱包地址" onClose={cancelRemoval} onAfterClose={finishRemoval} busy={walletBusy}>
-      <p className="text-secondary type-body">移除后，Bitget Wallet / Morph 产品会从列表中移除，已同步的当前持仓会清除；产品资料与变更记录保留。重新添加钱包并成功同步后可恢复展示。</p>
-      {removalError && <FeedbackPanel tone="danger" className="mt-4">{removalError}</FeedbackPanel>}
+      <p className="text-secondary type-body">移除后，{pendingWalletRemoval.label} 的产品会从列表中移除，已同步的当前持仓会清除；产品资料与变更记录保留。重新添加钱包并成功同步后可恢复展示。</p>
+      {removalError && <SettingsError className="mt-4">{removalError}</SettingsError>}
       <div className="modal-actions">
         <ActionButton variant="secondary" disabled={walletBusy} onClick={cancelRemoval}>取消</ActionButton>
-        <ActionButton variant="danger" disabled={walletBusy} onClick={() => void changeWallet(true)}>{walletBusy ? "正在移除…" : "确认移除钱包"}</ActionButton>
+        <ActionButton variant="danger" disabled={walletBusy} onClick={() => void changeWallet(pendingWalletRemoval, true)}>{walletBusy ? "正在移除…" : "确认移除钱包"}</ActionButton>
       </div>
     </ModalFrame>
   ) : pendingRemoval ? (
-    <ModalFrame key="remove-api" compact open={open && removalOpen} ariaLabel="移除 API 配置及产品" title="移除 API 配置及产品" onClose={cancelRemoval} onAfterClose={finishRemoval} busy={busy}>
-      <p className="text-secondary type-body">移除后，该账户关联的所有 API 产品都会从列表中移除。已保存的持仓、产品资料和变更记录会保留；同步缓存会清除，之后重新配置并成功同步即可恢复产品。</p>
-      {removalError && <FeedbackPanel tone="danger" className="mt-4">{removalError}</FeedbackPanel>}
+    <ModalFrame key="remove-api" compact open={open && removalOpen} ariaLabel={pendingRemoval.id === "coinbase" ? "移除本地 API 配置" : "移除 API 配置及产品"} title={pendingRemoval.id === "coinbase" ? "移除本地 API 配置" : "移除 API 配置及产品"} onClose={cancelRemoval} onAfterClose={finishRemoval} busy={busy}>
+      <p className="text-secondary type-body">{pendingRemoval.id === "coinbase" ? `将从本机删除 ${pendingRemoval.label} 的检测密钥。交易所中的密钥仍然有效。` : "移除后，该账户关联的所有 API 产品都会从列表中移除。已保存的持仓、产品资料和变更记录会保留；同步缓存会清除，之后重新配置并成功同步即可恢复产品。"}</p>
+      {removalError && <SettingsError className="mt-4">{removalError}</SettingsError>}
       <div className="modal-actions">
         <ActionButton variant="secondary" disabled={busy} onClick={cancelRemoval}>取消</ActionButton>
-        <ActionButton variant="danger" disabled={busy} onClick={() => void remove(pendingRemoval.id, pendingRemoval.label)}>{busy ? "正在移除…" : "移除配置及产品"}</ActionButton>
+        <ActionButton variant="danger" disabled={busy} onClick={() => void remove(pendingRemoval.id, pendingRemoval.label)}>{busy ? "正在移除…" : pendingRemoval.id === "coinbase" ? "确认移除" : "移除配置及产品"}</ActionButton>
       </div>
     </ModalFrame>
   ) : null;
 
   return <>
-    <ModalFrame ariaLabel="数据源设置" title="数据源设置" open={open} inactive={Boolean(pendingRemoval) || pendingWalletRemoval} onClose={onClose} onAfterClose={resetClosedSettings} busy={modalBusy} bodyClassName="api-settings-body space-y-8">
+    <ModalFrame ariaLabel="数据源设置" title="数据源设置" open={open} inactive={Boolean(pendingRemoval || pendingWalletRemoval)} onClose={onClose} onAfterClose={resetClosedSettings} busy={modalBusy} bodyClassName="api-settings-body space-y-8">
       <section>
-        <SectionIntro title="配置 API" description="Key 和 Secret 由服务器加密保存；完整密钥不会返回浏览器。" />
-        {statusError && <FeedbackPanel tone="danger" className="mb-3">配置状态读取失败，请重试。<ActionButton variant="text" size="small" disabled={modalBusy} onClick={() => void loadStatus()}>重试</ActionButton></FeedbackPanel>}
+        <SectionIntro title="配置 API" description={earnChecks ? "Kraken 使用本机的同步密钥，Coinbase 密钥用于只读检测。" : "Key 和 Secret 由服务器加密保存；完整密钥不会返回浏览器。"} />
+        {statusError && <SettingsError className="mb-3">配置状态读取失败。{" "}<ActionButton variant="text-inline" disabled={modalBusy} onClick={() => void loadStatus()}>重试</ActionButton></SettingsError>}
         <div className="api-connection-list">
           {status?.sources.map((source) => {
-            const account = accounts.find((item) => item.id === source.id);
+            const coinbase = source.id === "coinbase";
+            const account = accounts.find((item) => item.id === (coinbase ? "coinbase-lending-base" : source.id));
             const isSelected = selected?.id === source.id;
             const statusLabel = source.configured ? "已配置" : "未配置";
             const statusClass = source.configured ? "status-chip-highlight" : "status-chip-muted";
@@ -409,7 +441,7 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
             };
 
             return (
-              <SourceRow key={source.id} account={account} label={source.label} statusLabel={statusLabel} statusClass={statusClass} description={source.syncDescription} actions={<>
+              <SourceRow key={source.id} account={account ?? { name: source.label, logo: "" }} label={source.label} statusLabel={statusLabel} statusClass={statusClass} description={source.syncDescription} actions={<>
                 {!source.configured && <ActionButton variant="secondary" disabled={modalBusy || isSelected} onClick={openEditor}>添加</ActionButton>}
                 {source.configured && <SourceRowMenu label={source.label} updateLabel="更新 API 配置" removeLabel="移除 API 配置" disabled={modalBusy || isSelected} onUpdate={openEditor} onRemove={() => { setRemovalError(null); setMessage(null); setPendingRemoval(source); setRemovalOpen(true); }} />}
               </>}>
@@ -417,10 +449,24 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
                   <form className="api-credential-form mt-4 space-y-4" onSubmit={(event) => { event.preventDefault(); if (isSelected && !modalBusy) void save(); }} autoComplete="off">
                     <div>
                       <h4 className="type-body font-semibold">配置 {source.label}</h4>
-                      <p className="text-muted type-caption mt-1">只填写只读密钥；交易、转账、申购、赎回和提现权限必须关闭。</p>
+                      <p className="text-muted type-caption mt-1">{coinbase ? "填写完整的 API Key Name 和 ECDSA 私钥，保留私钥的首尾标记。可将下载的 JSON 直接粘贴到第一栏。" : source.id === "kraken" ? "Kraken API 密钥只勾选 Query Funds。" : "只填写只读密钥；交易、转账、申购、赎回和提现权限必须关闭。"}</p>
                     </div>
-                    <SettingsField label="API Key" type="password" value={isSelected ? apiKey : ""} onChange={setApiKey} disabled={modalBusy} />
-                    <SettingsField label="API Secret" type="password" value={isSelected ? apiSecret : ""} onChange={setApiSecret} disabled={modalBusy} />
+                    <SettingsField label={coinbase ? "API Key Name" : "API Key"} type="password" value={isSelected ? apiKey : ""} onChange={setApiKey}
+                      onPaste={coinbase ? (event) => {
+                        const text = event.clipboardData.getData("text").trim();
+                        if (!text.startsWith("{")) return;
+                        event.preventDefault();
+                        const key = parseCoinbaseKey(text);
+                        if (!key) {
+                          clearForm();
+                          setMessage({ location: "form", error: true, text: "无法读取密钥文件，请分别粘贴 API Key Name 和 Private Key。" });
+                          return;
+                        }
+                        setApiKey(key.name);
+                        setApiSecret(key.privateKey);
+                        setMessage(null);
+                      } : undefined} disabled={modalBusy} />
+                    <SettingsField label={earnChecks ? "Private Key" : "API Secret"} type="password" value={isSelected ? apiSecret : ""} onChange={setApiSecret} disabled={modalBusy} />
                     {source.requiresPassphrase && <SettingsField label="Passphrase" type="password" value={isSelected ? passphrase : ""} onChange={setPassphrase} disabled={modalBusy} />}
                     {isSelected && message?.location === "form" && <SettingsError>{message.text}</SettingsError>}
                     <div className="flex justify-end gap-2">
@@ -431,41 +477,58 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
                 </SourceEditor>
               </SourceRow>
             );
-          }) ?? (statusError ? null : <SourceListSkeleton label="正在读取配置状态" rows={6} />)}
+          }) ?? (statusError ? null : <SourceListSkeleton label="正在读取配置状态" rows={earnCheckPlatform ? 1 : earnChecks ? 2 : 6} />)}
           {(status?.manualSources ?? []).map((source) => {
             const account = accounts.find((item) => item.id === source.id);
             return <SourceRow key={source.id} account={account} label={source.label} statusLabel={source.statusLabel ?? "手动维护"} statusClass="status-chip-muted" description={source.syncDescription} />;
           })}
         </div>
-        {message?.location === "list" && <FeedbackPanel tone={message.error ? "danger" : "neutral"} className="mt-3">{message.text}</FeedbackPanel>}
+        {message?.location === "list" && (message.error
+          ? <SettingsError className="mt-3">{message.text}</SettingsError>
+          : <FeedbackPanel className="mt-3">{message.text}</FeedbackPanel>)}
       </section>
-      <section>
+      {!earnChecks && <section>
         <SectionIntro title="钱包地址" description="通过钱包地址同步链上理财持仓。" />
-        {walletLoadError ? <FeedbackPanel tone="danger">钱包配置读取失败。<ActionButton variant="text" size="small" disabled={modalBusy} onClick={() => void loadWallet()}>重试读取钱包</ActionButton></FeedbackPanel>
-          : walletAddress === undefined ? <div className="api-connection-list"><SourceListSkeleton label="正在读取钱包配置" rows={1} showAction /></div>
-          : <div className="api-connection-list"><SourceRow account={accounts.find((account) => account.id === "bitget-wallet-morph")} label="Bitget Wallet" statusLabel={walletAddress ? "已配置" : "未配置"} statusClass={walletAddress ? "status-chip-highlight" : "status-chip-muted"} description="Morph 链" actions={walletAddress
-            ? <SourceRowMenu label="Bitget Wallet" updateLabel="修改钱包" removeLabel="移除钱包" disabled={modalBusy || editingWallet} onUpdate={() => { setWalletDraft(walletAddress); setEditingWallet(true); setWalletMessage(null); }} onRemove={() => { setRemovalError(null); setWalletMessage(null); setPendingWalletRemoval(true); setRemovalOpen(true); }} />
-            : <ActionButton variant="secondary" disabled={modalBusy || editingWallet} onClick={() => { setWalletDraft(""); setEditingWallet(true); setWalletMessage(null); }}>添加</ActionButton>}>
-            <SourceEditor open={editingWallet}>
-              <form className="api-credential-form mt-4 space-y-4" onSubmit={(event) => { event.preventDefault(); if (editingWallet && !modalBusy) void changeWallet(); }} autoComplete="off">
-                <SettingsField label="钱包地址" value={walletDraft} onChange={setWalletDraft} disabled={modalBusy} maxLength={42} placeholder="0x…" />
-                {walletDraft && !normalizeWalletAddress(walletDraft) && <p className="text-danger type-caption">请填写 0x 开头、40 位十六进制字符的钱包地址。</p>}
-                {editingWallet && walletMessage && walletMessageError && <SettingsError>{walletMessage}</SettingsError>}
-                <div className="flex justify-end gap-2"><ActionButton type="button" variant="secondary" disabled={modalBusy} onClick={() => { setEditingWallet(false); setWalletDraft(""); setWalletMessage(null); }}>取消</ActionButton><ActionButton type="submit" disabled={modalBusy || !normalizeWalletAddress(walletDraft)}>{walletBusy ? "正在保存…" : "保存"}</ActionButton></div>
+        <div className="api-connection-list">{walletSources.map((source) => {
+          const address = walletAddresses[source.id];
+          const editing = editingWallet?.id === source.id;
+          if (walletLoadErrors.includes(source.id)) return <SettingsError key={source.id} className="py-4">
+            {source.label} 钱包配置读取失败。{" "}<ActionButton variant="text-inline" disabled={modalBusy} onClick={() => void loadWallet(source)}>重试读取钱包</ActionButton>
+          </SettingsError>;
+          if (address === undefined) return <SourceListSkeleton key={source.id} label={source.id === "bitget-wallet-morph" ? "正在读取钱包配置" : "正在读取 Coinbase Lending 钱包配置"} rows={1} showAction />;
+          const openEditor = () => {
+            setWalletDraft(address ?? "");
+            setEditingWallet(source);
+            setWalletMessage(null);
+          };
+          return <SourceRow key={source.id} account={accounts.find((account) => account.id === source.id)} label={source.label}
+            statusLabel={address ? "已配置" : "未配置"} statusClass={address ? "status-chip-highlight" : "status-chip-muted"}
+            description={source.description} actions={address
+              ? <SourceRowMenu label={source.label} updateLabel="修改钱包" removeLabel="移除钱包" disabled={modalBusy || Boolean(editingWallet)} onUpdate={openEditor} onRemove={() => { setRemovalError(null); setWalletMessage(null); setPendingWalletRemoval(source); setRemovalOpen(true); }} />
+              : <ActionButton variant="secondary" disabled={modalBusy || Boolean(editingWallet)} onClick={openEditor}>添加</ActionButton>}>
+            <SourceEditor open={editing}>
+              <form className="api-credential-form mt-4 space-y-4" onSubmit={(event) => { event.preventDefault(); if (editing && !modalBusy) void changeWallet(source); }} autoComplete="off">
+                <SettingsField label="钱包地址" value={editing ? walletDraft : ""} onChange={setWalletDraft} disabled={modalBusy} maxLength={42} placeholder="0x…" />
+                {editing && walletDraft && !normalizeWalletAddress(walletDraft) && <p className="text-danger type-caption">请填写 0x 开头、40 位十六进制字符的钱包地址。</p>}
+                {editing && walletMessage && walletMessageError && <SettingsError>{walletMessage}</SettingsError>}
+                <div className="flex justify-end gap-2"><ActionButton type="button" variant="secondary" disabled={modalBusy} onClick={() => { setEditingWallet(null); setWalletDraft(""); setWalletMessage(null); }}>取消</ActionButton><ActionButton type="submit" disabled={modalBusy || !normalizeWalletAddress(walletDraft)}>{walletBusy ? "正在保存…" : "保存"}</ActionButton></div>
               </form>
             </SourceEditor>
-          </SourceRow></div>}
-        {walletMessage && !editingWallet && <FeedbackPanel tone={walletMessageError ? "danger" : "neutral"} className="mt-3">{walletMessage}</FeedbackPanel>}
-      </section>
+          </SourceRow>;
+        })}</div>
+        {walletMessage && !editingWallet && (walletMessageError
+          ? <SettingsError className="mt-3">{walletMessage}</SettingsError>
+          : <FeedbackPanel className="mt-3">{walletMessage}</FeedbackPanel>)}
+      </section>}
       <section>
         <div className="api-settings-split-row">
-          <SectionIntro title="API 检测" description="检查交易所接口是否可用、能获取哪些数据，并生成检测报告。" />
+          <SectionIntro title="API 检测" description={earnChecks ? `仅检测已配置的 ${earnCheckPlatform?.label ?? "Kraken 和 Coinbase"}。不会写入产品或持仓，报告不含密钥和持仓金额。` : "检查交易所接口是否可用、能获取哪些数据，并生成检测报告。"} />
           <div className="api-check-actions">
             <ActionButton
               variant="secondary"
               className="api-check-button"
               aria-label={probingCapabilities ? "正在检测 API" : retryWaitSeconds > 0 ? `等待 ${retryWaitLabel} 后可检测` : apiCheckState.phase === "complete" ? "检测完成" : undefined}
-              disabled={modalBusy || retryWaitSeconds > 0}
+              disabled={modalBusy || retryWaitSeconds > 0 || (earnChecks && (Boolean(selected) || !status?.sources.some((source) => source.configured)))}
               onClick={() => void probeCapabilities()}
             >
               {probingCapabilities
@@ -476,30 +539,31 @@ export function ApiSettings({ open, onClose, onCredentialsRemoved }: { open: boo
                   ? <CheckIcon className="api-check-success-icon" />
                   : "检测"}
             </ActionButton>
-            {capabilityReport
-              && apiCheckState.downloadable
-              && !rateLimitDetected
-              && capabilityReport.requestSafety?.stopReason == null && <ActionButton variant="text" size="small" onClick={downloadCapabilityReport}>下载 JSON · {new Date(capabilityReport.generatedAt).toLocaleDateString("zh-CN")}</ActionButton>}
           </div>
         </div>
-        {rateLimitDetected && <FeedbackPanel tone="danger" role="status" className="mt-3">
-          {capabilityReport?.requestSafety
-            ? `已发出 ${capabilityReport.requestSafety.requestsStarted} 次请求，${capabilityReport.requestSafety.rateLimitedPlatform ?? "平台"}限制了检查请求，已停止后续探测，本报告没有完整生成。`
-            : "平台限制了检查请求，已停止后续探测，本次检查没有完整生成。"}{retryWaitSeconds > 0 ? "请等冷却时间结束后再次检测。" : "冷却时间已结束，可以重新检测。"}
+        {(canDownload || checkIssue) && <FeedbackPanel className="mt-3" role={checkIssue && !canDownload && !rateLimitDetected ? "alert" : "status"}>
+          <span className={checkIssue ? "text-danger font-semibold" : "text-muted"}>{checkIssue ?? "检测完成。"}</span>
+          {canDownload && <>{" "}<ActionButton variant="text-inline" onClick={downloadCapabilityReport}>下载 JSON</ActionButton></>}
         </FeedbackPanel>}
-        {!rateLimitDetected && capabilityReport?.requestSafety && <p className="type-caption text-muted mt-3" role="status">
-          {capabilityReport.requestSafety.stopReason === "request_limit"
-            ? `已达到单次 ${capabilityReport.requestSafety.requestLimit} 次请求的保护上限，后续探测已停止；本报告可能不完整。`
-            : `最多 ${capabilityReport.requestSafety.concurrencyLimit} 个只读请求同时进行；本次共发起 ${capabilityReport.requestSafety.requestsStarted} 个请求。`}
-        </p>}
-        {apiCheckState.error && <FeedbackPanel tone="danger" className="mt-3">{apiCheckState.error}</FeedbackPanel>}
       </section>
     </ModalFrame>
     {removalDialog}
   </>;
 }
 
-type SourceSummaryProps = { account?: Account; label: string; statusLabel: string; statusClass: string; description: string };
+function parseCoinbaseKey(text: string) {
+  try {
+    const data: unknown = JSON.parse(text);
+    if (isObject(data) && typeof data.name === "string" && typeof data.privateKey === "string") {
+      return { name: data.name.trim(), privateKey: data.privateKey.trim() };
+    }
+  } catch {
+    // Never include clipboard data or parsing exceptions in the error message.
+  }
+  return null;
+}
+
+type SourceSummaryProps = { account?: Pick<Account, "name" | "logo">; label: string; statusLabel: string; statusClass: string; description: string };
 
 function SourceRow({ actions, children, ...summary }: SourceSummaryProps & { actions?: ReactNode; children?: ReactNode }) {
   return <div className="api-connection-row"><div className="flex items-center justify-between gap-6"><SourceSummary {...summary} />{actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}</div>{children}</div>;
@@ -553,8 +617,8 @@ function SourceRowMenu({ label, updateLabel, removeLabel, disabled, onUpdate, on
   );
 }
 
-function SettingsError({ children }: { children: string }) {
-  return <p className="type-caption text-danger font-semibold" role="alert">{children}</p>;
+function SettingsError({ children, className = "" }: { children: ReactNode; className?: string }) {
+  return <p className={`type-caption text-danger font-semibold ${className}`} role="alert">{children}</p>;
 }
 
 function SettingsField({ label, value, onChange, type = "text", ...inputProps }: { label: string; value: string; onChange: (value: string) => void } & Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "className">) {

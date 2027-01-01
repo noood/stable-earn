@@ -1294,6 +1294,8 @@ function HeaderMenu({ userEmail, editing, refreshDisabled, retrySavedData, manua
   calculatorButton: React.ReactNode;
 }) {
   const menuRef = useDismissibleDetails();
+  // Keep the open menu stable while the session request is still pending.
+  const [menuEmail, setMenuEmail] = useState<string | null>(null);
   const [logoutPending, setLogoutPending] = useState(false);
   const [logoutFailed, setLogoutFailed] = useState(false);
   const refreshTooltip = manualRefreshing ? "正在刷新…"
@@ -1343,9 +1345,11 @@ function HeaderMenu({ userEmail, editing, refreshDisabled, retrySavedData, manua
     </InfoTooltip>
     {calculatorButton}
     <details ref={menuRef} className="action-menu relative">
-      <summary className="icon-button nav-icon-button action-menu-trigger list-none" aria-label="更多操作"><NavigationMoreIcon /></summary>
+      <summary className="icon-button nav-icon-button action-menu-trigger list-none" aria-label="更多操作" onClick={() => {
+        if (!menuRef.current?.open) setMenuEmail(userEmail);
+      }}><NavigationMoreIcon /></summary>
       <div className="surface-popover action-menu-popover popover-motion popover-slide">
-        {userEmail && <div className="menu-account"><p className="menu-account-label">当前账号</p><p className="menu-account-value" title={userEmail}>{userEmail}</p></div>}
+        {menuEmail && <div className="menu-account"><p className="menu-account-label">当前账号</p><p className="menu-account-value" title={menuEmail}>{menuEmail}</p></div>}
         <button type="button" onClick={(event) => closeMenu(event, onApiSettings)} className="menu-item">数据源设置</button>
         <button type="button" aria-haspopup="dialog" onClick={(event) => closeMenu(event, onProductThresholdSettings)} className="menu-item">产品门槛设置</button>
         <form action="/logout" method="post" onSubmit={submitLogout}>

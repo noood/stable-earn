@@ -16,6 +16,8 @@ import { binanceScopes, buildFailures, buildNote, productHoldingSyncState, resol
 import { fetchPrivateSnapshots } from "./snapshots";
 import { loadProductThreshold } from "@/lib/product-threshold";
 import { loadWalletConfig } from "@/lib/wallet-config";
+import { COINBASE_LENDING_ACCOUNT_ID } from "@/lib/integrations/coinbase-lending";
+import { coinbaseLendingRates, coinbaseVaultProducts } from "@/lib/wallet-products";
 import { bitgetWalletRate } from "@/lib/bitget-wallet-product";
 import { BGW_ACCOUNT_ID, BGW_IDENTITY_KEY } from "@/lib/integrations/bitget-wallet";
 
@@ -25,14 +27,31 @@ export async function buildPrivatePayload(
   userId: string,
   cached: SyncCacheRecord<PrivateProductsPayload> | null,
 ): Promise<PrivatePayloadBuild> {
-  const [{ credentials, unreadable }, wallet, productThreshold] = await Promise.all([
-    loadCredentialState(db, userId), loadWalletConfig(db, userId), loadProductThreshold(db, userId),
+  const [{ credentials, unreadable }, wallet, coinbaseWallet, productThreshold] = await Promise.all([
+    loadCredentialState(db, userId),
+    loadWalletConfig(db, userId),
+    loadWalletConfig(db, userId, COINBASE_LENDING_ACCOUNT_ID),
+    loadProductThreshold(db, userId),
   ]);
-  const { publicSnapshot, binanceGlobalResult, binanceBahrainResult, bybitGlobalResult, bitgetResult, okxResult, walletHoldingResult } = await fetchPrivateSnapshots(credentials, wallet, unreadable);
+  const snapshots = await fetchPrivateSnapshots(credentials, wallet, unreadable, coinbaseWallet);
+  const { publicSnapshot, binanceGlobalResult, binanceBahrainResult, bybitGlobalResult,
+    bitgetResult, okxResult, walletHoldingResult, krakenResult, coinbaseResult } = snapshots;
   const walletHolding = walletHoldingResult?.snapshot ?? null;
   const walletChain = "Morph";
-  const configuredWalletChains = wallet ? [walletChain] : [];
+  const configuredWalletChains = [...(wallet ? [walletChain] : []), ...(coinbaseWallet ? ["Base"] : [])];
   const walletFailures = wallet && !walletHolding ? [`Bitget Wallet · ${walletChain}（持仓接口读取失败）`] : [];
+  const coinbaseHoldings = coinbaseResult.snapshot ?? {};
+  const failedVaults = coinbaseWallet ? coinbaseVaultProducts.filter(({ id }) => !coinbaseHoldings[id]) : [];
+  if (failedVaults.length === coinbaseVaultProducts.length) {
+    walletFailures.push("Coinbase Lending · Base 持仓");
+  } else {
+    walletFailures.push(...failedVaults.map(({ label }) => `Coinbase Lending · ${label} 持仓`));
+  }
+  const kraken = krakenResult.snapshot;
+  const krakenStatuses = kraken ? [kraken.sync.productStatus, kraken.sync.holdingStatus] : [];
+  const krakenStatus: PrivateStatus = !kraken ? krakenResult.status
+    : krakenStatuses.every((status) => status === "complete") ? "synced"
+      : krakenStatuses.every((status) => status === "error") ? "error" : "partial";
   const okxInvalidAssets = okxResult.snapshot?.invalidAssets ?? [];
   const okxSnapshotIncomplete = okxResult.status === "synced"
     && okxResult.snapshot?.snapshotComplete !== true;
@@ -85,7 +104,9 @@ export async function buildPrivatePayload(
     ...(binanceBahrain?.rates ?? []),
     ...(bybitGlobal?.rates ?? []),
     ...(bitget?.rates ?? []),
+    ...(kraken?.rates ?? []),
     ...(wallet ? [bitgetWalletRate()] : []),
+    ...(coinbaseWallet ? coinbaseLendingRates() : []),
   ];
   // BGW APR is maintained in user overrides, not fetched or cached rates.
   // Discard obsolete automatic values instead of restoring their old source.
@@ -114,7 +135,7 @@ export async function buildPrivatePayload(
     ...freshRates.flatMap((rate) => {
       if (rate.productDataMode === "manual" || !rate.catalog) return [];
       const fields = rate.rateCoverage === "unavailable"
-        ? ["APR 未获取"]
+        ? [`${rate.rateUnit ?? "APR"} 未获取`]
         : rate.rateCoverage === "partial" ? ["阶梯结构未获取"]
           : rate.rateCoverage === "base_only" ? ["首档额度未获取"]
             : rate.tiers?.some((tier) => tier.max === null && tier.maxStatus !== "unlimited")
@@ -136,7 +157,12 @@ export async function buildPrivatePayload(
     ...(bybitGlobal?.holdings ?? {}),
     ...(bitget?.holdings ?? {}),
     ...(okxResult.snapshot?.holdings ?? {}),
+    ...(kraken?.holdings ?? {}),
     ...(walletHolding ? { [BGW_IDENTITY_KEY]: walletHolding.amount } : {}),
+    ...Object.fromEntries(coinbaseVaultProducts.flatMap(({ id, identityKey }) => {
+      const holding = coinbaseHoldings[id];
+      return holding ? [[identityKey, holding.amount]] : [];
+    })),
   };
   const freshHoldingPositions = [
     ...(binanceGlobal?.positions ?? []).map((position) => ({ ...position, accountId: "binance-global" })),
@@ -168,6 +194,7 @@ export async function buildPrivatePayload(
   ].filter((accountId): accountId is string => Boolean(accountId));
   const completeScopeKeys = [
     ...authoritativeEmptyHoldingScopeKeys(completeAccountIds),
+    ...(kraken?.sync.completeScopeKeys ?? []),
     ...(walletHolding ? [platformCapabilityScopeKey(BGW_ACCOUNT_ID, "USDC", "flexible")] : []),
   ];
   // Catalog zero/absence evidence must stay inside the configured asset ×
@@ -247,10 +274,17 @@ export async function buildPrivatePayload(
       updatedAt: positionUpdatedAt,
     }];
   });
+  for (const position of kraken?.positions ?? []) {
+    const productId = normalizeCatalogHoldingId(position.productId, activeProductIds, catalogProductIds);
+    if (activeProductIds.has(productId)) normalizedHoldingPositions.push({ ...position, productId });
+  }
   const holdingPositions = mergeHoldingPositions(
-    cached?.payload?.holdingPositions ?? [],
+    (cached?.payload?.holdingPositions ?? []).filter((position) => {
+      if (position.accountId !== "kraken" && catalogProductAccounts[position.productId] !== "kraken") return true;
+      return !Object.hasOwn(normalizedFreshHoldings, position.productId);
+    }),
     normalizedHoldingPositions,
-    // Position details currently come only from Binance's locked endpoint.
+    // Binance's locked endpoint replaces its position details at the account level.
     // An unrelated product/flexible failure must not retain redeemed positions
     // beside this endpoint's complete replacement (including an empty list).
     new Set([
@@ -266,9 +300,20 @@ export async function buildPrivatePayload(
     bybitGlobal: bybitGlobalStatus,
     bitget: bitgetStatus,
     okx: okxStatus,
+    kraken: krakenStatus,
   };
   const holdingSyncStates: Record<string, HoldingSyncState> = Object.fromEntries(catalog.products.flatMap((product) => {
     if (product.accountId === BGW_ACCOUNT_ID) return [[product.id, walletHoldingResult?.status ?? "not_configured"] as const];
+    if (product.accountId === COINBASE_LENDING_ACCOUNT_ID) {
+      const vault = coinbaseVaultProducts.find(({ identityKey }) => identityKey === product.identityKey);
+      const state = !coinbaseWallet ? "not_configured" : vault && coinbaseHoldings[vault.id] ? "synced" : "error";
+      return [[product.id, state] as const];
+    }
+    if (product.accountId === "kraken") {
+      const holdingStatus = freshHoldingProductIds.has(product.id) ? "synced"
+        : kraken?.sync.holdingStatus === "error" ? "error" : kraken ? "partial" : krakenResult.status;
+      return [[product.id, holdingStatus] as const];
+    }
     const state = productHoldingSyncState(product, privateStatus, {
       "binance-global": binanceGlobal,
       "binance-bahrain": binanceBahrain,
@@ -282,6 +327,7 @@ export async function buildPrivatePayload(
     bybitGlobal: bybitGlobalDiagnostic,
     bitget: bitgetDiagnostic,
     okx: okxDiagnostic,
+    kraken: krakenResult.diagnostic,
   };
   const configuredError = Object.values(privateStatus).some((status) => status === "error" || status === "partial") || walletFailures.length > 0;
   const holdingFallbacks = Object.fromEntries(Object.entries(cachedHoldingTimes(
@@ -292,11 +338,13 @@ export async function buildPrivatePayload(
   ))
     .map(([productId, time]) => [normalizeCatalogHoldingId(productId, activeProductIds, catalogProductIds), time])
     .filter(([productId]) => activeProductIds.has(productId) && !freshHoldingProductIds.has(productId)));
-  const successfulPrivateJobs = Object.values(privateStatus).filter((status) => status === "synced" || status === "partial").length + (walletHolding ? 1 : 0);
+  const successfulPrivateJobs = Object.values(privateStatus).filter((status) => status === "synced" || status === "partial").length + (walletHolding ? 1 : 0) + Object.keys(coinbaseHoldings).length;
   // Log before the all-failed throw, which deliberately preserves the old cache.
   syncDiagnostic("sync_platforms", {
     ...privateStatus,
     walletHolding: walletHoldingResult?.status ?? "not_configured",
+    coinbaseWalletHolding: !coinbaseWallet ? "not_configured" : failedVaults.length === 0
+      ? "synced" : failedVaults.length === coinbaseVaultProducts.length ? "error" : "partial",
     publicOutcome: publicFailures.length ? "error" : publicPartials.length ? "partial" : publicRates.length ? "returned" : "empty",
     publicEmptyScopes: publicEmpty,
     ...(bitget ? {
@@ -320,6 +368,10 @@ export async function buildPrivatePayload(
   const failures = [...buildFailures(privateStatus, privateDiagnostics, publicFailures, publicPartials), ...walletFailures];
   const holdingFetchedAt = Object.fromEntries(Object.entries(cached?.payload?.holdingFetchedAt ?? {}).filter(([id]) => activeProductIds.has(id)));
   if (walletHolding) holdingFetchedAt[normalizeCatalogHoldingId(BGW_IDENTITY_KEY, activeProductIds, catalogProductIds)] = walletHolding.updatedAt;
+  for (const { id, identityKey } of coinbaseVaultProducts) {
+    const holding = coinbaseHoldings[id];
+    if (holding) holdingFetchedAt[normalizeCatalogHoldingId(identityKey, activeProductIds, catalogProductIds)] = holding.updatedAt;
+  }
   const fallbackNote = partial && cached?.updatedAt
     ? `未成功更新的项目沿用 ${formatCacheTime(cached.updatedAt)} 的最近一次成功数据。`
     : "";

@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import type { D1Database } from "@cloudflare/workers-types";
-import { accountDisplayNames } from "./platform-display";
+import { accountDisplayNames, type earnCheckAccounts } from "./platform-display";
 
 type StoredCredential = {
   apiKey: string;
@@ -11,18 +11,21 @@ type StoredCredential = {
 export const credentialAccounts = [
   { id: "binance-global", label: accountDisplayNames["binance-global"], requiresPassphrase: false, syncDescription: "自动同步四种资产的活期、定期产品、APR 与持仓" },
   { id: "binance-bahrain", label: accountDisplayNames["binance-bahrain"], requiresPassphrase: false, syncDescription: "自动同步四种资产的活期、定期产品、APR 与持仓" },
-  { id: "bybit-global", label: accountDisplayNames["bybit-global"], requiresPassphrase: false, syncDescription: "产品 APR 由公开 API 提供（活期 USDT、USDC、BTC；定期四种资产）；持仓自动同步" },
+  { id: "bybit-global", label: accountDisplayNames["bybit-global"], requiresPassphrase: false, syncDescription: "自动同步持仓；产品 APR 由公开 API 提供（活期包括 USDT、USDC 和 BTC；定期包括四种资产）" },
   { id: "bitget-global", label: accountDisplayNames["bitget-global"], requiresPassphrase: true, syncDescription: "自动同步四种资产的活期、定期产品、APR 与持仓" },
-  { id: "okx-global", label: accountDisplayNames["okx-global"], requiresPassphrase: true, syncDescription: "同步 USDT、USDC、BTC 活期持仓；产品类型、APR 与额度手动维护" },
+  { id: "kraken", label: accountDisplayNames.kraken, requiresPassphrase: false, syncDescription: "自动同步活期、定期产品、APY 与持仓（活期包括 USDT、USDC 和 BTC；定期包括 USDT 和 USDC）" },
+  { id: "okx-global", label: accountDisplayNames["okx-global"], requiresPassphrase: true, syncDescription: "自动同步 USDT、USDC 和 BTC 的活期持仓；产品类型、APR 与额度手动维护" },
 ] as const;
 
 export const manualDataAccounts = [
-  { id: "bybit-eu", label: accountDisplayNames["bybit-eu"], statusLabel: "手动维护", syncDescription: "产品 APR 由公开 API 提供（活期 USDT、USDC、BTC；定期四种资产）；持仓需手动维护" },
+  { id: "bybit-eu", label: accountDisplayNames["bybit-eu"], statusLabel: "手动维护", syncDescription: "产品 APR 由公开 API 提供（活期包括 USDT、USDC 和 BTC；定期包括四种资产）；持仓需手动维护" },
   { id: "mexc-ph", label: accountDisplayNames["mexc-ph"], syncDescription: "产品信息与持仓需要手动维护" },
   { id: "mexc-uk", label: accountDisplayNames["mexc-uk"], syncDescription: "产品信息与持仓需要手动维护" },
 ] as const;
 
 export type CredentialAccountId = typeof credentialAccounts[number]["id"];
+
+type StoredAccountId = CredentialAccountId | (typeof earnCheckAccounts)[number]["id"];
 
 type CredentialRow = { account_id: string; ciphertext: string; iv: string };
 type EncryptionEnv = Cloudflare.Env & { CREDENTIAL_ENCRYPTION_KEY?: string };
@@ -44,7 +47,7 @@ export async function loadCredentials(db: D1Database, userId: string) {
     .prepare("SELECT account_id, ciphertext, iv FROM exchange_credentials WHERE user_id = ?")
     .bind(userId)
     .all<CredentialRow>();
-  const entries = await Promise.all(result.results.map(async (row) => [
+  const entries = await Promise.all(result.results.filter((row) => credentialAccount(row.account_id)).map(async (row) => [
     row.account_id,
     await decryptCredential(userId, row.account_id, row.ciphertext, row.iv),
   ] as const));
@@ -65,17 +68,18 @@ export async function loadCredentialsSettled(db: D1Database, userId: string, acc
   const unreadable: CredentialAccountId[] = [];
   await Promise.all(result.results.map(async (row) => {
     const account = credentialAccount(row.account_id);
+    if (!account) return;
     try {
       const credential = await decryptCredential(userId, row.account_id, row.ciphertext, row.iv);
-      if (account) credentials[account.id] = credential;
+      credentials[account.id] = credential;
     } catch {
-      if (account) unreadable.push(account.id);
+      unreadable.push(account.id);
     }
   }));
   return { credentials, unreadable };
 }
 
-export async function loadCredential(db: D1Database, userId: string, accountId: CredentialAccountId) {
+export async function loadCredential(db: D1Database, userId: string, accountId: StoredAccountId) {
   const row = await db
     .prepare("SELECT account_id, ciphertext, iv FROM exchange_credentials WHERE user_id = ? AND account_id = ?")
     .bind(userId, accountId)
@@ -86,7 +90,7 @@ export async function loadCredential(db: D1Database, userId: string, accountId: 
 export async function prepareSaveCredential(
   db: D1Database,
   userId: string,
-  accountId: CredentialAccountId,
+  accountId: StoredAccountId,
   credential: StoredCredential,
 ) {
   const encrypted = await encryptCredential(userId, accountId, credential);
@@ -98,7 +102,7 @@ export async function prepareSaveCredential(
     .bind(userId, accountId, encrypted.ciphertext, encrypted.iv, updatedAt);
 }
 
-export function prepareDeleteCredential(db: D1Database, userId: string, accountId: CredentialAccountId) {
+export function prepareDeleteCredential(db: D1Database, userId: string, accountId: StoredAccountId) {
   return db.prepare("DELETE FROM exchange_credentials WHERE user_id = ? AND account_id = ?")
     .bind(userId, accountId);
 }

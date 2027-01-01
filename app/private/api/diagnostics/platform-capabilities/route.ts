@@ -1,20 +1,32 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { NextResponse } from "next/server";
-import { credentialAccounts, loadCredentialsSettled } from "@/lib/credentials";
+import { credentialAccounts, loadCredential, loadCredentialsSettled } from "@/lib/credentials";
 import { getDatabase, getUserIdentity } from "@/lib/db";
 import { isAsset } from "@/lib/domain";
 import { probePlatformCapabilities, type CapabilityProbeScope } from "@/lib/platform-capability-probe";
-import { isSameOriginMutation, privateResponseHeaders } from "@/lib/request-security";
+import { earnCheckAccounts } from "@/lib/platform-display";
+import { probeEarnCapabilities, type EarnCheckAccountId } from "@/lib/earn-check";
+import { isLocalDevelopmentRequest, isSameOriginMutation, privateResponseHeaders } from "@/lib/request-security";
 
 export const dynamic = "force-dynamic";
 
 const activeCapabilityProbes = new Map<string, { key: string; promise: ReturnType<typeof runCapabilityProbe> }>();
 const fallbackCooldownSeconds = 60;
 
+type ProbeScope = CapabilityProbeScope | { earn: true; accountId?: EarnCheckAccountId };
+
 // An invalid narrow query must never fall back to an all-platform scan.
-function requestedScope(params: URLSearchParams): CapabilityProbeScope | undefined | null {
+function requestedScope(request: Request): ProbeScope | undefined | null {
+  const params = new URL(request.url).searchParams;
+  if (params.get("scope") === "earn") {
+    if (!isLocalDevelopmentRequest(request)) return null;
+    if (params.size === 1) return { earn: true };
+    const account = earnCheckAccounts.find((item) => item.id === params.get("accountId"));
+    return params.size === 2 && account ? { earn: true, accountId: account.id } : null;
+  }
   if (!params.size) return undefined;
   const accountId = params.get("accountId");
+  if (accountId === "kraken" && params.size === 1) return { accountId };
   if (accountId !== "bitget-global" || params.getAll("accountId").length !== 1) return null;
   if (params.size === 1) return { accountId };
   if (params.size !== 2) return null;
@@ -24,7 +36,21 @@ function requestedScope(params: URLSearchParams): CapabilityProbeScope | undefin
   return null;
 }
 
-async function runCapabilityProbe(userId: string, db: D1Database, scope?: CapabilityProbeScope) {
+async function runCapabilityProbe(userId: string, db: D1Database, scope?: ProbeScope) {
+  if (scope && "earn" in scope) {
+    const saved: Parameters<typeof probeEarnCapabilities>[0] = {};
+    for (const { id, label } of earnCheckAccounts) {
+      if (scope.accountId && id !== scope.accountId) continue;
+      try {
+        const credential = await loadCredential(db, userId, id);
+        if (credential) saved[id] = credential;
+      } catch {
+        return { error: `${label} 本地凭证无法读取，请重新配置。`, status: 409 };
+      }
+    }
+    if (!Object.keys(saved).length) return { error: "请先添加 Kraken 或 Coinbase 的只读密钥。", status: 400 };
+    return probeEarnCapabilities(saved, scope.accountId);
+  }
   const { credentials, unreadable } = scope
     ? await loadCredentialsSettled(db, userId, scope.accountId)
     : await loadCredentialsSettled(db, userId);
@@ -42,7 +68,7 @@ async function runCapabilityProbe(userId: string, db: D1Database, scope?: Capabi
   return probePlatformCapabilities(credentials, scope);
 }
 
-function getOrStartCapabilityProbe(userId: string, db: D1Database, scope?: CapabilityProbeScope) {
+function getOrStartCapabilityProbe(userId: string, db: D1Database, scope?: ProbeScope) {
   const key = JSON.stringify(scope ?? null);
   const active = activeCapabilityProbes.get(userId);
   if (active) return active.key === key ? active.promise : { error: "已有其他范围的 API 检测正在进行，请稍后再试。", status: 409 };
@@ -68,7 +94,7 @@ export async function POST(request: Request) {
   if (!identity) return NextResponse.json({ error: "请先登录。" }, { status: 401, headers: privateResponseHeaders });
   if (!isSameOriginMutation(request)) return NextResponse.json({ error: "请求来源无效。" }, { status: 403, headers: privateResponseHeaders });
 
-  const scope = requestedScope(new URL(request.url).searchParams);
+  const scope = requestedScope(request);
   if (scope === null) return NextResponse.json({ error: "API 检测范围无效。" }, { status: 400, headers: privateResponseHeaders });
 
   try {

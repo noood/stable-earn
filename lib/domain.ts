@@ -3,8 +3,8 @@ export type Asset = typeof assets[number];
 export function isAsset(value: unknown): value is Asset {
   return (assets as readonly unknown[]).includes(value);
 }
-type Exchange = "binance" | "bybit" | "bitget" | "bitget-wallet" | "okx" | "mexc";
-type Region = "global" | "bahrain" | "eu" | "philippines" | "uk" | "morph";
+type Exchange = "binance" | "bybit" | "bitget" | "bitget-wallet" | "okx" | "mexc" | "kraken" | "coinbase-lending";
+type Region = "global" | "bahrain" | "eu" | "philippines" | "uk" | "morph" | "base";
 
 export type Account = {
   id: string;
@@ -19,6 +19,8 @@ type Tier = {
   min: number;
   max: number | null;
   apr: number;
+  /** Original compounded rate as a percentage when the source quotes APY. */
+  apy?: number;
   /** Set only after the adapter or a manual setting confirms this tier is open-ended; null alone is unknown. */
   maxStatus?: "unlimited";
 };
@@ -60,6 +62,11 @@ export type Product = {
   /** Whether the product category is backed by a source, missing, or user-selected. */
   productTypeStatus?: ProductTypeStatus;
   termDays?: number;
+  termMonths?: number;
+  rateUnit?: "APY";
+  /** A current quote alone does not establish the rate on an existing holding. */
+  holdingRateStatus?: "unverified";
+  productVariant?: "Core" | "High Yield";
   minimumAmount?: number;
   subscriptionStartsAt?: string;
   subscriptionEndsAt?: string;

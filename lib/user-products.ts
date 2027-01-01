@@ -20,7 +20,7 @@ export type UserProductRow = {
   term_days: number | null;
 };
 
-const validAccountIds = new Set(accounts.filter((account) => account.exchange !== "bitget-wallet").map((account) => account.id));
+const validAccountIds = new Set(accounts.filter((account) => account.exchange !== "bitget-wallet" && account.exchange !== "coinbase-lending").map((account) => account.id));
 const validAssets = new Set<Asset>(assets);
 const validKinds = new Set<UserProductInput["manualKind"]>(["flexible", "fixed", "limited"]);
 

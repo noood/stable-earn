@@ -42,9 +42,10 @@ export function rateHeadlineFor(product: Product, apiManaged = product.productDa
   const label = maximumOnly ? "官网最高" : capacityLabel;
   const apr = product.tiers[0]?.apr;
   if (product.rateCoverage === "unavailable" || product.aprStatus === "unavailable" || !Number.isFinite(apr)) {
-    return { label, value: apiManaged ? "APR 未获取" : "APR 待填写" };
+    return { label, value: apiManaged ? `${product.rateUnit ?? "APR"} 未获取` : "APR 待填写" };
   }
-  const value = `${apr.toFixed(2)}%`;
+  const apy = product.rateUnit === "APY" ? product.tiers[0]?.apy : undefined;
+  const value = apy !== undefined ? `${apy.toFixed(2)}% APY` : `${apr.toFixed(2)}%`;
   return maximumOnly ? { label, apr, value, valuePrefix: "最高" } : { label, apr, value };
 }
 
