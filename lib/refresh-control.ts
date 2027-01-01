@@ -19,6 +19,21 @@ export async function acquireRefresh(db: D1Database, userId: string) {
   return row ? token : null;
 }
 
+/** A browser pair may join its active account lease. A finished pair cannot reopen the same lease. */
+export async function acquireBrowserRefresh(db: D1Database, userId: string, token: string) {
+  const now = Date.now();
+  const row = await db.prepare(`INSERT INTO refresh_control (user_id, lease_token, lease_until)
+    VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET
+      lease_until = CASE WHEN refresh_control.lease_token = excluded.lease_token
+        THEN refresh_control.lease_until ELSE excluded.lease_until END,
+      lease_token = excluded.lease_token
+    WHERE (refresh_control.lease_token IS NOT excluded.lease_token AND refresh_control.lease_until <= ?)
+      OR (refresh_control.lease_token = excluded.lease_token AND refresh_control.lease_until > ?)
+    RETURNING lease_until`).bind(userId, token, now + SYNC_ATTEMPT_WINDOW_MS, now, now)
+    .first<{ lease_until: number }>();
+  return row ? { token, startedAt: row.lease_until - SYNC_ATTEMPT_WINDOW_MS } : null;
+}
+
 /** Block new refreshes while changing credentials and revoke an in-flight refresh. */
 export async function supersedeRefreshForCredentialChange(db: D1Database, userId: string) {
   const token = `credentials:${crypto.randomUUID()}`;

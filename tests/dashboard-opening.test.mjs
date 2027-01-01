@@ -7,6 +7,7 @@ import { moduleLoader } from "./helpers/load-ts.mjs";
 const { dashboardReadState } = moduleLoader()("@/lib/sync-notice");
 const { formatStartupRequestTiming } = moduleLoader()("@/lib/startup-timing-format");
 const { coinbaseLendingRemainingCapacity } = moduleLoader()("@/lib/opportunity-policy");
+const { fetchBrowserRefresh, browserRefreshGroupHeader, browserRefreshResultHeader } = moduleLoader()("@/lib/browser-refresh");
 const source = ts.createSourceFile("dashboard.tsx", readFileSync(new URL("../app/components/dashboard/dashboard.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const functions = [];
 function visit(node) {
@@ -36,6 +37,7 @@ async function open({ personalFailure = false, cacheFailure = false, dailyFailur
     lastProductRequestAtRef: { current: null },
     formatStartupRequestTiming,
     coinbaseLendingRemainingCapacity,
+    fetchBrowserRefresh,
     holdingsRef: { current: {} }, productOverridesRef: { current: {} }, manualProductsRef: { current: [] }, hiddenProductIdsRef: { current: [] },
     personalDataReadyRef: { current: false }, personalDataLoadingRef: { current: false },
     dailyRefreshPendingRef: { current: daily }, refreshInFlightRef: { current: false }, productRequestGenerationRef: { current: 0 },
@@ -52,8 +54,11 @@ async function open({ personalFailure = false, cacheFailure = false, dailyFailur
         return { ok: true, json: async () => ({}) };
       }
       if ((url === "/holdings" && personalFailure) || (url === "/products" && cacheFailure) || (url.endsWith("visit=1") && dailyFailure)) throw new Error("offline");
+      const part = options?.headers?.[browserRefreshGroupHeader];
+      if (part === "background") return new Response(null, { status: 204 });
       const body = url === "/holdings" ? { holdings: { manual: 50 }, overrides: {}, manualProducts: [{ id: "manual" }], hiddenProductIds: [] }
         : url === "/products" ? payload() : url.endsWith("visit=1") ? result : { email: "test@example.test" };
+      if (part) return Response.json(body, { headers: { [browserRefreshResultHeader]: "1" } });
       return { ok: true, json: async () => body };
     },
   };
@@ -84,7 +89,7 @@ for (const personalFailure of [false, true]) for (const cacheFailure of [false, 
     const run = await open({ personalFailure, cacheFailure });
     assert.equal(run.requests.filter(url => url === "/products").length, 1);
     assert.equal(run.requests.filter(url => url === "/holdings").length - run.writes.length, 1);
-    assert.equal(run.requests.filter(url => url === "/products?visit=1").length, 1);
+    assert.equal(run.requests.filter(url => url === "/products?visit=1").length, 2);
     assert.equal(run.methods[run.requests.indexOf("/products?visit=1")], "POST");
     assert.ok(run.phases.slice(0, -1).every(phase => phase.updating));
     assert.equal(run.view.updating, false);

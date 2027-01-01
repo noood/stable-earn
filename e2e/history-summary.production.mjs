@@ -10,7 +10,7 @@ const assetPath = (file) => new URL(file, "http://127.0.0.1:3001").pathname;
 const dashboardPaths = new Set(startupAssets.scripts.dashboard.map(assetPath));
 const shellPaths = new Set(startupAssets.scripts["private-dashboard-client"].map(assetPath));
 
-async function fixture(page, { failFirst = false, failRead = false, delayHistory = false, failModule = false } = {}) {
+async function fixture(page, { failFirst = false, failRead = false, delayHistory = false, failModule = false, dailyRefreshDue = false } = {}) {
   const products = localPrivateProductsPreview(at);
   delete products.changeEvents;
   const events = Array.from({ length: 60 }, (_, i) => ({
@@ -20,6 +20,8 @@ async function fixture(page, { failFirst = false, failRead = false, delayHistory
     attention: i === 0 || i === 59,
   }));
   let pages = 0, writes = 0, productReads = 0;
+  const refreshParts = [];
+  const waitingForCompanion = new Map();
   let releaseHistory;
   const historyGate = new Promise((resolve) => { releaseHistory = resolve; });
   const summary = () => ({ productId, eventCount: events.length, unreadCount: events.filter((e) => e.attention && !e.readAt).length });
@@ -31,7 +33,26 @@ async function fixture(page, { failFirst = false, failRead = false, delayHistory
     if (url.pathname.endsWith("/holdings") && request.method() === "GET") return route.fulfill({ json: localPrivateHoldingsPreview(at) });
     if (url.pathname.endsWith("/products")) {
       productReads++;
-      return route.fulfill({ json: { ...products, historySummaries: [summary()], dailyRefresh: { day: "2026-10-20", completed: true } } });
+      const isRefresh = request.method() === "POST";
+      if (isRefresh) {
+        const runId = request.headers()["x-stable-earn-refresh-id"];
+        const group = request.headers()["x-stable-earn-refresh-group"];
+        const mode = url.searchParams.has("visit") ? "daily" : "manual";
+        expect(runId).toBeTruthy();
+        expect(["http", "background"]).toContain(group);
+        if (group === "http" && !refreshParts.some((part) => part.runId === runId && part.group === "background")) {
+          // A client that waits for the first response before starting the next cannot finish.
+          await new Promise((resolve) => waitingForCompanion.set(runId, resolve));
+        }
+        refreshParts.push({ runId, group, mode });
+        waitingForCompanion.get(runId)?.();
+        waitingForCompanion.delete(runId);
+        if (group === "http") return route.fulfill({ status: 204 });
+      }
+      return route.fulfill({
+        headers: isRefresh ? { "x-stable-earn-refresh-result": "1" } : {},
+        json: { ...products, historySummaries: [summary()], dailyRefresh: { day: "2026-10-20", completed: !dailyRefreshDue || isRefresh } },
+      });
     }
     if (url.pathname.endsWith("/product-history")) {
       if (request.method() === "GET") {
@@ -66,7 +87,7 @@ async function fixture(page, { failFirst = false, failRead = false, delayHistory
   const row = page.locator("tr.product-row").filter({ hasText: "Binance Global" }).filter({ hasText: "活期理财" }).first();
   const trigger = row.locator(".product-history-trigger");
   const dialog = page.getByRole("dialog", { name: "产品变更记录" });
-  return { trigger, dialog, events, pages: () => pages, writes: () => writes, reads: () => productReads,
+  return { trigger, dialog, events, refreshParts, pages: () => pages, writes: () => writes, reads: () => productReads,
     releaseHistory, allowReads: () => { failRead = false; },
     async refresh() {
       const before = productReads;
@@ -77,6 +98,19 @@ async function fixture(page, { failFirst = false, failRead = false, delayHistory
     },
   };
 }
+
+test("daily opening and one manual click each send two parallel HTTP requests without an extra cache poll", async ({ page }) => {
+  const f = await fixture(page, { dailyRefreshDue: true });
+  expect(f.reads()).toBe(3);
+  await f.refresh();
+  expect(f.reads()).toBe(5);
+  for (const mode of ["daily", "manual"]) {
+    const parts = f.refreshParts.filter((part) => part.mode === mode);
+    expect(parts.map((part) => part.group).sort()).toEqual(["background", "http"]);
+    expect(new Set(parts.map((part) => part.runId)).size).toBe(1);
+  }
+  expect(new Set(f.refreshParts.map((part) => part.runId)).size).toBe(2);
+});
 
 test("production HTML preloads dashboard resources before the shell finishes, without duplicate downloads", async ({ page }) => {
   await fixture(page);

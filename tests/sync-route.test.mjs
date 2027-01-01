@@ -191,7 +191,103 @@ function fixture({ scheduledEnabled = true, includeOkxProduct = false, split = f
   };
 }
 
-test("a browser refresh queues the background group while the HTTP group is reading", async () => {
+function browserPart(fixture, runId, group, query = "?refresh=1") {
+  return fixture.route.POST(new Request(`http://test/private/api/products${query}`, {
+    method: "POST",
+    headers: { origin: "http://test", "x-stable-earn-refresh-id": runId, "x-stable-earn-refresh-group": group },
+  }));
+}
+
+test("browser HTTP groups share a lease, run in parallel and publish a single result", async () => {
+  const f = fixture({ scheduledEnabled: false, split: true });
+  const initial = await f.refresh();
+  f.upstreamCalls.length = 0;
+  f.step("partial");
+  const runId = crypto.randomUUID();
+  const resume = f.pause();
+  const http = browserPart(f, runId, "http");
+  try {
+    assert.equal((await browserPart(f, runId, "background")).status, 204);
+    assert.equal((await browserPart(f, runId, "background")).status, 204);
+    const unrelated = await browserPart(f, crypto.randomUUID(), "background");
+    assert.equal((await unrelated.json()).cache.state, "syncing");
+    const status = await f.read();
+    assert.equal(status.cache.state, "syncing");
+    assert.equal(status.cache.updatedAt, initial.updatedAt);
+    assert.equal(f.upstreamCalls.filter((platform) => platform === "okx").length, 1);
+    assert.equal(f.catalogCalls.length, 1);
+    assert.equal(f.jobs.length, 0);
+  } finally { resume(); }
+  const completed = await http;
+  assert.equal(completed.headers.get("x-stable-earn-refresh-result"), "1");
+  const result = await completed.json();
+  assert.equal(result.cache.state, "updated");
+  assert.equal(result.refreshQueued, undefined);
+  assert.equal(result.partial, true);
+  assert.equal(result.holdingUpdates["bg-usdc"], 299.64);
+  assert.equal(f.catalogCalls.length, 2);
+  const stages = f.logs.filter((entry) => entry.runId === runId && entry.event === "sync_group_saved");
+  assert.deepEqual(stages.map(({ group, transport, queueWaitMs }) => [group, transport, queueWaitMs]), [
+    ["background", "http", undefined], ["http", "http", undefined],
+  ]);
+  assert.equal((await (await browserPart(f, runId, "http")).json()).cache.state, "fresh");
+  assert.equal(f.catalogCalls.length, 2);
+  f.db.sqlite.close();
+});
+
+test("a daily browser pair uses the Shanghai day on which it acquired its lease", async () => {
+  const f = fixture({ scheduledEnabled: true, split: true });
+  const daily = "?visit=1&diagnostics=1";
+  const runId = crypto.randomUUID();
+  f.setTime("2026-09-04T15:59:59.900Z");
+  assert.equal((await browserPart(f, runId, "http", daily)).status, 204);
+  assert.equal((await f.read()).dailyRefresh.completed, false);
+  f.setTime("2026-09-04T16:00:00.100Z");
+  const completed = await browserPart(f, runId, "background", daily);
+  assert.equal(completed.headers.get("x-stable-earn-refresh-result"), "1");
+  assert.equal((await completed.json()).dailyRefreshDiagnostic.state, "completed");
+  assert.equal(f.db.sqlite.prepare("SELECT daily_day FROM refresh_control").get().daily_day, "2026-09-04");
+  assert.equal((await f.read()).dailyRefresh.completed, false);
+  assert.equal(f.jobs.length, 0);
+  f.db.sqlite.close();
+});
+
+test("both requests in a daily browser pair preserve the scheduled retry window", async () => {
+  const f = fixture({ scheduledEnabled: true, split: true });
+  f.setTime("2026-09-04T22:59:00Z");
+  await f.refresh();
+  f.setTime("2026-09-04T23:00:00Z");
+  const runId = crypto.randomUUID();
+  for (const part of ["http", "background"]) {
+    const waiting = await (await browserPart(f, runId, part, "?visit=1&diagnostics=1")).json();
+    assert.equal(waiting.dailyRefreshPending, true);
+    assert.equal(waiting.cache.state, "syncing");
+    assert.deepEqual(waiting.dailyRefreshDiagnostic, { state: "waiting", reason: "scheduled_retry_window" });
+  }
+  assert.equal(f.catalogCalls.length, 1);
+  assert.equal(f.jobs.length, 0);
+  f.db.sqlite.close();
+});
+
+test("a failed browser round can be cancelled without consuming the day or blocking an immediate retry", async () => {
+  const f = fixture({ scheduledEnabled: false });
+  const runId = crypto.randomUUID();
+  const daily = "?visit=1";
+  assert.equal((await browserPart(f, runId, "http", daily)).status, 204);
+  assert.equal((await browserPart(f, runId, "cancel", daily)).status, 204);
+  assert.equal((await f.read()).dailyRefresh.completed, false);
+  assert.equal((await (await browserPart(f, runId, "background", daily)).json()).cache.state, "fresh");
+  assert.equal(f.catalogCalls.length, 0);
+  assert.equal(f.db.sqlite.prepare("SELECT count(*) AS total FROM sync_snapshots WHERE cache_key LIKE 'private-products-stage:%'").get().total, 0);
+  const retry = crypto.randomUUID();
+  const responses = await Promise.all([browserPart(f, retry, "http", daily), browserPart(f, retry, "background", daily)]);
+  assert.deepEqual(responses.map((response) => response.status).sort(), [200, 204]);
+  assert.equal((await f.read()).dailyRefresh.completed, true);
+  assert.equal(f.catalogCalls.length, 1);
+  f.db.sqlite.close();
+});
+
+test("an older browser refresh queues the background group while the HTTP group is reading", async () => {
   const f = fixture({ scheduledEnabled: false, split: true });
   const initial = await f.refresh();
   f.step("partial");
