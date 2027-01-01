@@ -258,12 +258,12 @@ test("Coinbase vault sync retains a failed vault independently and accepts autho
     assert.equal(partial.holdingSyncStates[highYield.id], "error");
     assert.equal(partial.holdingFallbacks[highYield.id], holdingTime);
     const { syncFailureSummary } = f.load("@/lib/sync-notice");
-    assert.equal(syncFailureSummary(partial.failures), "Coinbase Lending 的 High Yield 持仓暂无法更新");
+    assert.equal(syncFailureSummary(partial.failures), "Coinbase High Yield 金库的 USDC 持仓暂无法更新");
     assert.deepEqual(partial.apiFieldNotices, []);
 
     f.update({ coinbaseResult: failed });
     const unavailable = await f.refresh();
-    assert.equal(syncFailureSummary(unavailable.failures), "Coinbase Lending 的 Base 链持仓暂无法更新");
+    assert.equal(syncFailureSummary(unavailable.failures), "Coinbase Core 和 High Yield 金库的 USDC 持仓暂无法更新");
     assert.equal(unavailable.holdingUpdates[highYield.id], 20);
   } finally { f.close(); }
 });

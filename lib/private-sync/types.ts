@@ -3,6 +3,7 @@ import type { HoldingPosition, HoldingSyncState, Product } from "@/lib/domain";
 import type { ApiFieldNotice, LiveRate } from "@/lib/live-rates";
 import type { ProductIdentityChange } from "@/lib/product-identity";
 import type { ProductCatalogSync } from "@/lib/product-catalog";
+import type { PrivateSnapshots } from "./snapshots";
 
 export type PrivateStatus = "not_configured" | "synced" | "partial" | "error";
 
@@ -62,6 +63,8 @@ export type PrivatePayloadBuild = {
 
 export type RefreshOptions = {
   leaseToken?: string;
+  snapshots?: PrivateSnapshots;
+  scheduledAt?: number;
   trigger?: "scheduled" | "manual" | "daily";
   attempt?: number;
   runId?: string;

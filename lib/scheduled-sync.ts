@@ -3,8 +3,9 @@ import { listPrivateSyncUserIds, refreshPrivateProductsCache } from "@/lib/priva
 import { loadSyncCache, privateCacheKey } from "@/lib/sync-cache";
 import { acquireRefresh, finishScheduledRefresh, releaseRefresh, scheduledRefreshDone } from "@/lib/refresh-control";
 import { diagnosticErrorKind, syncDiagnostic, withSyncDiagnostics } from "@/lib/sync-diagnostics";
+import type { SyncJob } from "@/lib/private-sync/queued-refresh";
 
-export type ScheduledSyncJob = { userId: string; scheduledAt: number };
+export type ScheduledSyncJob = { userId: string; scheduledAt: number; attempt?: 2 };
 const slotDurationMs = 24 * 60 * 60 * 1000;
 
 export async function enqueueScheduledRefresh(queue: Queue<ScheduledSyncJob>, scheduledTime: number) {
@@ -18,7 +19,7 @@ export async function enqueueScheduledRefresh(queue: Queue<ScheduledSyncJob>, sc
   }
 }
 
-export async function consumeScheduledRefresh(batch: MessageBatch<ScheduledSyncJob>) {
+export async function consumeScheduledRefresh(batch: MessageBatch<ScheduledSyncJob>, queue?: Queue<SyncJob>) {
   // Fail closed if deployment settings accidentally reintroduce shared budgets.
   if (batch.messages.length !== 1) throw new Error("Sync queue requires max_batch_size=1");
   const message = batch.messages[0];
@@ -28,7 +29,7 @@ export async function consumeScheduledRefresh(batch: MessageBatch<ScheduledSyncJ
     message.ack();
     return;
   }
-  const attempt = message.attempts;
+  const attempt = job.attempt ?? message.attempts;
   const finalAttempt = attempt >= 2;
   await withSyncDiagnostics(job.userId, {
     trigger: "scheduled", attempt, runId: `scheduled:${job.scheduledAt}`,
@@ -48,6 +49,7 @@ export async function consumeScheduledRefresh(batch: MessageBatch<ScheduledSyncJ
         syncDiagnostic("sync_skipped", { reason: "refresh_in_progress" });
         return;
       }
+      let handedOff = false;
       try {
         const cached = await loadSyncCache(db, job.userId, privateCacheKey);
         // A browser failure is not a completed scheduled job. Track queue
@@ -59,6 +61,13 @@ export async function consumeScheduledRefresh(batch: MessageBatch<ScheduledSyncJ
           return;
         }
         try {
+          if (queue) {
+            const { enqueueSplitRefresh } = await import("@/lib/private-sync/queued-refresh");
+            await enqueueSplitRefresh(db, queue, { userId: job.userId, token, trigger: "scheduled", scheduledAt: job.scheduledAt, attempt });
+            handedOff = true;
+            message.ack();
+            return;
+          }
           await refreshPrivateProductsCache(db, job.userId, {
             trigger: "scheduled", attempt, runId: `scheduled:${job.scheduledAt}`,
             leaseToken: token,
@@ -71,7 +80,7 @@ export async function consumeScheduledRefresh(batch: MessageBatch<ScheduledSyncJ
         await finishScheduledRefresh(db, job.userId, token, job.scheduledAt);
         message.ack();
       } finally {
-        await releaseRefresh(db, job.userId, token);
+        if (!handedOff) await releaseRefresh(db, job.userId, token);
       }
     } catch (error) {
       if (!finalAttempt) {

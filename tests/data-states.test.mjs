@@ -278,8 +278,13 @@ test("banner distinguishes whole failure, interface scope and page network failu
   assert.equal(syncFailureSummary(["Bitget（USDGO 产品未返回）"]), "Bitget USDGO 产品未返回");
   assert.equal(
     syncFailureSummary(["Bitget Wallet · Morph（持仓接口读取失败）", "Bitget Wallet / Morph 持仓", "Bitget（连接失败）"]),
-    "Bitget API 暂不可用，Bitget Wallet 的 Morph 链持仓暂无法更新",
+    "Bitget API 暂不可用，Bitget Wallet Gauntlet USDC 金库的持仓暂无法更新",
   );
+  assert.equal(syncFailureSummary(["Kraken（部分数据未完整返回）"]), "Kraken 产品信息或持仓暂无法核对");
+  assert.equal(syncFailureSummary(["Kraken 持仓获取失败"]), "Kraken 持仓获取失败");
+  assert.equal(syncFailureSummary(["Coinbase Lending · Core 持仓"]), "Coinbase Core 金库的 USDC 持仓暂无法更新");
+  assert.equal(syncFailureSummary(["Coinbase Lending · Core 持仓", "Coinbase Lending · High Yield 持仓"]),
+    "Coinbase Core 和 High Yield 金库的 USDC 持仓暂无法更新");
   assert.match(syncFailureSummary(["产品和持仓数据更新失败"]), /^本次产品和持仓数据更新失败/);
   assert.equal(syncFailureSummary(["页面数据读取失败"]), "服务器读取失败，数据无法显示。");
 });
@@ -287,8 +292,8 @@ test("banner distinguishes whole failure, interface scope and page network failu
 test("wallet failure names affected chains and only says all chains failed with known coverage", () => {
   const morph = "Bitget Wallet · Morph（持仓接口读取失败）";
   const base = "Bitget Wallet · Base（持仓接口读取失败）";
-  assert.equal(syncFailureSummary([morph], ["Morph"]), "Bitget Wallet 的 Morph 链持仓暂无法更新");
-  assert.equal(syncFailureSummary([morph], ["Morph", "Base"]), "Bitget Wallet 的 Morph 链持仓暂无法更新");
+  assert.equal(syncFailureSummary([morph], ["Morph"]), "Bitget Wallet Gauntlet USDC 金库的持仓暂无法更新");
+  assert.equal(syncFailureSummary([morph], ["Morph", "Base"]), "Bitget Wallet Gauntlet USDC 金库的持仓暂无法更新");
   assert.equal(syncFailureSummary([morph, base], ["Morph", "Base", "Arbitrum"]), "Bitget Wallet 的 Morph、Base 链持仓暂无法更新");
   assert.equal(syncFailureSummary([morph, base], ["Morph", "Base"]), "Bitget Wallet 各链持仓均暂无法更新");
   assert.equal(syncFailureSummary([morph, base]), "Bitget Wallet 的 Morph、Base 链持仓暂无法更新");

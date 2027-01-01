@@ -13,7 +13,7 @@ import { syncDiagnostic } from "@/lib/sync-diagnostics";
 import { formatCacheTime, type SyncCacheRecord } from "@/lib/sync-cache";
 import type { BinanceAccountSnapshot, PrivateDiagnostics, PrivatePayloadBuild, PrivateProductsPayload, PrivateStatus, PrivateStatuses } from "./types";
 import { binanceScopes, buildFailures, buildNote, productHoldingSyncState, resolveBinanceStatus } from "./status";
-import { fetchPrivateSnapshots } from "./snapshots";
+import { fetchPrivateSnapshots, type PrivateSnapshots } from "./snapshots";
 import { loadProductThreshold } from "@/lib/product-threshold";
 import { loadWalletConfig } from "@/lib/wallet-config";
 import { COINBASE_LENDING_ACCOUNT_ID } from "@/lib/integrations/coinbase-lending";
@@ -26,14 +26,15 @@ export async function buildPrivatePayload(
   db: D1Database,
   userId: string,
   cached: SyncCacheRecord<PrivateProductsPayload> | null,
+  stagedSnapshots?: PrivateSnapshots,
 ): Promise<PrivatePayloadBuild> {
   const [{ credentials, unreadable }, wallet, coinbaseWallet, productThreshold] = await Promise.all([
-    loadCredentialState(db, userId),
+    stagedSnapshots ? { credentials: {}, unreadable: [] as string[] } : loadCredentialState(db, userId),
     loadWalletConfig(db, userId),
     loadWalletConfig(db, userId, COINBASE_LENDING_ACCOUNT_ID),
     loadProductThreshold(db, userId),
   ]);
-  const snapshots = await fetchPrivateSnapshots(credentials, wallet, unreadable, coinbaseWallet);
+  const snapshots = stagedSnapshots ?? await fetchPrivateSnapshots(credentials, wallet, unreadable, coinbaseWallet);
   const { publicSnapshot, binanceGlobalResult, binanceBahrainResult, bybitGlobalResult,
     bitgetResult, okxResult, walletHoldingResult, krakenResult, coinbaseResult } = snapshots;
   const walletHolding = walletHoldingResult?.snapshot ?? null;
@@ -327,7 +328,8 @@ export async function buildPrivatePayload(
     bybitGlobal: bybitGlobalDiagnostic,
     bitget: bitgetDiagnostic,
     okx: okxDiagnostic,
-    kraken: krakenResult.diagnostic,
+    kraken: unreadable.includes("kraken") || krakenResult.diagnostic === "credential_unreadable"
+      ? "scopes:API 配置读取失败" : kraken?.sync.diagnostic ?? krakenResult.diagnostic,
   };
   const configuredError = Object.values(privateStatus).some((status) => status === "error" || status === "partial") || walletFailures.length > 0;
   const holdingFallbacks = Object.fromEntries(Object.entries(cachedHoldingTimes(

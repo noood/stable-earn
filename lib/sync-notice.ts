@@ -22,6 +22,7 @@ export function completedDataSummary(
  */
 export function sanitizeSyncFailure(value: string) {
   if (/^Bitget.*(?:USDT|USDC|USDGO):\d{6,}/.test(value)) return "Bitget（部分数据未返回）";
+  if (value === "Kraken（部分数据未完整返回）") return "Kraken 产品信息或持仓暂无法核对";
   return value;
 }
 
@@ -46,7 +47,7 @@ export function syncFailureSummary(failures: string[], configuredWalletChains: r
   if (failures.some((value) => value === "公开交易所" || value.includes("数据更新失败"))) {
     return "本次产品和持仓数据更新失败";
   }
-  const incomplete: string[] = [];
+  const detailedFailures: string[] = [];
   const actualFailures: string[] = [];
   const failedWalletChains = new Set<string>();
   const failedCoinbaseVaults = new Set<string>();
@@ -56,23 +57,24 @@ export function syncFailureSummary(failures: string[], configuredWalletChains: r
     const coinbaseVault = failure.match(/^Coinbase Lending · (Core|High Yield|Base) 持仓$/)?.[1];
     if (walletChain) failedWalletChains.add(walletChain);
     else if (coinbaseVault) failedCoinbaseVaults.add(coinbaseVault);
-    else if (isIncompleteFailure(failure)) incomplete.push(failure);
+    else if (hasSyncFailureDetails(failure)) detailedFailures.push(failure);
     else actualFailures.push(failure);
   }
   const configuredChains = new Set(configuredWalletChains);
   const allWalletChainsFailed = configuredChains.size > 1 && [...configuredChains].every((chain) => failedWalletChains.has(chain));
-  const walletFailure = allWalletChainsFailed
-    ? `${walletDisplayName} 各链持仓均暂无法更新`
-    : failedWalletChains.size ? `${walletDisplayName} 的 ${[...failedWalletChains].join("、")} 链持仓暂无法更新` : "";
+  const walletFailure = failedWalletChains.size === 1 && failedWalletChains.has("Morph")
+    ? `${walletDisplayName} Gauntlet USDC 金库的持仓暂无法更新`
+    : allWalletChainsFailed ? `${walletDisplayName} 各链持仓均暂无法更新`
+      : failedWalletChains.size ? `${walletDisplayName} 的 ${[...failedWalletChains].join("、")} 链持仓暂无法更新` : "";
+  const coinbaseVaultLabel = failedCoinbaseVaults.has("Base") || failedCoinbaseVaults.size > 1
+    ? "Core 和 High Yield" : [...failedCoinbaseVaults][0];
   const messages = [
-    incomplete.length ? incomplete.map(formatIncompleteFailure).join("、") : "",
+    detailedFailures.length ? [...new Set(detailedFailures.map(formatDetailedFailure))].join("、") : "",
     actualFailures.length
       ? ([...new Set(actualFailures.map(failureTarget).filter(Boolean))].map((target) => `${target} API 暂不可用`).join("、") || "交易所 API 暂不可用")
       : "",
     walletFailure,
-    failedCoinbaseVaults.size
-      ? `Coinbase Lending 的 ${failedCoinbaseVaults.has("Base") || failedCoinbaseVaults.size > 1 ? "Base 链" : `${[...failedCoinbaseVaults][0]} `}持仓暂无法更新`
-      : "",
+    coinbaseVaultLabel ? `Coinbase ${coinbaseVaultLabel} 金库的 USDC 持仓暂无法更新` : "",
   ].filter(Boolean);
   return messages.join("，");
 }
@@ -83,13 +85,13 @@ function normalizePlatformLabels(value: string) {
     .replace(/^Bybit\.com(?=\s|（|$)/, "Bybit Global");
 }
 
-function formatIncompleteFailure(value: string) {
+function formatDetailedFailure(value: string) {
   const bitget = value.match(/^Bitget（(.+)）$/);
   return bitget ? `Bitget ${bitget[1].replace("接口未完整返回", "数据未完整返回")}` : value;
 }
 
-function isIncompleteFailure(value: string) {
-  return value.includes("未返回") || value.includes("未完整返回");
+export function hasSyncFailureDetails(value: string) {
+  return value.startsWith("Kraken ") || value.includes("未返回") || value.includes("未完整返回");
 }
 
 function failureTarget(value: string) {

@@ -24,16 +24,20 @@ async function sync(products, allocations, access = keyInfo) {
   const load = moduleLoader({}, {
     fetch: async (url, init) => {
       requests.push({ url, body: JSON.parse(init.body), method: init.method });
-      return Response.json(responses[requests.length - 1]);
+      const response = responses[requests.length - 1];
+      if (response instanceof Error) throw response;
+      return Response.json(response);
     },
   });
   const { fetchKrakenSnapshot } = load("@/lib/integrations/kraken");
-  const snapshot = await fetchKrakenSnapshot(credential, fetchedAt);
-  const output = JSON.stringify(snapshot);
+  const { collectSyncDiagnostics } = load("@/lib/sync-diagnostics");
+  const { result: snapshot, captured } = await collectSyncDiagnostics(() => fetchKrakenSnapshot(credential, fetchedAt));
+  const incomplete = captured.find((record) => record.event === "kraken_earn_read_incomplete");
+  const output = JSON.stringify({ snapshot, checks: incomplete?.checks });
   for (const privateField of ["private-ref", credential.apiKey, credential.apiSecret, "2026-12-15", "411927.83741236"]) {
     assert.equal(output.includes(privateField), false, "private data, payouts and converted amounts stay out of sync results");
   }
-  return { ...snapshot, requests };
+  return { ...snapshot, requests, incomplete };
 }
 
 test("Kraken daily sync matches instant and timed products by ID and native asset in three reads", async () => {
@@ -181,6 +185,7 @@ test("Kraken sync is not truncated to the probe report display limit", async () 
   assert.equal(result.rates.length, 41);
   assert.equal(result.holdings["kraken:USDT:flexible:strategy40"], 1);
   assert.equal(result.sync.holdingStatus, "complete");
+  assert.equal(result.incomplete, undefined);
 });
 
 test("Kraken follows a signed strategy cursor and correlates allocations across all pages", async () => {
@@ -211,16 +216,19 @@ test("Kraken bounds repeated, missing and invalid cursors and never sends a curs
     assert.equal(result.requests.length, pages.length + 2);
     assert.equal(result.sync.productStatus, "partial");
     assert.equal(result.sync.holdingStatus, "partial");
+    assert.equal(result.sync.diagnostic, "scopes:产品信息未完整获取");
     assert.deepEqual(result.holdings, {});
     assert.deepEqual(result.sync.completeScopeKeys, []);
   }
   const allocations = await sync(page([instant]), page([], "next"));
   assert.equal(allocations.requests.length, 3);
   assert.equal(allocations.sync.holdingStatus, "partial");
+  assert.equal(allocations.sync.diagnostic, "scopes:持仓未完整核对");
+  assert.deepEqual(allocations.incomplete.checks[0].issues, ["more_pages"]);
   assert.deepEqual(allocations.holdings, {});
 });
 
-test("Kraken stops on business throttling, preserves earlier pages and exposes only the cooldown", async () => {
+test("Kraken stops on business throttling, preserves earlier pages and records the cooldown", async () => {
   const error = { error: ["EAPI:Rate limit exceeded private-ref"] };
   const interrupted = await sync([page([instant], "next"), error], page([]));
   assert.equal(interrupted.rates.length, 1);
@@ -251,4 +259,14 @@ test("Kraken permission and product failures stop further reads, allocation fail
   assert.equal(productFailure.sync.productStatus, "error");
   assert.equal(allocationFailure.sync.productStatus, "complete");
   assert.equal(allocationFailure.rates.length, 1);
+  assert.equal(denied.sync.diagnostic, "scopes:API 访问校验失败");
+  assert.equal(productFailure.sync.diagnostic, "scopes:产品信息获取失败");
+  assert.equal(allocationFailure.sync.diagnostic, "scopes:持仓获取失败");
+  assert.deepEqual(allocationFailure.incomplete.checks, [{
+    path: "/0/private/Earn/Allocations", asset: undefined, status: "error", httpStatus: 200,
+    issues: undefined, note: "请核对 Query Funds 只读权限。",
+  }]);
+  const budgetFailure = await sync(page([instant]), new Error("Too many subrequests private-ref"));
+  assert.equal(budgetFailure.sync.diagnostic, "scopes:持仓获取失败");
+  assert.equal(budgetFailure.incomplete.checks[0].note, "本次同步达到服务端子请求上限。");
 });

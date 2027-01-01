@@ -23,6 +23,7 @@ function createRefresh(deps) {
   const bindings = {
     previewThresholdQuery: () => "",
     minimumOpportunityApr: 6,
+    queuedRefresh: false,
     coinbaseLendingRemainingCapacity,
     currentMetricValues: { current: null },
     metricRollId: { current: 0 },

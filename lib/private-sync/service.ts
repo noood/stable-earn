@@ -12,6 +12,7 @@ import { loadSyncCache, prepareSyncCacheSave, prepareSyncFailureRecord, privateC
 import type { PrivateProductsPayload, RefreshOptions } from "./types";
 import { refreshSource, safeCacheError } from "./status";
 import { buildPrivatePayload } from "./payload";
+import { prepareFinishSplitSync } from "./staged-snapshots";
 import type { StartupServerTiming } from "@/lib/startup-timing";
 import type { StartupTimingPhase } from "@/lib/startup-timing-format";
 
@@ -96,7 +97,7 @@ async function refreshPrivateProductsAttempt(db: D1Database, userId: string, opt
   const cached = await loadSyncCache<PrivateProductsPayload>(db, userId, privateCacheKey);
   if (recordAttempt) await recordSyncAttempt(db, userId, privateCacheKey, manual);
   try {
-    const { payload, catalog, retryable } = await buildPrivatePayload(db, userId, cached);
+    const { payload, catalog, retryable } = await buildPrivatePayload(db, userId, cached, options.snapshots);
     if (options.leaseToken && !await renewRefresh(db, userId, options.leaseToken)) throw new Error("refresh lease expired");
     if (retryable && !acceptPartial) throw new Error("已配置平台未完整同步");
     const changeEvents = buildSyncChangeEvents(
@@ -126,6 +127,7 @@ async function refreshPrivateProductsAttempt(db: D1Database, userId: string, opt
       ...(options.dailyDay && options.leaseToken
         ? [prepareDailyRefreshMarker(db, userId, options.leaseToken, options.dailyDay)]
         : []),
+      ...(options.snapshots && options.leaseToken ? prepareFinishSplitSync(db, userId, options.leaseToken, options.scheduledAt) : []),
     ]);
     progress.committed = true;
     if (options.dailyDay) syncDiagnostic("daily_refresh_committed", { day: options.dailyDay, result: payload.partial ? "partial" : "success" });
@@ -134,13 +136,14 @@ async function refreshPrivateProductsAttempt(db: D1Database, userId: string, opt
     const leaseStillOwned = !options.leaseToken || await renewRefresh(db, userId, options.leaseToken);
     if (!leaseStillOwned) throw new Error("refresh lease expired");
     if (persistFailure && (!progress.committed || !options.dailyDay)) {
-      if (options.dailyDay && options.leaseToken) {
+      if (options.leaseToken && (options.dailyDay || options.snapshots)) {
         await db.batch([
           prepareRefreshCommitGuard(db, userId, options.leaseToken),
           prepareSyncFailureRecord(db, userId, privateCacheKey, safeCacheError(error)),
-          prepareDailyRefreshMarker(db, userId, options.leaseToken, options.dailyDay),
+          ...(options.dailyDay ? [prepareDailyRefreshMarker(db, userId, options.leaseToken, options.dailyDay)] : []),
+          ...(options.snapshots ? prepareFinishSplitSync(db, userId, options.leaseToken, options.scheduledAt) : []),
         ]);
-        syncDiagnostic("daily_refresh_committed", { day: options.dailyDay, result: "failure" }, true);
+        if (options.dailyDay) syncDiagnostic("daily_refresh_committed", { day: options.dailyDay, result: "failure" }, true);
       } else {
         await recordSyncFailure(db, userId, privateCacheKey, safeCacheError(error));
       }

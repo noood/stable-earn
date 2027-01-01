@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { minimumOpportunityApr, productShouldBeActive } from "@/lib/opportunity-policy";
 import { isProductThreshold } from "@/lib/product-threshold";
 import type { HoldingMap } from "@/lib/domain";
-import { getDatabase, getUserIdentity, isScheduledSyncEnabled } from "@/lib/db";
+import { getDatabase, getSyncQueue, getUserIdentity, isScheduledSyncEnabled } from "@/lib/db";
 import { isSameOriginMutation, privateResponseHeaders } from "@/lib/request-security";
 import { delayLocalPreviewScenario, isLocalPreviewRequest, localPreviewTime, localPrivateProductsPreview, localProductThresholdPreview, localSyncScenarioPreview } from "@/lib/local-preview";
 import { cachedHoldingTimes } from "@/lib/holding-cache";
@@ -22,12 +22,13 @@ import {
 import type { PrivateProductsPayload } from "@/lib/private-sync/types";
 import { legacyFailures, normalizeLegacyNote } from "@/lib/private-sync/status";
 import { recordDueManualMaturities, refreshPrivateProductsCache } from "@/lib/private-sync/service";
+import { enqueueSplitRefresh } from "@/lib/private-sync/queued-refresh";
 import { withStartupServerTiming, type StartupServerTiming } from "@/lib/startup-timing";
 
 export const dynamic = "force-dynamic";
 
 type DailyRefreshDiagnostic = {
-  state: "completed" | "waiting" | "skipped" | "failed" | "interrupted";
+  state: "completed" | "queued" | "waiting" | "skipped" | "failed" | "interrupted";
   reason?: "refresh_in_progress" | "scheduled_retry_window" | "already_attempted_today";
   result?: "success" | "partial" | "unknown";
 };
@@ -104,6 +105,7 @@ async function handleProductsRequest(request: Request, refreshAllowed: boolean, 
   const daily = refreshAllowed && !manual && params.get("visit") === "1";
   const diagnosticsEnabled = params.get("diagnostics") === "1";
   let pending = false;
+  let queued = false;
   let dailyRefreshDiagnostic: DailyRefreshDiagnostic | undefined;
   function readHistory() {
     // Keep already-open older clients functional across a deployment. Only new
@@ -124,6 +126,7 @@ async function handleProductsRequest(request: Request, refreshAllowed: boolean, 
       ...body,
       ...history,
       ...(dailyRefresh ? { dailyRefresh } : {}),
+      ...(queued ? { refreshQueued: true } : {}),
       dailyRefreshPending: daily && pending,
       ...(daily && diagnosticsEnabled && dailyRefreshDiagnostic ? { dailyRefreshDiagnostic } : {}),
     }, {
@@ -188,6 +191,15 @@ async function handleProductsRequest(request: Request, refreshAllowed: boolean, 
       }
       syncDiagnostic("refresh_dispatched");
       try {
+        const queue = getSyncQueue();
+        if (queue) {
+          await timing.measure("sync", () => enqueueSplitRefresh(db, queue, {
+            userId: ownerId, token, trigger: daily ? "daily" : "manual", dailyDay, attempt: 1,
+          }));
+          queued = true;
+          if (daily) dailyRefreshDiagnostic = { state: "queued" };
+          return reply(snapshot(cached, true));
+        }
         const saved = await timing.measure("sync", () => refreshPrivateProductsCache(db, identity.userId, {
           manual,
           trigger: daily ? "daily" : "manual",
@@ -209,7 +221,7 @@ async function handleProductsRequest(request: Request, refreshAllowed: boolean, 
         return reply(snapshot(latest));
       }
     } finally {
-      await timing.measure("lock_release", () => releaseRefresh(db, identity.userId, token));
+      if (!queued) await timing.measure("lock_release", () => releaseRefresh(db, identity.userId, token));
     }
   });
 }

@@ -318,8 +318,9 @@ input:focus-visible,
   padding: var(--space-5) var(--space-5) var(--space-6);
 }
 .metric-item-highlight { background: var(--surface-highlight); }
-.metric-value { margin-top: var(--space-control); font-weight: 600; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
-.metric-value-row { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; margin-top: var(--space-control); }
+.metric-item > :is(.metric-value, .metric-value-row, .skeleton-value) { margin-top: var(--space-2); }
+.metric-value { font-weight: 600; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.metric-value-row { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
 .metric-value-row .metric-value { flex: none; margin-top: 0; white-space: nowrap; }
 .metric-value-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .metric-value-display { display: inline-flex; align-items: flex-start; vertical-align: top; white-space: nowrap; }
@@ -377,7 +378,7 @@ input:focus-visible,
   animation: skeleton-shimmer 1.4s ease-in-out infinite;
 }
 .skeleton-label { width: 42%; height: var(--leading-caption); }
-.skeleton-value { width: 56%; height: var(--leading-metric); margin-top: var(--space-control); }
+.skeleton-value { width: 56%; height: var(--leading-metric); }
 @keyframes skeleton-shimmer { to { background-position-x: -200%; } }
 @media (prefers-reduced-motion: reduce) { .skeleton-block { animation: none; } }
 .metrics-panel .metric-item::before,
@@ -623,7 +624,7 @@ details[open] > .popover-motion { opacity: 1; pointer-events: auto; }
   text-decoration-thickness: var(--hairline);
   text-underline-offset: var(--space-1);
 }
-.text-tooltip-button { color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
+.text-tooltip-button { color: inherit; font: inherit; letter-spacing: inherit; }
 .info-tooltip-trigger svg { width: var(--space-4); height: var(--space-4); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
 .anchored-popover { --popover-available-width: calc(100vw - var(--space-6)); position: fixed; z-index: 50; max-width: var(--popover-available-width); max-height: calc(100vh - var(--space-6)); overflow: auto; overscroll-behavior: contain; }
 .info-tooltip { width: 19rem; max-width: min(19rem, var(--popover-available-width)); padding: var(--space-3); color: var(--text-secondary); font-size: var(--type-caption); font-weight: 400; line-height: var(--leading-body); }

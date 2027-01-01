@@ -2,6 +2,7 @@ import { assets, isAsset, type Asset } from "../domain";
 import type { EarnCheck } from "../earn-check";
 import { exchangeFetch, stopCapabilityProbeOnError } from "../exchange-fetch";
 import { parseExchangeNumber } from "../exchange-number";
+import { diagnosticErrorKind } from "../sync-diagnostics";
 
 type Credential = { apiKey: string; apiSecret: string };
 type ObjectRow = Record<string, unknown>;
@@ -109,7 +110,8 @@ async function request(credential: Credential, endpoint: typeof keyInfo | EarnEn
     const end = next === null || (next === undefined && cursor === undefined);
     const validCursor = typeof next === "string" && /^[!-~]{1,1024}$/.test(next);
     return { items: result.items, partial: !end || more, cursor: validCursor ? next : undefined };
-  } catch {
+  } catch (error) {
+    if (diagnosticErrorKind(error) === "subrequest_limit_exceeded") return fail("本次同步达到服务端子请求上限。");
     return fail(signal.aborted ? "请求超时。" : "连接失败。");
   }
 }
@@ -239,7 +241,7 @@ function strategyChecks(page: Page, credential: Credential, include?: StrategyFi
   const checks = assets.map((asset): EarnCheck => {
     const valid = products.get(asset)!.filter((row) => byId.has(String(row.id)));
     const rows = valid.slice(0, 40);
-    const truncated = partial || incomplete.has(asset) || valid.length > rows.length;
+    const truncated = partial || incomplete.has(asset) || (!include && valid.length > rows.length);
     const fields = termEvidence.get(asset);
     const note = [
       truncated ? "产品列表未读完或策略身份无法确认。" : "",

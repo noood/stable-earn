@@ -2,6 +2,7 @@ import type { Asset, HoldingPosition } from "../domain";
 import type { LiveRate } from "../live-rates";
 import { platformCapabilities, platformCapabilityScopeKey } from "../platform-capabilities";
 import { buildPlatformProductIdentity } from "../product-identity";
+import { syncDiagnostic } from "../sync-diagnostics";
 import { readKrakenEarn, type KrakenStrategy } from "./kraken-probe";
 
 type SyncStatus = "complete" | "partial" | "error";
@@ -14,8 +15,7 @@ export type KrakenSnapshot = {
     holdings: boolean;
     productStatus: SyncStatus;
     holdingStatus: SyncStatus;
-    productDiagnostic?: string;
-    holdingsDiagnostic?: string;
+    diagnostic?: string;
     retryAfterSeconds?: number;
     completeScopeKeys: string[];
   };
@@ -76,10 +76,23 @@ export async function fetchKrakenSnapshot(
 ): Promise<KrakenSnapshot> {
   const { products, holdings: allocations, checks } = await readKrakenEarn(credential, { include: includedStrategy });
   const retryAfterSeconds = checks.find((check) => check.retryAfterSeconds !== undefined)?.retryAfterSeconds;
+  const incompleteChecks = checks.filter(({ status }) => status === "partial" || status === "error");
+  if (incompleteChecks.length) {
+    // Notes and issues are assigned by the adapter. Do not log response bodies or account rows.
+    syncDiagnostic("kraken_earn_read_incomplete", {
+      checks: incompleteChecks.map(({ path, asset, status, httpStatus, issues, note }) => ({ path, asset, status, httpStatus, issues, note })),
+    }, true);
+  }
   const productStatus = !products ? "error" : products.partial ? "partial" : "complete";
   // Without the complete strategy list a missing allocation cannot prove zero.
   const holdingStatus = !allocations ? "error" : allocations.partial || products?.partial ? "partial" : "complete";
   const complete = productStatus === "complete" && holdingStatus === "complete";
+  const accessFailed = incompleteChecks.some(({ item }) => item === "API 只读权限");
+  const allocationFailed = incompleteChecks.some(({ item, status }) => item === "holding" && status === "error");
+  const failures = accessFailed ? ["API 访问校验失败"] : [
+    productStatus === "error" ? "产品信息获取失败" : productStatus === "partial" ? "产品信息未完整获取" : "",
+    allocationFailed ? "持仓获取失败" : allocations?.partial ? "持仓未完整核对" : "",
+  ].filter(Boolean);
   const rates: LiveRate[] = [];
   const holdings: Record<string, number> = {};
   const positions: HoldingPosition[] = [];
@@ -104,8 +117,7 @@ export async function fetchKrakenSnapshot(
       holdings: holdingStatus === "complete",
       productStatus, holdingStatus,
       ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
-      ...(productStatus !== "complete" ? { productDiagnostic: products ? "scopes:产品部分返回" : "scopes:产品请求失败" } : {}),
-      ...(holdingStatus !== "complete" ? { holdingsDiagnostic: allocations ? "scopes:持仓部分返回" : "scopes:持仓请求失败" } : {}),
+      ...(failures.length ? { diagnostic: `scopes:${failures.join("|")}` } : {}),
       completeScopeKeys: complete
         ? scopes.map((scope) => platformCapabilityScopeKey(accountId, scope.asset, scope.productType))
         : [],

@@ -6,7 +6,7 @@ import { sqliteDb } from "./helpers/sqlite-db.mjs";
 const isHistoryRead = (sql) => /FROM product_change_events\s+WHERE|LEFT JOIN product_history_summaries/.test(sql);
 const isMaturityLookup = (sql) => sql.includes("FROM json_each(?) AS candidate");
 
-function fixture({ scheduledEnabled = true, includeOkxProduct = false } = {}) {
+function fixture({ scheduledEnabled = true, includeOkxProduct = false, split = false } = {}) {
   const logs = [];
   const queries = [];
   let time = Date.parse("2026-09-05T00:56:15.064Z");
@@ -17,6 +17,9 @@ function fixture({ scheduledEnabled = true, includeOkxProduct = false } = {}) {
   let mode = "success";
   let pause = null;
   const catalogCalls = [];
+  const jobs = [];
+  const queue = { send: async (body, options) => { jobs.push({ body, options }); } };
+  const credentials = { "binance-global": {}, "bitget-global": { passphrase: "test" }, "okx-global": { apiKey: "key", apiSecret: "secret", passphrase: "pass" } };
   const storage = sqliteDb();
   const record = () => storage.sqlite.prepare("SELECT * FROM sync_snapshots WHERE owner_id = 'test-user' AND cache_key = 'private-products'").get() ?? null;
   const db = {
@@ -69,8 +72,9 @@ function fixture({ scheduledEnabled = true, includeOkxProduct = false } = {}) {
       getDatabase: async () => db,
       getUserIdentity: async () => ({ userId: "test-user" }),
       isScheduledSyncEnabled: () => scheduledEnabled,
+      getSyncQueue: () => split ? queue : undefined,
     },
-    "@/lib/credentials": { loadCredentials: async () => ({ "binance-global": {}, "bitget-global": { passphrase: "test" }, "okx-global": { apiKey: "key", apiSecret: "secret", passphrase: "pass" } }) },
+    "@/lib/credentials": { loadCredentials: async () => credentials, loadCredentialsSettled: async () => ({ credentials, unreadable: [] }) },
     "@/lib/local-preview": { isLocalPreviewRequest: () => false },
     "@/lib/live-rates": { fetchPublicRateSnapshot: async () => ({ rates: [], failures: [] }), summarizePublicFailures: (failures) => failures },
     "@/lib/integrations/binance": { fetchBinanceFlexibleSnapshot: async () => {
@@ -89,9 +93,11 @@ function fixture({ scheduledEnabled = true, includeOkxProduct = false } = {}) {
       if (mode === "error") throw Error("timeout");
       return { rates: [], holdings: {}, productApiStatus: "complete", positionApiStatus: "complete", productListComplete: true, positionListComplete: true };
     } },
-    "@/lib/integrations/bitget": { fetchBitgetSavingsSnapshot: async () => {
-      if (mode === "error") throw Error("timeout");
-      return {
+    "@/lib/integrations/bitget": { fetchBitgetDailySnapshots: async () => {
+      if (mode === "error") return [
+        { status: "rejected", reason: Error("timeout") }, { status: "rejected", reason: Error("timeout") },
+      ];
+      const flexible = {
         rates: [rate("bg-usdc")],
         holdings: ["partial", "sparse"].includes(mode) ? {} : { "bg-usdc": 299.64 },
         sync: {
@@ -101,9 +107,8 @@ function fixture({ scheduledEnabled = true, includeOkxProduct = false } = {}) {
           holdingStatus: mode === "partial" ? "partial" : "complete",
         },
       };
-    }, fetchBitgetFixedSnapshot: async () => {
-      if (mode === "error") throw Error("timeout");
-      return { rates: [], holdings: {}, sync: { products: true, holdings: true } };
+      const fixed = { rates: [], holdings: {}, sync: { products: true, holdings: true } };
+      return [{ status: "fulfilled", value: flexible }, { status: "fulfilled", value: fixed }];
     } },
     "@/lib/integrations/bybit": {},
     "@/lib/integrations/okx": { fetchOkxSavingsHoldings: async () => {
@@ -128,12 +133,18 @@ function fixture({ scheduledEnabled = true, includeOkxProduct = false } = {}) {
   }, { Date: Clock, console: { info: (record) => logs.push(record), warn: (record) => logs.push(record) } });
   const route = load("@/app/private/api/products/route");
   return {
-    route, db, load, logs, catalogCalls, queries,
+    route, db, load, logs, catalogCalls, queries, jobs, queue,
     now: () => new Clock().toISOString(),
     step(nextMode) { time += 60000; mode = nextMode; },
     setTime(value) { time = Date.parse(value); },
     pause() { let resume; pause = new Promise((resolve) => { resume = resolve; }); return () => { pause = null; resume(); }; },
     refresh: (options) => load("@/lib/private-sync/service").refreshPrivateProductsCache(db, "test-user", options),
+    async deliver(body = jobs.shift().body) {
+      const message = { body, attempts: 1, acked: false, ack() { this.acked = true; }, retry() { assert.fail("unexpected queue retry"); } };
+      if (body.type === "split-refresh") await load("@/lib/private-sync/queued-refresh").consumeSplitRefresh(message, queue);
+      else await load("@/lib/scheduled-sync").consumeScheduledRefresh({ messages: [message] }, queue);
+      assert.equal(message.acked, true);
+    },
     async read(query = "") {
       const requestUrl = `http://test/private/api/products${query}`;
       const params = new URL(requestUrl).searchParams;
@@ -148,6 +159,100 @@ function fixture({ scheduledEnabled = true, includeOkxProduct = false } = {}) {
     record,
   };
 }
+
+test("a queued refresh publishes one merged snapshot after three separate deliveries", async () => {
+  const f = fixture({ scheduledEnabled: false, split: true });
+  const initial = await f.refresh();
+  f.step("partial");
+  const accepted = await f.read("?visit=1&diagnostics=1");
+  assert.equal(accepted.refreshQueued, true);
+  assert.equal(accepted.dailyRefreshDiagnostic.state, "queued");
+  assert.equal(accepted.cache.state, "syncing");
+  assert.equal(accepted.cache.updatedAt, initial.updatedAt);
+  assert.equal(f.catalogCalls.length, 1);
+  for (const group of ["binance", "exchanges"]) {
+    assert.equal(f.jobs[0].body.group, group);
+    await f.deliver();
+    const status = await f.read();
+    assert.equal(status.cache.state, "syncing");
+    assert.equal(status.cache.updatedAt, initial.updatedAt);
+    assert.equal(status.dailyRefresh.completed, false);
+    assert.equal(f.catalogCalls.length, 1);
+    assert.deepEqual(status.failures, []);
+  }
+  const lastJob = f.jobs[0].body;
+  assert.equal(lastJob.group, "wallets");
+  await f.deliver();
+  const result = await f.read();
+  assert.equal(result.cache.state, "fresh");
+  assert.notEqual(result.cache.updatedAt, initial.updatedAt);
+  assert.equal(result.partial, true);
+  assert.equal(result.dailyRefresh.completed, true);
+  assert.match(result.failures.join(" "), /Bitget.*持仓/);
+  assert.equal(result.holdingUpdates["bg-usdc"], 299.64);
+  assert.equal(f.catalogCalls.length, 2);
+  await f.deliver(lastJob);
+  assert.equal(f.catalogCalls.length, 2);
+  assert.equal(f.db.sqlite.prepare("SELECT count(*) AS total FROM sync_snapshots WHERE cache_key LIKE 'private-products-stage:%'").get().total, 0);
+  f.db.sqlite.close();
+});
+
+test("an opening without saved data stays in loading state until the queued result commits", async () => {
+  const f = fixture({ scheduledEnabled: false, split: true });
+  const accepted = await f.read("?visit=1");
+  assert.equal(accepted.refreshQueued, true);
+  assert.equal(accepted.cache.state, "syncing");
+  assert.equal(accepted.cache.updatedAt, null);
+  assert.deepEqual(accepted.products, []);
+  assert.equal((await f.read()).dailyRefresh.completed, false);
+  for (let i = 0; i < 3; i++) await f.deliver();
+  const result = await f.read();
+  assert.equal(result.cache.state, "fresh");
+  assert.equal(result.dailyRefresh.completed, true);
+  assert.ok(result.products.length);
+  f.db.sqlite.close();
+});
+
+test("a credential change invalidates the queued stages before any further reads or publication", async () => {
+  const f = fixture({ scheduledEnabled: false, split: true });
+  const initial = await f.refresh();
+  f.step("partial");
+  await f.read("?refresh=1");
+  await f.deliver();
+  const { supersedeRefreshForCredentialChange } = f.load("@/lib/refresh-control");
+  const replacement = await supersedeRefreshForCredentialChange(f.db, "test-user");
+  await f.deliver();
+  assert.equal(f.jobs.length, 0);
+  assert.equal(f.record().updated_at, initial.updatedAt);
+  assert.equal(f.catalogCalls.length, 1);
+  assert.equal(f.db.sqlite.prepare("SELECT lease_token FROM refresh_control").get().lease_token, replacement);
+  assert.equal(f.db.sqlite.prepare("SELECT count(*) AS total FROM sync_snapshots WHERE cache_key LIKE 'private-products-stage:%'").get().total, 0);
+  f.db.sqlite.close();
+});
+
+test("scheduled split refresh keeps the old snapshot until the final partial attempt", async () => {
+  const f = fixture({ split: true });
+  const initial = await f.refresh();
+  f.step("partial");
+  const scheduledAt = Date.parse(initial.updatedAt) + 1;
+  await f.deliver({ userId: "test-user", scheduledAt });
+  for (const group of ["binance", "exchanges", "wallets"]) {
+    assert.equal(f.jobs[0].body.group, group);
+    await f.deliver();
+    assert.equal(f.record().updated_at, initial.updatedAt);
+  }
+  assert.deepEqual(f.jobs[0], { body: { userId: "test-user", scheduledAt, attempt: 2 }, options: { delaySeconds: 180 } });
+  await f.deliver();
+  for (const group of ["binance", "exchanges", "wallets"]) {
+    assert.equal(f.jobs[0].body.group, group);
+    await f.deliver();
+  }
+  const result = await f.read();
+  assert.equal(result.partial, true);
+  assert.notEqual(result.cache.updatedAt, initial.updatedAt);
+  assert.equal(f.jobs.length, 0);
+  f.db.sqlite.close();
+});
 
 test("refresh triggers require same-origin POST; GET links cannot start a refresh", async () => {
   const f = fixture();

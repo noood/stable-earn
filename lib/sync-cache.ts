@@ -132,7 +132,12 @@ export async function recordSyncAttempt(
   manual: boolean,
 ) {
   const attemptedAt = new Date().toISOString();
-  await db.prepare(`INSERT INTO sync_snapshots
+  await prepareSyncAttempt(db, ownerId, cacheKey, manual, attemptedAt).run();
+  return attemptedAt;
+}
+
+export function prepareSyncAttempt(db: D1Database, ownerId: string, cacheKey: string, manual: boolean, attemptedAt: string) {
+  return db.prepare(`INSERT INTO sync_snapshots
       (owner_id, cache_key, payload, updated_at, last_attempt_at, last_manual_at, last_error)
       VALUES (?, ?, NULL, NULL, ?, ?, NULL)
       ON CONFLICT(owner_id, cache_key) DO UPDATE SET
@@ -142,9 +147,7 @@ export async function recordSyncAttempt(
           ELSE sync_snapshots.last_manual_at
         END,
         last_error = NULL`)
-    .bind(ownerId, cacheKey, attemptedAt, manual ? attemptedAt : null)
-    .run();
-  return attemptedAt;
+    .bind(ownerId, cacheKey, attemptedAt, manual ? attemptedAt : null);
 }
 
 export function prepareSyncCacheSave<T>(

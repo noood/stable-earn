@@ -169,6 +169,7 @@ test("metric values align with the longest title in each row and reclaim space w
   const cards = page.locator(".metrics-panel .metric-item");
   await expect(cards.first()).toHaveCSS("padding-top", "20px");
   await expect(cards.first()).toHaveCSS("padding-bottom", "24px");
+  await expect(cards.first().locator(".metric-value")).toHaveCSS("margin-top", "8px");
   const best = cards.nth(3).locator("p").first();
   await expect(best).toHaveText("最佳 APR");
   await best.evaluate((title) => { title.textContent = "最佳 APR · Binance Bahrain"; });
@@ -258,6 +259,7 @@ test("the best APR platform sits to the right of the number without wrapping the
   const card = page.locator(".metric-item").filter({ has: page.getByText("最佳 APR", { exact: true }) });
   const rate = card.locator(".metric-value");
   const platform = card.locator(".metric-value-detail");
+  await expect(card.locator(".metric-value-row")).toHaveCSS("margin-top", "8px");
   await expect(platform).toHaveText("Bybit Global");
   await expect(platform).toHaveAttribute("title", "Bybit Global");
   await expect(platform).toHaveCSS("font-size", "12px");
@@ -1263,6 +1265,23 @@ test("top notice keeps success, partial failure, total failure, read failure and
   await expect(notice.locator('[data-icon="loading"]')).toHaveCSS("animation-name", "loading-spin");
   await expect(notice).not.toContainText("当前数据截至");
   await expect(notice.getByRole("button", { name: "手动刷新" })).toHaveCount(0);
+});
+
+test("top notice names the failed Kraken read and wallet vaults on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 844 });
+  await page.route("**/private/api/products**", async (route) => {
+    const response = await route.fetch();
+    const payload = await response.json();
+    await route.fulfill({ response, json: { ...payload, failures: [
+      "Kraken 持仓获取失败", "Bitget Wallet · Morph（持仓接口读取失败）", "Coinbase Lending · Base 持仓",
+    ] } });
+  });
+  await page.goto("/private?syncScenario=partial");
+  const notice = page.locator(".sync-notice");
+  const failure = notice.locator(".sync-notice-message .text-danger");
+  await expect(failure).toHaveText("Kraken 持仓获取失败，Bitget Wallet Gauntlet USDC 金库的持仓暂无法更新，Coinbase Core 和 High Yield 金库的 USDC 持仓暂无法更新");
+  await expect(notice.getByRole("button", { name: "手动刷新" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
 });
 
 test("notice demo changes copy immediately and carries the dashboard through a height change", async ({ page }) => {
@@ -2694,6 +2713,7 @@ for (const viewport of [
       await page.goto("/private", { waitUntil: "domcontentloaded" });
       await expect.poll(() => holdingsIntercepted && productsIntercepted).toBe(true);
       await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "true");
+      await expect(page.locator(".metrics-panel .skeleton-value").first()).toHaveCSS("margin-top", "8px");
       await waitForVisualAssets(page);
       await expect(page).toHaveScreenshot(`private-loading-${viewport.name}.png`, {
         animations: "disabled",
@@ -2941,9 +2961,12 @@ test("product threshold is available through the holdings hint and applies after
   await expect(page.locator('[data-product-row-id="preview-apr-six"]')).toBeVisible();
   await expect(boundary).toHaveCount(0);
   await title.hover();
+  await expect(title).toHaveCSS("cursor", "default");
   const hint = page.getByRole("dialog", { name: "USDT 持仓" });
   await expect(hint).toHaveText("仅展示高于门槛（6%）、手动添加或有持仓的产品，了解更多");
-  await hint.getByRole("button", { name: "了解更多" }).click();
+  const learnMore = hint.getByRole("button", { name: "了解更多" });
+  await expect(learnMore).toHaveCSS("cursor", "pointer");
+  await learnMore.click();
 
   const settings = page.getByRole("dialog", { name: "产品门槛设置" });
   const threshold = settings.getByRole("spinbutton", { name: "最低 APR", exact: true });

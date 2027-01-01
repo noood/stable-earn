@@ -2,6 +2,44 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { moduleLoader } from "./helpers/load-ts.mjs";
 
+test("Bitget daily sync reads each coin's products once and keeps holdings separate by period", async () => {
+  const requests = [];
+  const offer = (periodType) => ({
+    productId: `usdt-${periodType}`, coin: "USDT", periodType, period: "7", status: "available", apyType: "single",
+    apyList: [{ minStepVal: "0", maxStepVal: "300", currentApy: "8" }],
+  });
+  const load = moduleLoader({}, {
+    fetch: async (url) => {
+      const { pathname, searchParams } = new URL(url);
+      if (pathname.endsWith("/savings/product")) {
+        const coin = searchParams.get("coin");
+        requests.push(["product", coin]);
+        return Response.json({ code: "00000", data: coin === "USDT" ? [offer("flexible"), offer("fixed")] : [] });
+      }
+      assert.equal(pathname, "/api/v2/earn/savings/assets");
+      const periodType = searchParams.get("periodType");
+      requests.push(["holdings", periodType]);
+      return Response.json({ code: "00000", data: { resultList: [{
+        productId: `usdt-${periodType}`, productCoin: "USDT", periodType, period: "7", holdAmount: "20",
+      }] } });
+    },
+  });
+  const { fetchBitgetDailySnapshots } = load("@/lib/integrations/bitget");
+  const credentials = { apiKey: "test", apiSecret: "test", passphrase: "test" };
+  for (let refresh = 0; refresh < 2; refresh++) {
+    requests.length = 0;
+    const [flexible, fixed] = await fetchBitgetDailySnapshots(credentials);
+    assert.deepEqual(requests.filter(([kind]) => kind === "product").map(([, coin]) => coin).sort(), ["BTC", "USDC", "USDGO", "USDT"]);
+    assert.deepEqual(requests.filter(([kind]) => kind === "holdings").map(([, period]) => period).sort(), ["fixed", "flexible"]);
+    assert.equal(flexible.status, "fulfilled");
+    assert.equal(fixed.status, "fulfilled");
+    assert.deepEqual(flexible.value.rates.map(({ productType }) => productType), ["flexible"]);
+    assert.deepEqual(fixed.value.rates.map(({ productType }) => productType), ["fixed"]);
+    assert.deepEqual(flexible.value.holdings, { "bitget-global:USDT:flexible:usdt-flexible": 20 });
+    assert.deepEqual(fixed.value.holdings, { "bitget-global:USDT:fixed:usdt-fixed@7d": 20 });
+  }
+});
+
 test("Bitget keeps separate offers and assigns holdings by productId", async () => {
   const load = moduleLoader({
     "@/lib/exchange-fetch": {
