@@ -106,6 +106,24 @@ test("currency background stays in the scroll strip and snaps on resize or reduc
   expect(await transitions()).toEqual([]);
 });
 
+test("the currency strip fades only where tabs are clipped", async ({ page }) => {
+  await page.setViewportSize({ width: 710, height: 844 });
+  await page.goto("/private");
+  const strip = page.locator(".asset-switch");
+  await expect(strip).toHaveAttribute("data-fade-end", "");
+  await expect(strip).not.toHaveAttribute("data-fade-start");
+  await expect(strip).toHaveCSS("mask-image", /linear-gradient/);
+
+  await strip.evaluate((element) => { element.scrollLeft = element.scrollWidth - element.clientWidth; });
+  await expect(strip).toHaveAttribute("data-fade-start", "");
+  await expect(strip).not.toHaveAttribute("data-fade-end");
+
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await expect(strip).not.toHaveAttribute("data-fade-start");
+  await expect(strip).not.toHaveAttribute("data-fade-end");
+  await expect(strip).toHaveCSS("mask-image", "none");
+});
+
 test.describe("touch navigation", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 339, height: 843 } });
 

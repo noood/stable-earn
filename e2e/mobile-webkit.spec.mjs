@@ -9,12 +9,17 @@ test("mobile WebKit scrolls the currency strip and toggles explanations by touch
   await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");
   const strip = page.locator(".asset-switch");
   await expect.poll(() => strip.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  await expect(strip).toHaveAttribute("data-fade-start", "");
+  await expect(strip).not.toHaveAttribute("data-fade-end");
+  await expect(strip).toHaveCSS("mask-image", /linear-gradient/);
   const first = strip.getByRole("button", { name: "USDT", exact: true });
   // Tap the visible portion so Playwright won't scroll the tab into view first.
   const box = await first.boundingBox();
   await page.touchscreen.tap((Math.max(0, box.x) + box.x + box.width) / 2, box.y + box.height / 2);
   await expect(first).toHaveAttribute("aria-current", "page");
   await expect.poll(() => strip.evaluate((element) => element.scrollLeft)).toBe(0);
+  await expect(strip).not.toHaveAttribute("data-fade-start");
+  await expect(strip).toHaveAttribute("data-fade-end", "");
   const title = page.locator(".metrics-panel").getByText("预计每日收益 · USDT", { exact: true });
   await title.tap();
   await expect(page.getByRole("tooltip")).toHaveCSS("opacity", "1");
