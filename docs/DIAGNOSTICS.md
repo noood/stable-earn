@@ -126,6 +126,8 @@ Coinbase 的 [Advanced Trade API 规范](https://docs.cdp.coinbase.com/api-refer
 
 私人产品路由的每日/手动刷新会记录脱敏的 `refresh_requested`、`refresh_skipped`、`refresh_dispatched` 事件，并与 `sync_started` / `sync_finished` 使用同一 `runId`；每日刷新另外记录 `daily_refresh_committed`。诊断面板中的“每日刷新请求”来自本次接口返回的处理状态，不再把普通缓存轮询称为每日刷新。当天已有最终结果时，接口只返回“今日刷新尝试已处理，本次只读取缓存”；这不能证明本次请求重新同步了数据。跳过事件说明是运行锁、后台计划重试窗口、或当天已提交；完成事件只记录上海日期和成功、部分成功或已保存失败，不记录持仓金额、产品行、凭证或 API 响应。若看到请求/派发记录但没有完成记录，只能说明这次流程没有留下最终提交证据；日志本身不能确定 Worker 被取消的具体原因。
 
+按 `runId` 查看 `sync_group_saved`。首次打开和手动刷新使用 `http` 与 `background` 两组，计划刷新使用 `binance`、`exchanges` 与 `wallets` 三组。`durationMs` 记录读取到暂存完成的时间，队列组另有入队到消费开始的 `queueWaitMs`。重新投递的等待时间包含此前的执行和退避。以 `refresh_requested` 和 `sync_finished` 的时间差衡量页面触发刷新的后台总耗时，页面取得结果的时间另计。按 `runId` 查找 Binance、Bybit 与 Bitget 的 `exchange_http` 事件，可核对这批可见的上游访问次数和重试，日志采样、重定向和其他子请求会影响与 Worker 总额度的对照。
+
 ## 页面启动指标与限制
 
 线上页面异常时，登录后可在私有页面 URL 后添加 `?diagnostics=1`（已有查询参数时改用 `&diagnostics=1`）。启动诊断分别记录 HTML 请求/首字节/下载结束、客户端模块执行与挂载、仪表盘模块实际加载起止、首次渲染与 DOM 提交、初始化任务和下一帧的时点，并记录导航类型及启动期间是否进入后台；有后台标记的样本不能直接代表正常前台加载速度。

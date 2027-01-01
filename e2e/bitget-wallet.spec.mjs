@@ -1038,7 +1038,7 @@ test("Coinbase vault names and shared quota and Kraken calendar terms appear on 
   await expect(page.getByRole("tooltip")).toHaveText("Coinbase Lending 的所有金库共享 500 万 USDC 出借额度。");
   const row = page.locator('[data-product-row-id="kraken-fixed"]');
   await expect(row.getByText("36 个月", { exact: true })).toBeVisible();
-  await expect(row.getByText("6.20% APY", { exact: true })).toBeVisible();
+  await expect(row.locator(".product-rate-headline .status-chip")).toHaveText("6.20%");
   await expect(row.getByText(/锁定 APY 未核实、到期日未核实，不参与收益计算/)).toBeVisible();
   await expect(row.locator("td").nth(3)).toHaveText("—");
 

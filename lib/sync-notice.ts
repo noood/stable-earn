@@ -4,6 +4,7 @@ import { nextScheduledRefreshAt, SYNC_ATTEMPT_WINDOW_MS, type ScheduledRefreshSt
 
 export const serverReadFailureMessage = "服务器读取失败，数据无法显示。";
 const walletDisplayName = accountDisplayNames["bitget-wallet-morph"];
+const productSyncScopes = ["活期产品", "活期持仓", "定期产品", "定期持仓"];
 
 export function completedDataSummary(
   timestamp: string,
@@ -42,7 +43,9 @@ export function dashboardReadState(input: {
 }
 
 export function syncFailureSummary(failures: string[], configuredWalletChains: readonly string[] = []): string {
-  failures = failures.map((failure) => sanitizeSyncFailure(normalizePlatformLabels(failure)));
+  // Older snapshots joined a failed platform's distinct scopes into one entry.
+  failures = failures.flatMap((failure) => failure.split(/、(?=(?:Binance Global|Binance Bahrain|Binance\.com|Bybit Global|Bybit\.com|Bitget) )/))
+    .map((failure) => sanitizeSyncFailure(normalizePlatformLabels(failure)));
   if (failures.includes("页面数据读取失败")) return serverReadFailureMessage;
   if (failures.some((value) => value === "公开交易所" || value.includes("数据更新失败"))) {
     return "本次产品和持仓数据更新失败";
@@ -70,9 +73,7 @@ export function syncFailureSummary(failures: string[], configuredWalletChains: r
     ? "Core 和 High Yield" : [...failedCoinbaseVaults][0];
   const messages = [
     detailedFailures.length ? [...new Set(detailedFailures.map(formatDetailedFailure))].join("、") : "",
-    actualFailures.length
-      ? ([...new Set(actualFailures.map(failureTarget).filter(Boolean))].map((target) => `${target} API 暂不可用`).join("、") || "交易所 API 暂不可用")
-      : "",
+    actualFailures.length ? formatApiFailures(actualFailures) : "",
     walletFailure,
     coinbaseVaultLabel ? `Coinbase ${coinbaseVaultLabel} 金库的 USDC 持仓暂无法更新` : "",
   ].filter(Boolean);
@@ -94,13 +95,25 @@ export function hasSyncFailureDetails(value: string) {
   return value.startsWith("Kraken ") || value.includes("未返回") || value.includes("未完整返回");
 }
 
+function formatApiFailures(failures: string[]) {
+  const targets = new Set(failures.map(failureTarget).filter(Boolean));
+  const summaries = [...targets].map((target) => {
+    const scope = productSyncScopes.find((candidate) => target.endsWith(` ${candidate}`));
+    if (!scope) return target;
+    const platform = target.slice(0, -scope.length - 1);
+    return productSyncScopes.every((candidate) => targets.has(`${platform} ${candidate}`))
+      ? `${platform} 活期和定期的产品及持仓` : target;
+  });
+  return [...new Set(summaries)].map((target) => `${target} API 暂不可用`).join("、") || "交易所 API 暂不可用";
+}
+
 function failureTarget(value: string) {
   const platform = ["Binance Global", "Binance Bahrain", "Bybit Global", "Bybit EU", walletDisplayName, "Bitget", "OKX", "MEXC"]
     .find((candidate) => value.startsWith(candidate));
   if (!platform) return value.replace(/（.*$/, "").trim();
   const scope = value.slice(platform.length);
   const noticeAssets = assets.filter((asset) => scope.includes(asset));
-  const area = ["定期产品", "定期持仓", "产品接口", "持仓接口"].find((name) => scope.includes(name))?.replace("接口", "")
+  const area = [...productSyncScopes, "产品接口", "持仓接口"].find((name) => scope.includes(name))?.replace("接口", "")
     ?? (platform === walletDisplayName && scope.includes("持仓") ? "持仓" : undefined);
   return [platform, noticeAssets.join("/"), area].filter(Boolean).join(" ");
 }

@@ -179,3 +179,20 @@ test("Kraken failure scopes survive snapshot formatting for partial and failed r
   assert.equal(buildNote(failures), "Kraken 持仓获取失败");
   assert.deepEqual(buildFailures({ kraken: "error" }, { kraken: "scopes:产品信息获取失败" }, []), ["Kraken 产品信息获取失败"]);
 });
+
+test("a failed Binance account retains each scope for the dashboard notice", () => {
+  const load = moduleLoader();
+  const { buildFailures } = load("@/lib/private-sync/status");
+  const { syncFailureSummary } = load("@/lib/sync-notice");
+  const scopes = ["活期产品", "活期持仓", "定期产品", "定期持仓"];
+  const failures = buildFailures({ binanceGlobal: "error", binanceBahrain: "partial" }, {
+    binanceGlobal: `scopes:${scopes.map((scope) => `${scope}请求失败`).join("|")}`,
+    binanceBahrain: "scopes:定期持仓请求失败",
+  }, []);
+  assert.deepEqual(failures, [
+    ...scopes.map((scope) => `Binance Global ${scope}API 请求失败`),
+    "Binance Bahrain 定期持仓API 请求失败",
+  ]);
+  assert.equal(syncFailureSummary(failures),
+    "Binance Global 活期和定期的产品及持仓 API 暂不可用、Binance Bahrain 定期持仓 API 暂不可用");
+});

@@ -15,7 +15,10 @@ export const privateSnapshotGroups = {
   binance: ["binanceGlobalResult", "binanceBahrainResult"],
   exchanges: ["publicSnapshot", "bybitGlobalResult", "bitgetResult", "okxResult", "krakenResult"],
   wallets: ["walletHoldingResult", "coinbaseResult"],
+  http: ["binanceGlobalResult", "binanceBahrainResult", "publicSnapshot", "bybitGlobalResult", "bitgetResult"],
+  background: ["okxResult", "krakenResult", "walletHoldingResult", "coinbaseResult"],
 } as const;
+export const privateSnapshotKeys = [...privateSnapshotGroups.http, ...privateSnapshotGroups.background];
 
 function privateSnapshotReaders(
   credentials: Awaited<ReturnType<typeof loadCredentials>>,
@@ -150,7 +153,7 @@ async function readSnapshots<K extends keyof PrivateSnapshots>(keys: readonly K[
 
 /** Read all configured platform scopes concurrently; this layer never writes data. */
 export function fetchPrivateSnapshots(...inputs: Parameters<typeof privateSnapshotReaders>) {
-  return readSnapshots(Object.values(privateSnapshotGroups).flat(), inputs);
+  return readSnapshots(privateSnapshotKeys, inputs);
 }
 
 export function fetchPrivateSnapshotGroup(group: keyof typeof privateSnapshotGroups, ...inputs: Parameters<typeof privateSnapshotReaders>) {
