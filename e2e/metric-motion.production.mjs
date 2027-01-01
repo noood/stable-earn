@@ -1,7 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { moduleLoader } from "../tests/helpers/load-ts.mjs";
 
-const { localSyncScenarioPreview } = moduleLoader()("@/lib/local-preview");
+const load = moduleLoader();
+const { localSyncScenarioPreview } = load("@/lib/local-preview");
+const { browserRefreshGroupHeader, browserRefreshResultHeader } = load("@/lib/browser-refresh");
 
 async function pauseMetricRolls(page) {
   await page.addInitScript(() => {
@@ -57,9 +59,12 @@ test("daily refresh displays the saved total statically, then rolls to the commi
     if (pathname.endsWith("/products")) {
       if (searchParams.get("visit") === "1" && route.request().method() === "POST") {
         dailyRequests += 1;
+        const group = route.request().headers()[browserRefreshGroupHeader];
+        if (group === "http") return route.fulfill({ status: 204 });
+        expect(group).toBe("background");
         await dailyGate;
         completed = true;
-        return route.fulfill({ json: refreshed });
+        return route.fulfill({ headers: { [browserRefreshResultHeader]: "1" }, json: refreshed });
       }
       return route.fulfill({ json: { ...(completed ? refreshed : saved), dailyRefresh: { day: "2026-10-06", completed } } });
     }
@@ -70,7 +75,7 @@ test("daily refresh displays the saved total statically, then rolls to the commi
     await page.goto("/private");
     const metric = page.locator(".metric-item-highlight");
     const total = metric.locator(".metric-value");
-    await expect.poll(() => dailyRequests).toBe(1);
+    await expect.poll(() => dailyRequests).toBe(2);
     await expect(total).toHaveText("325.00");
     await expect(page.locator(".sync-notice-message")).toContainText("今日数据正在更新中");
     expect(await page.evaluate(() => window.productionMetricClocks.length)).toBe(0);
@@ -84,7 +89,7 @@ test("daily refresh displays the saved total statically, then rolls to the commi
     await page.reload();
     await expect(metric).toHaveAttribute("data-value-rolling", "0");
     await expect(total.locator("output")).toHaveAttribute("aria-label", "770.00");
-    expect(dailyRequests).toBe(1);
+    expect(dailyRequests).toBe(2);
   } finally {
     releaseDaily();
   }

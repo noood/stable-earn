@@ -44,22 +44,26 @@ writeFileSync(generatedConfigPath, `${JSON.stringify(config, null, 2)}\n`);
 
 const cliPath = resolve(projectRoot, 'node_modules', '.bin', 'vinext-cloudflare');
 const deployArgs = process.argv.slice(2);
-const configFlagIndex = deployArgs.indexOf('--config');
-const explicitConfigPath = configFlagIndex >= 0 ? deployArgs[configFlagIndex + 1] : deployArgs
-  .find((arg) => arg.startsWith('--config='))?.slice('--config='.length);
-const configPath = explicitConfigPath ? resolve(projectRoot, explicitConfigPath) : generatedConfigPath;
-
-// Let @cloudflare/vite-plugin consume the selected source config through its
-// environment variable and generate dist/server/wrangler.json for Wrangler.
-// Do not append the generated source config as the adapter's --config: that
-// makes Wrangler bypass its generated config and bundle worker.ts directly,
-// where vinext's virtual worker entry cannot be resolved.
+// Vinext rejects --config and --name for typed configs. Apply these overrides
+// to the Worker at build time, then let Vinext publish that prebuilt output.
+function takeOption(option) {
+  const index = deployArgs.findIndex((arg) => arg === option || arg.startsWith(`${option}=`));
+  if (index < 0) return;
+  const flag = deployArgs[index];
+  const value = flag === option ? deployArgs[index + 1] : flag.slice(option.length + 1);
+  if (!value || value.startsWith('-')) throw new Error(`Missing value for ${option}`);
+  deployArgs.splice(index, flag === option ? 2 : 1);
+  return value;
+}
+const configPath = resolve(projectRoot, takeOption('--config') ?? generatedConfigPath);
+const workerName = takeOption('--name');
 
 const result = spawnSync(cliPath, ['deploy', ...deployArgs], {
   cwd: projectRoot,
   env: {
     ...process.env,
     CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH: configPath,
+    STABLE_EARN_DEPLOY_WORKER_NAME: workerName,
   },
   stdio: 'inherit',
 });

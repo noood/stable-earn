@@ -5,7 +5,7 @@ import { moduleLoader } from "../tests/helpers/load-ts.mjs";
 const { localPrivateProductsPreview, localPrivateHoldingsPreview } = moduleLoader()("@/lib/local-preview");
 const productId = "bn-g-usdt";
 const at = new Date("2026-10-20T10:00:00Z");
-const startupAssets = JSON.parse(readFileSync(new URL("../dist/client/startup-assets.json", import.meta.url), "utf8"));
+const startupAssets = JSON.parse(readFileSync(new URL("../.cloudflare/output/v1/workers/default/assets/startup-assets.json", import.meta.url), "utf8"));
 const assetPath = (file) => new URL(file, "http://127.0.0.1:3001").pathname;
 const dashboardPaths = new Set(startupAssets.scripts.dashboard.map(assetPath));
 const shellPaths = new Set(startupAssets.scripts["private-dashboard-client"].map(assetPath));

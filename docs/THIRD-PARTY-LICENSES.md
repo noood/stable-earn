@@ -1,6 +1,6 @@
 # 第三方依赖许可证盘点
 
-锁文件统计于 2027-01-01 核对，共 646 个依赖包条目（不含根项目）。Worker 产物盘点使用 Vite 的 `build.license` 模块报告和 `npm ls --omit=dev sharp caniuse-lite`。更新依赖或改变分发方式时，应重新核对锁文件和构建产物。
+锁文件统计于 2027-01-02 核对，共 633 个依赖包条目（不含根项目）。Worker 产物盘点使用 Vite 的 `build.license` 模块报告和 `npm ls --omit=dev sharp caniuse-lite`。更新依赖或改变分发方式时，应重新核对锁文件和构建产物。
 
 ## 项目自身许可
 
@@ -74,13 +74,13 @@ Google Fonts 的 [Geist OFL](https://github.com/google/fonts/blob/main/ofl/geist
 
 | 许可证元数据 | 包数 | 初步处理 |
 |---|---:|---|
-| MIT | 522 | 通常保留版权与许可证文本 |
-| Apache-2.0 | 46 | 保留许可证及 NOTICE（若上游提供） |
+| MIT | 508 | 通常保留版权与许可证文本 |
+| Apache-2.0 | 45 | 保留许可证及 NOTICE（若上游提供） |
 | MPL-2.0 | 16 | 当前均标记为开发依赖；分发相关文件或修改时保留 MPL 条款和声明 |
 | ISC | 19 | 保留许可文本和版权声明 |
-| BSD-2-Clause / BSD-3-Clause | 15 | 保留许可文本和免责声明 |
+| BSD-2-Clause / BSD-3-Clause | 14 | 保留许可文本和免责声明 |
 | LGPL-3.0-or-later 及组合声明 | 14 | 主要是 sharp 的平台绑定/libvips 预编译包；检查是否进入目标平台分发物，以及相应 LGPL 义务 |
-| 其他（0BSD、BlueOak、CC-BY、CC0、Python-2.0、MIT OR Apache-2.0） | 14 | 按具体包保留归属与许可条件 |
+| 其他（0BSD、BlueOak、CC-BY、CC0、MIT OR Apache-2.0） | 17 | 按具体包保留归属与许可条件 |
 
 每个锁文件包条目计一次，组合许可证按其表达式归入对应行。
 

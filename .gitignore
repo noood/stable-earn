@@ -39,6 +39,7 @@ yarn-error.log*
 .vercel
 next-env.d.ts
 /dist/
+/.cloudflare/
 /.wrangler/
 /.wrangler-deploy.jsonc
 /wrangler.local.jsonc
