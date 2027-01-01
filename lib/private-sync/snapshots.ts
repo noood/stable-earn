@@ -1,5 +1,5 @@
 import { fetchBinanceFlexibleSnapshot, fetchBinanceLockedSnapshot } from "@/lib/integrations/binance";
-import { fetchBitgetFixedSnapshot, fetchBitgetSavingsSnapshot, type BitgetSavingsSnapshot } from "@/lib/integrations/bitget";
+import { fetchBitgetDailySnapshots, type BitgetSavingsSnapshot } from "@/lib/integrations/bitget";
 import { bybitGlobalApiBases, fetchBybitFlexibleHoldings, fetchBybitShortFixedSnapshots } from "@/lib/integrations/bybit";
 import { fetchOkxSavingsHoldings } from "@/lib/integrations/okx";
 import type { loadCredentials } from "@/lib/credentials";
@@ -11,8 +11,13 @@ import { fetchKrakenSnapshot } from "@/lib/integrations/kraken";
 import { COINBASE_LENDING_ACCOUNT_ID, fetchCoinbaseLendingHoldings } from "@/lib/integrations/coinbase-lending";
 import { fetchBitgetWalletHolding } from "@/lib/integrations/bitget-wallet";
 
-/** Read all configured platform scopes concurrently; this layer never writes data. */
-export async function fetchPrivateSnapshots(
+export const privateSnapshotGroups = {
+  binance: ["binanceGlobalResult", "binanceBahrainResult"],
+  exchanges: ["publicSnapshot", "bybitGlobalResult", "bitgetResult", "okxResult", "krakenResult"],
+  wallets: ["walletHoldingResult", "coinbaseResult"],
+} as const;
+
+function privateSnapshotReaders(
   credentials: Awaited<ReturnType<typeof loadCredentials>>,
   wallet?: { address: string } | null,
   // Accounts whose stored credential could not be read; reported as errors, never as not configured.
@@ -22,9 +27,8 @@ export async function fetchPrivateSnapshots(
   const runPrivate = <T,>(platform: string, configured: boolean, task: () => Promise<T>): Promise<PrivateResult<T>> => (
     unreadable.includes(platform) ? unreadablePrivate<T>(platform) : runConfiguredPrivate(platform, configured, task)
   );
-  const publicSnapshotPromise = withSyncPlatform("public", fetchPublicRateSnapshot);
   const binanceGlobalCredential = credentials["binance-global"];
-  const binanceGlobalJob = runPrivate(
+  const binanceGlobalResult = () => runPrivate(
     "binance-global",
     Boolean(binanceGlobalCredential),
     () => fetchBinanceAccountSnapshot({
@@ -33,7 +37,7 @@ export async function fetchPrivateSnapshots(
     }, "global"),
   );
   const binanceBahrainCredential = credentials["binance-bahrain"];
-  const binanceBahrainJob = runPrivate(
+  const binanceBahrainResult = () => runPrivate(
     "binance-bahrain",
     Boolean(binanceBahrainCredential),
     () => fetchBinanceAccountSnapshot({
@@ -42,7 +46,7 @@ export async function fetchPrivateSnapshots(
     }, "bahrain"),
   );
   const bybitGlobalCredential = credentials["bybit-global"];
-  const bybitGlobalJob = runPrivate(
+  const bybitGlobalResult = () => runPrivate(
     "bybit-global",
     Boolean(bybitGlobalCredential),
     async () => {
@@ -75,7 +79,7 @@ export async function fetchPrivateSnapshots(
     },
   );
   const bitgetCredential = credentials["bitget-global"];
-  const bitgetJob = runPrivate(
+  const bitgetResult = () => runPrivate(
     "bitget-global",
     Boolean(bitgetCredential?.passphrase),
     async () => {
@@ -84,10 +88,7 @@ export async function fetchPrivateSnapshots(
         apiSecret: bitgetCredential!.apiSecret,
         passphrase: bitgetCredential!.passphrase!,
       };
-      const [flexible, fixed] = await Promise.allSettled([
-        fetchBitgetSavingsSnapshot(credential),
-        fetchBitgetFixedSnapshot(credential),
-      ]);
+      const [flexible, fixed] = await fetchBitgetDailySnapshots(credential);
       if (flexible.status === "rejected" && fixed.status === "rejected") throw new Error("Bitget flexible and fixed Savings APIs unavailable");
       const flexSnapshot = flexible.status === "fulfilled" ? flexible.value : null;
       const fixedSnapshot = fixed.status === "fulfilled" ? fixed.value : null;
@@ -120,7 +121,7 @@ export async function fetchPrivateSnapshots(
     },
   );
   const okxCredential = credentials["okx-global"];
-  const okxJob = runPrivate(
+  const okxResult = () => runPrivate(
     "okx-global",
     Boolean(okxCredential?.passphrase),
     () => fetchOkxSavingsHoldings({
@@ -129,29 +130,37 @@ export async function fetchPrivateSnapshots(
       passphrase: okxCredential!.passphrase!,
     }),
   );
-  const walletHoldingJob = runPrivate("bitget-wallet-morph", Boolean(wallet), () => fetchBitgetWalletHolding(wallet!.address));
+  const walletHoldingResult = () => runPrivate("bitget-wallet-morph", Boolean(wallet), () => fetchBitgetWalletHolding(wallet!.address));
   const krakenCredential = credentials.kraken;
-  const krakenJob = runPrivate("kraken", Boolean(krakenCredential), () => fetchKrakenSnapshot(krakenCredential!));
-  const coinbaseJob = runPrivate(COINBASE_LENDING_ACCOUNT_ID, Boolean(coinbaseWallet),
+  const krakenResult = () => runPrivate("kraken", Boolean(krakenCredential), () => fetchKrakenSnapshot(krakenCredential!));
+  const coinbaseResult = () => runPrivate(COINBASE_LENDING_ACCOUNT_ID, Boolean(coinbaseWallet),
     () => fetchCoinbaseLendingHoldings(coinbaseWallet!.address));
-  const [publicSnapshot, binanceGlobalResult, binanceBahrainResult, bybitGlobalResult, bitgetResult, okxResult, walletHoldingResult, krakenResult, coinbaseResult] = await Promise.all([
-    publicSnapshotPromise,
-    binanceGlobalJob,
-    binanceBahrainJob,
-    bybitGlobalJob,
-    bitgetJob,
-    okxJob,
-    walletHoldingJob,
-    krakenJob,
-    coinbaseJob,
-  ]);
-  return { publicSnapshot, binanceGlobalResult, binanceBahrainResult, bybitGlobalResult, bitgetResult, okxResult, walletHoldingResult, krakenResult, coinbaseResult };
+  return { publicSnapshot: () => withSyncPlatform("public", fetchPublicRateSnapshot), binanceGlobalResult, binanceBahrainResult,
+    bybitGlobalResult, bitgetResult, okxResult, walletHoldingResult, krakenResult, coinbaseResult };
+}
+
+type SnapshotReaders = ReturnType<typeof privateSnapshotReaders>;
+export type PrivateSnapshots = { [K in keyof SnapshotReaders]: Awaited<ReturnType<SnapshotReaders[K]>> };
+
+async function readSnapshots<K extends keyof PrivateSnapshots>(keys: readonly K[], inputs: Parameters<typeof privateSnapshotReaders>) {
+  const readers = privateSnapshotReaders(...inputs);
+  const entries = await Promise.all(keys.map(async (key) => [key, await readers[key]()] as const));
+  return Object.fromEntries(entries) as Pick<PrivateSnapshots, K>;
+}
+
+/** Read all configured platform scopes concurrently; this layer never writes data. */
+export function fetchPrivateSnapshots(...inputs: Parameters<typeof privateSnapshotReaders>) {
+  return readSnapshots(Object.values(privateSnapshotGroups).flat(), inputs);
+}
+
+export function fetchPrivateSnapshotGroup(group: keyof typeof privateSnapshotGroups, ...inputs: Parameters<typeof privateSnapshotReaders>) {
+  return readSnapshots<keyof PrivateSnapshots>(privateSnapshotGroups[group], inputs) as Promise<Partial<PrivateSnapshots>>;
 }
 
 function unreadablePrivate<T>(platform: string): Promise<PrivateResult<T>> {
   return withSyncPlatform(platform, async () => {
     syncDiagnostic("platform_read_error", { errorKind: "credential_unreadable" }, true);
-    return { snapshot: null, status: "error" as const };
+    return { snapshot: null, status: "error" as const, ...(platform === "kraken" ? { diagnostic: "credential_unreadable" } : {}) };
   });
 }
 

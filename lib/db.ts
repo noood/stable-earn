@@ -4,12 +4,14 @@ import { createRemoteJWKSet, customFetch, jwtVerify } from "jose";
 import { schemaStatements } from "@/db/schema";
 import { isLocalDevelopmentRequest } from "./request-security";
 import { currentStartupTiming } from "./startup-timing";
+import type { SyncJob } from "./private-sync/queued-refresh";
 
 type RuntimeEnv = Cloudflare.Env & {
   DB?: D1Database;
   POLICY_AUD?: string;
   TEAM_DOMAIN?: string;
   SCHEDULED_SYNC_ENABLED?: string;
+  SYNC_QUEUE?: Queue<SyncJob>;
 };
 
 type UserIdentity = { userId: string; email: string };
@@ -73,6 +75,10 @@ function isMissingHistoryMetaTable(error: unknown): boolean {
 
 export function isScheduledSyncEnabled() {
   return (env as RuntimeEnv).SCHEDULED_SYNC_ENABLED?.trim().toLowerCase() !== "false";
+}
+
+export function getSyncQueue() {
+  return (env as RuntimeEnv).SYNC_QUEUE;
 }
 
 export async function getUserId(request: Request) {

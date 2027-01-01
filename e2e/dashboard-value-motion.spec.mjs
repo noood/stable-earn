@@ -119,6 +119,54 @@ test("polling rolls to a newly committed snapshot and keeps repeated reads stati
   expect(await page.evaluate(() => window.metricClocks.length)).toBe(rollCount);
 });
 
+test("a queued refresh keeps the old total until one rolled result and scoped failure arrive", async ({ page }) => {
+  await pauseMetricRolls(page);
+  await page.clock.install({ time: new Date(previewAt) });
+  let posts = 0;
+  let polls = 0;
+  let committed = false;
+  await page.route("**/private/api/products?**", async (route) => {
+    const url = new URL(route.request().url());
+    const manual = route.request().method() === "POST";
+    if (manual) posts++;
+    else if (posts) polls++;
+    url.searchParams.set("motionStep", committed ? "1" : "0");
+    const response = await route.fetch({ url: url.href });
+    const data = await response.json();
+    if (posts && !committed) data.cache.state = "syncing";
+    if (committed) {
+      data.partial = true;
+      data.failures = ["Kraken 持仓获取失败"];
+    }
+    await route.fulfill({ response, json: { ...data, refreshQueued: manual } });
+  });
+  await page.goto(refreshPreview);
+  const metric = page.locator(".metric-item-highlight");
+  const total = metric.locator(".metric-value");
+  const notice = page.locator(".sync-notice");
+  await expect(metric).toHaveAttribute("data-value-rolling", "0");
+  await page.evaluate(() => window.metricClocks.forEach((clock) => clock.finish()));
+  await expect(total).toHaveText("325.00");
+
+  const refresh = page.getByRole("button", { name: "模拟刷新" });
+  await refresh.click();
+  await expect(notice).toContainText("今日数据正在更新中");
+  await expect(refresh).toBeDisabled();
+  await page.clock.runFor(3_010);
+  await expect.poll(() => polls).toBe(1);
+  await expect(total).toHaveText("325.00");
+  await expect(metric).not.toHaveAttribute("data-value-rolling");
+
+  committed = true;
+  await page.clock.runFor(3_010);
+  await expect(metric).toHaveAttribute("data-value-rolling", "1");
+  await expect(notice).toContainText("Kraken 持仓获取失败");
+  await expect(refresh).toBeEnabled();
+  await page.evaluate(() => window.metricClocks.forEach((clock) => clock.finish()));
+  await expect(total).toHaveText("770.00");
+  expect(posts).toBe(1);
+});
+
 test("normal refresh uses the displayed red dot from history summaries in USDC", async ({ page }) => {
   const productId = "preview-bgw-morph-usdc";
   let unreadCount = 1;

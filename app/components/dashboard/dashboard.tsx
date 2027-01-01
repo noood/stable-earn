@@ -17,7 +17,7 @@ import { publishStartupDiagnostics, reportStartupDiagnostic, startupDiagnosticsE
 import { formatStartupRequestTiming } from "@/lib/startup-timing-format";
 import { effectiveApr, formatAmount, type Asset, type HoldingMap, type HoldingPosition, type HoldingSyncState, type Product, type ProductChangeEvent, type ProductHistorySummary, type ProductKind } from "@/lib/domain";
 import { mergeProductHistorySummaries } from "@/lib/product-history-state";
-import { startDashboardPolling } from "@/lib/dashboard-polling";
+import { queuedRefreshPollingIntervalMs, startDashboardPolling } from "@/lib/dashboard-polling";
 import { applyProductOverride, manualFirstTierIsUnlimited, productOverrideForSave, productTermDays, productTypeSelectionAvailable, type ProductOverride, type ProductOverrideMap } from "@/lib/product-overrides";
 import { productInformationIssues, productParticipatesInInterest } from "@/lib/product-status";
 import { displayProductKind, productKindLabel } from "@/lib/product-kind";
@@ -35,9 +35,10 @@ import { compareTableProducts } from "@/lib/product-table-sort";
 
 type ApiResult = {
   dailyRefreshPending?: boolean;
+  refreshQueued?: boolean;
   dailyRefresh?: { day: string; completed: boolean };
   dailyRefreshDiagnostic?: {
-    state: "completed" | "waiting" | "skipped" | "failed" | "interrupted";
+    state: "completed" | "queued" | "waiting" | "skipped" | "failed" | "interrupted";
     reason?: "refresh_in_progress" | "scheduled_retry_window" | "already_attempted_today";
     result?: "success" | "partial" | "unknown";
   };
@@ -177,6 +178,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   }>({ failures: [] });
   const [apiFieldNotices, setApiFieldNotices] = useState<NonNullable<ApiResult["apiFieldNotices"]>>([]);
   const [syncing, setSyncing] = useState(false);
+  const [queuedRefresh, setQueuedRefresh] = useState(false);
   const [refreshingExchange, setRefreshingExchange] = useState(false);
   const [manualRefreshInProgress, setManualRefreshInProgress] = useState(false);
   const [syncCache, setSyncCache] = useState<ApiResult["cache"]>();
@@ -429,6 +431,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     function dailyRefreshOutcome(data?: ApiResult | null) {
       const diagnostic = data?.dailyRefreshDiagnostic;
       if (!diagnostic) return "服务端未提供执行结果";
+      if (diagnostic.state === "queued") return "已提交同步，等待合并结果";
       if (diagnostic.state === "waiting") {
         return diagnostic.reason === "scheduled_retry_window"
           ? "等待后台计划刷新窗口结束，尚未执行"
@@ -477,6 +480,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
           setSyncCache(errorData.cache);
           setCoinbaseRemaining(0);
           setSyncing(false);
+          setQueuedRefresh(false);
           setHasSyncFailure(true);
           setSyncFailureState({ failures: ["产品和持仓数据更新失败"] });
           setLastUpdated(errorData.cache.updatedAt);
@@ -495,6 +499,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
       const hardFailure = data.cache?.state === "stale" || data.cache?.state === "error";
       const failures = data.failures?.filter(Boolean) ?? [];
       setSyncing(data.cache?.state === "syncing");
+      setQueuedRefresh((current) => data.cache?.state === "syncing" && (current || data.refreshQueued === true));
       setHasSyncFailure(hardFailure || data.partial || failures.length > 0);
       setSyncFailureState({ failures, configuredWalletChains: data.configuredWalletChains });
       setApiFieldNotices(data.apiFieldNotices ?? []);
@@ -567,10 +572,12 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     } catch {
       if (generation !== productRequestGenerationRef.current) return false;
       reportStartupDiagnostic(diagnosticKey, diagnosticLabel, timing("请求或响应读取失败"));
+      if (options?.silent && queuedRefresh) return false;
       // A network/read failure does not start a repeating exchange retry loop.
       if (!options?.manual && !options?.cacheOnly) dailyRefreshPendingRef.current = false;
       setCoinbaseRemaining(0);
       setSyncing(false);
+      setQueuedRefresh(false);
       if (!options?.silent) {
         setHasSyncFailure(true);
         setSyncFailureState({ failures: ["页面数据读取失败"] });
@@ -590,6 +597,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     // timestamp yet; a later scheduled refresh should appear without reload.
     if (isDemo || editing || openingLoading || (!holdingsReady && !dailyRefreshPendingRef.current)) return;
     return startDashboardPolling({
+      ...(queuedRefresh ? { intervalMs: queuedRefreshPollingIntervalMs } : {}),
       isHidden: () => document.hidden,
       canPoll: () => !refreshInFlightRef.current && (personalDataReadyRef.current || dailyRefreshPendingRef.current),
       lastRequestAt: () => lastProductRequestAtRef.current,
@@ -604,7 +612,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     });
     // Polls only read cache once this opening's daily refresh has been handled.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editing, holdingsReady, isDemo, openingLoading, productsEndpoint]);
+  }, [editing, holdingsReady, isDemo, openingLoading, productsEndpoint, queuedRefresh]);
 
   async function persistPortfolio(next: HoldingMap, overrides: ProductOverrideMap, nextManualProducts: Product[], changes: PortfolioChanges) {
     const manualProductIds = new Set(changes.manualProductIds);
@@ -896,7 +904,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   });
   const hasTopNotice = hasSyncFailure || uniqueMissingApiFieldNotices.length > 0;
   const pageReadFailed = syncFailures.includes("页面数据读取失败");
-  const backgroundUpdating = localPreview ? syncing : scheduledRefreshPending(clock, syncCache);
+  const backgroundUpdating = syncing || (!localPreview && scheduledRefreshPending(clock, syncCache));
   const { updating, dataBlocked, initialLoading, historyAvailable, canEdit } = dashboardReadState({
     isDemo, opening: openingLoading, requesting: loading || refreshingExchange,
     backgroundUpdating,
@@ -1212,6 +1220,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
         refreshInFlightRef.current = false;
         setLoading(false);
         setRefreshingExchange(false);
+        setQueuedRefresh(false);
         dailyRefreshPendingRef.current = true;
         setProductSnapshotReady(false);
         return retryPersonalData();

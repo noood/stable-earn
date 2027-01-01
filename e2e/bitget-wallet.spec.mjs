@@ -223,7 +223,7 @@ test("failed RPC refresh retains the independent manual APR across page reloads"
   });
   const row = await openBgwPreview(page);
   const notice = page.locator(".sync-notice-message");
-  await expect(notice).toContainText("Bitget Wallet 的 Morph 链持仓暂无法更新");
+  await expect(notice).toContainText("Bitget Wallet Gauntlet USDC 金库的持仓暂无法更新");
   await expect(row.locator(".product-meta").filter({ hasText: "手动填写" })).toHaveCount(0);
   await expect(row.locator("td").nth(3)).toHaveText(`${referenceApr.toFixed(2)}%`);
   await page.reload();

@@ -14,6 +14,10 @@ type Context = {
 };
 const context = new AsyncLocalStorage<Context>();
 
+export function currentSyncRunId() {
+  return context.getStore()?.runId;
+}
+
 /** Capture existing adapter diagnostics without emitting them to runtime logs. */
 export async function collectSyncDiagnostics<T>(task: () => Promise<T>) {
   const captured: DiagnosticRecord[] = [];

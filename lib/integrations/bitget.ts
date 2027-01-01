@@ -393,15 +393,34 @@ function buildBitgetProductProbe(
   };
 }
 
+type ReadBitgetProducts = (asset: SupportedAsset) => Promise<BitgetResponse<BitgetProductRow[]>>;
+
+export function fetchBitgetDailySnapshots(credentials: BitgetCredentials) {
+  // Each coin's product response includes both periods. Share it only within this sync.
+  const requests = new Map<SupportedAsset, ReturnType<ReadBitgetProducts>>();
+  const readProducts: ReadBitgetProducts = (asset) => {
+    const request = requests.get(asset);
+    if (request) return request;
+    const pending = fetchBitgetCapabilityProducts(credentials, asset);
+    requests.set(asset, pending);
+    return pending;
+  };
+  return Promise.allSettled([
+    fetchBitgetSavingsSnapshot(credentials, undefined, readProducts),
+    fetchBitgetFixedSnapshot(credentials, undefined, readProducts),
+  ]);
+}
+
 export async function fetchBitgetSavingsSnapshot(
   credentials: BitgetCredentials,
   assets: readonly SupportedAsset[] = apiAssetsFor("bitget-global", "flexible", "productApi") as SupportedAsset[],
+  readProducts: ReadBitgetProducts = (asset) => fetchBitgetCapabilityProducts(credentials, asset),
 ): Promise<BitgetSavingsSnapshot> {
   // Bitget documents `coin` as required for the product-list endpoint. Fetch
   // each monitored coin separately so an empty or unavailable coin cannot
   // prevent the other products from updating.
   const [productResults, assetsResult] = await Promise.all([
-    Promise.allSettled(assets.map((asset) => fetchBitgetCapabilityProducts(credentials, asset))),
+    Promise.allSettled(assets.map(readProducts)),
     Promise.allSettled([fetchBitgetAssetPages(credentials, "flexible")]).then(([result]) => result),
   ]);
   const failedProduct = productResults.find((result) => result.status === "rejected");
@@ -599,9 +618,10 @@ export async function fetchBitgetSavingsSnapshot(
 export async function fetchBitgetFixedSnapshot(
   credentials: BitgetCredentials,
   assets: readonly SupportedAsset[] = apiAssetsFor("bitget-global", "fixed", "productApi") as SupportedAsset[],
+  readProducts: ReadBitgetProducts = (asset) => fetchBitgetCapabilityProducts(credentials, asset),
 ): Promise<BitgetSavingsSnapshot> {
   const [productResults, holdingsResult] = await Promise.all([
-    Promise.allSettled(assets.map((asset) => fetchBitgetCapabilityProducts(credentials, asset))),
+    Promise.allSettled(assets.map(readProducts)),
     Promise.allSettled([fetchBitgetAssetPages(credentials, "fixed")]),
   ]);
   const holdingsPageResult = holdingsResult[0];

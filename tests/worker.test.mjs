@@ -4,7 +4,7 @@ import { moduleLoader } from "./helpers/load-ts.mjs";
 
 function loadWorker({ flag } = {}) {
   const env = flag === undefined ? {} : { SCHEDULED_SYNC_ENABLED: flag };
-  const calls = { enqueue: [], consume: [] };
+  const calls = { enqueue: [], consume: [], split: [] };
   const load = moduleLoader({
     "cloudflare:workers": { env },
     jose: {},
@@ -21,6 +21,9 @@ function loadWorker({ flag } = {}) {
     "@/lib/scheduled-sync": {
       enqueueScheduledRefresh: async (...args) => { calls.enqueue.push(args); },
       consumeScheduledRefresh: async (batch) => { calls.consume.push(batch); return "consumed"; },
+    },
+    "@/lib/private-sync/queued-refresh": {
+      consumeSplitRefresh: async (...args) => { calls.split.push(args); return "split"; },
     },
   });
   return { worker: load("@/worker").default, calls };
@@ -80,4 +83,13 @@ test("scheduled sync stays enabled when the flag is unset or anything other than
     assert.equal(acked.length, 0);
     assert.deepEqual(calls.consume, [batch]);
   }
+});
+
+test("manual split work still reaches the queue consumer with cron paused", async () => {
+  const { worker, calls } = loadWorker({ flag: "false" });
+  const queue = { name: "queue" };
+  const message = { body: { type: "split-refresh", trigger: "manual" } };
+  assert.equal(await worker.queue({ messages: [message] }, { SYNC_QUEUE: queue }), "split");
+  assert.deepEqual(calls.split, [[message, queue]]);
+  assert.equal(calls.consume.length, 0);
 });

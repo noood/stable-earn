@@ -171,3 +171,11 @@ test("OKX partial notices sanitize diagnostics and do not relabel complete respo
   assert.deepEqual(buildFailures(statuses, { okx: "unreadable_balance:USDC,private-value,USDC" }, []), ["OKX USDC 持仓部分数据未返回"]);
   assert.deepEqual(buildFailures({ ...statuses, okx: "synced" }, {}, []), []);
 });
+
+test("Kraken failure scopes survive snapshot formatting for partial and failed reads", () => {
+  const { buildFailures, buildNote } = moduleLoader()("@/lib/private-sync/status");
+  const failures = buildFailures({ kraken: "partial" }, { kraken: "scopes:持仓获取失败" }, []);
+  assert.deepEqual(failures, ["Kraken 持仓获取失败"]);
+  assert.equal(buildNote(failures), "Kraken 持仓获取失败");
+  assert.deepEqual(buildFailures({ kraken: "error" }, { kraken: "scopes:产品信息获取失败" }, []), ["Kraken 产品信息获取失败"]);
+});

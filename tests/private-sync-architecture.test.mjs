@@ -95,7 +95,9 @@ test("platform reader starts all configured scopes before any result resolves", 
       fetchBybitFlexibleHoldings: read("bybit-flexible", { rates: [], holdings: {}, sync: { failedAssets: [], partialAssets: [], successfulAssets: [] } }),
       fetchBybitShortFixedSnapshots: read("bybit-fixed", { rates: [], holdings: {}, sync: { productStatus: "complete", holdingStatus: "complete" } }),
     },
-    "@/lib/integrations/bitget": { fetchBitgetSavingsSnapshot: read("bitget-flexible", bitget), fetchBitgetFixedSnapshot: read("bitget-fixed", bitget) },
+    "@/lib/integrations/bitget": { fetchBitgetDailySnapshots: () => Promise.allSettled([
+      read("bitget-flexible", bitget)(), read("bitget-fixed", bitget)(),
+    ]) },
     "@/lib/integrations/okx": { fetchOkxSavingsHoldings: read("okx", { holdings: {}, invalidAssets: [], snapshotComplete: true }) },
   });
   const credentials = Object.fromEntries(["binance-global", "binance-bahrain", "bybit-global", "bitget-global", "okx-global"]

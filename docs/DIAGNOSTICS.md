@@ -39,6 +39,16 @@
 3. 排查单个平台或币种时，优先缩小通用检测范围。只有需要核对具体产品的筛选过程或额外查询申购详情时，才使用 Bitget 单产品诊断。
 4. 要判断线上上游响应内容：以应用明确记录且脱敏的诊断字段为证据；Worker 请求日志中的 URL、HTTP 状态或 `outcome=ok` 本身不能说明产品数据字段是否正确。
 
+## Kraken 日常同步排查
+
+按提示条时间在 Cloudflare Workers Logs 中定位同一轮 `sync_platforms` 应用事件，并用 `runId` 关联 `platform: kraken` 的 `exchange_http`。请求路径区分 `GetApiKeyInfo`（API 访问校验）、`Earn/Strategies`（产品信息）和 `Earn/Allocations`（持仓）。`exchange_http` 可用于核对传输失败、超时或 HTTP 状态。`outcome: subrequest_limit_exceeded` 表示 Worker 本次调用的子请求预算已经用尽。
+
+应用事件 `kraken_earn_read_incomplete` 记录失败阶段的请求路径、状态、可用的 HTTP 状态及预定义的校验原因。持仓匹配或金额校验的分类来自 `issues`。事件不包含凭证、响应原文、持仓 ID 或金额。旧版本的 `sync_platforms` 只记录 Kraken 整体状态，`exchange_http` 的 Kraken 路径也可能只显示为 `other_endpoint`。这些记录无法还原上游业务错误或记录校验失败原因。
+
+## 钱包持仓同步排查
+
+在 Workers Logs 中按同一轮的 `runId` 查找 `wallet_rpc_error`。该事件覆盖 Bitget Wallet 和 Coinbase Lending，记录链 ID、RPC 主机名、可识别的金库名称、操作、错误类型和可用的 HTTP 状态。用 `outcome` 区分 Worker 子请求限额、超时、HTTP 错误及无效 RPC 响应。地址、调用参数、响应原文和持仓金额不写入日志。备用节点即使随后读取成功，仍可看到主节点的失败事件，以整轮同步结果判断持仓是否已更新。
+
 ## 本地 Kraken 和 Coinbase 检测
 
 1. 启动本地开发服务，确认已单独配置本机的 `CREDENTIAL_ENCRYPTION_KEY`。打开 `/private?settings=api&earnChecks=1`，弹窗只显示 Kraken 和 Coinbase。不要在公开预览或他人部署的服务填写密钥。

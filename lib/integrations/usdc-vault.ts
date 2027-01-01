@@ -1,3 +1,5 @@
+import { diagnosticErrorKind, syncDiagnostic } from "../sync-diagnostics";
+
 /** A priced ERC-4626 share balance at one provider and one block. */
 export type UsdcVaultHolding = {
   amount: number;
@@ -18,6 +20,12 @@ const maxSafeInteger = BigInt(Number.MAX_SAFE_INTEGER);
 const zero = BigInt(0);
 const readFailure = "金库持仓读取失败";
 
+class WalletRpcError extends Error {
+  constructor(readonly operation: string, readonly outcome: string, readonly httpStatus?: number) {
+    super(readFailure);
+  }
+}
+
 /** Never combine shares and prices from different providers. Only retry failed vaults. */
 export async function readUsdcVaults<Id extends string>(wallet: string, source: Source<Id>) {
   const results: Partial<Record<Id, UsdcVaultHolding>> = {};
@@ -26,8 +34,9 @@ export async function readUsdcVaults<Id extends string>(wallet: string, source: 
     if (!pending.length) break;
     try {
       await readEndpoint(endpoint, wallet, source, pending, results);
-    } catch {
-      // Keep successful reads if another vault times out. Provider errors may contain private data.
+    } catch (error) {
+      // Keep successful reads if another vault times out.
+      logWalletRpcError(endpoint, source.chainId, error);
     }
   }
   return results;
@@ -43,11 +52,11 @@ async function readEndpoint<Id extends string>(
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       controller.abort();
-      reject(new Error(readFailure));
+      reject(new WalletRpcError("provider", "timeout_or_abort"));
     }, endpointTimeoutMs);
   });
 
-  async function call(method: string, params: unknown[]) {
+  async function call(method: string, params: unknown[], operation = method) {
     if (controller.signal.aborted) throw new Error(readFailure);
     const id = ++nextId;
     const response = await fetch(endpoint, {
@@ -57,17 +66,21 @@ async function readEndpoint<Id extends string>(
       signal: controller.signal,
       cache: "no-store",
       redirect: "manual",
-    });
-    if (!response.ok || controller.signal.aborted) throw new Error(readFailure);
-    const payload: unknown = await response.json();
-    if (controller.signal.aborted || !payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error(readFailure);
+    }).catch((error) => { throw new WalletRpcError(operation, diagnosticErrorKind(error, controller.signal.aborted)); });
+    if (controller.signal.aborted) throw new Error(readFailure);
+    if (!response.ok) throw new WalletRpcError(operation, "http_error", response.status);
+    const payload: unknown = await response.json().catch(() => { throw new WalletRpcError(operation, "invalid_json", response.status); });
+    if (controller.signal.aborted) throw new Error(readFailure);
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new WalletRpcError(operation, "invalid_response");
     const record = payload as Record<string, unknown>;
-    if (record.jsonrpc !== "2.0" || record.id !== id || "error" in record || !("result" in record)) throw new Error(readFailure);
+    if (record.jsonrpc !== "2.0" || record.id !== id) throw new WalletRpcError(operation, "invalid_response");
+    if ("error" in record) throw new WalletRpcError(operation, "rpc_error");
+    if (!("result" in record)) throw new WalletRpcError(operation, "invalid_response");
     return record.result;
   }
 
   async function read() {
-    if (parseQuantity(await call("eth_chainId", [])) !== BigInt(source.chainId)) throw new Error(readFailure);
+    if (parseQuantity(await call("eth_chainId", [])) !== BigInt(source.chainId)) throw new WalletRpcError("eth_chainId", "unexpected_chain");
     const blockNumber = parseQuantity(await call("eth_blockNumber", []));
     if (blockNumber <= zero) throw new Error(readFailure);
     const pinnedBlock = `0x${blockNumber.toString(16)}`;
@@ -81,14 +94,18 @@ async function readEndpoint<Id extends string>(
     const date = new Date(blockTime);
     if (!Number.isFinite(date.getTime()) || blockTime > Date.now() + 5 * 60_000) throw new Error(readFailure);
 
-    await Promise.allSettled(pending.map(async ({ id, address: to }) => {
-      const value = async (data: string) => parseUint256(await call("eth_call", [{ to, data }, pinnedBlock]));
-      if (source.usdc && await value("0x38d52e0f") !== BigInt(source.usdc)) throw new Error(readFailure);
-      const shares = await value(`0x70a08231${wallet.slice(2).padStart(64, "0")}`);
-      const assets = await value(`0x07a2d13a${shares.toString(16).padStart(64, "0")}`);
-      // Keep the exact integer through conversion. Dust shares may legitimately round down to zero.
-      if (controller.signal.aborted || assets > maxSafeInteger || (shares === zero && assets !== zero)) throw new Error(readFailure);
-      results[id] = { amount: Number(assets) / 1_000_000, updatedAt: date.toISOString(), blockNumber: pinnedBlock };
+    await Promise.all(pending.map(async ({ id, address: to }) => {
+      try {
+        const value = async (operation: string, data: string) => parseUint256(await call("eth_call", [{ to, data }, pinnedBlock], operation));
+        if (source.usdc && await value("asset", "0x38d52e0f") !== BigInt(source.usdc)) throw new WalletRpcError("asset", "unexpected_asset");
+        const shares = await value("balanceOf", `0x70a08231${wallet.slice(2).padStart(64, "0")}`);
+        const assets = await value("convertToAssets", `0x07a2d13a${shares.toString(16).padStart(64, "0")}`);
+        // Keep the exact integer through conversion. Dust shares may legitimately round down to zero.
+        if (controller.signal.aborted || assets > maxSafeInteger || (shares === zero && assets !== zero)) throw new Error(readFailure);
+        results[id] = { amount: Number(assets) / 1_000_000, updatedAt: date.toISOString(), blockNumber: pinnedBlock };
+      } catch (error) {
+        if (!controller.signal.aborted) logWalletRpcError(endpoint, source.chainId, error, id);
+      }
     }));
   }
 
@@ -98,6 +115,14 @@ async function readEndpoint<Id extends string>(
     if (timer !== undefined) clearTimeout(timer);
     controller.abort();
   }
+}
+
+function logWalletRpcError(endpoint: string, chainId: number, error: unknown, vault?: string) {
+  // Log only the provider hostname and application-defined fields, never request parameters or error text.
+  const failure = error instanceof WalletRpcError ? error : new WalletRpcError(vault ? "vault_result" : "block_result", "invalid_response");
+  syncDiagnostic("wallet_rpc_error", {
+    host: new URL(endpoint).hostname, chainId, vault, operation: failure.operation, outcome: failure.outcome, httpStatus: failure.httpStatus,
+  }, true);
 }
 
 function parseQuantity(value: unknown) {

@@ -27,8 +27,9 @@ function adapter(overrides = {}, globals = {}) {
     if (result instanceof Error) throw result;
     return Response.json({ jsonrpc: "2.0", id: request.id, result });
   };
-  const api = moduleLoader({}, { fetch, ...globals })("@/lib/integrations/bitget-wallet");
-  return { api, calls };
+  const load = moduleLoader({}, { fetch, ...globals });
+  const api = load("@/lib/integrations/bitget-wallet");
+  return { api, calls, collect: load("@/lib/sync-diagnostics").collectSyncDiagnostics };
 }
 
 test("wallet shares convert to USDC at the same pinned block and use its timestamp", async () => {
@@ -113,6 +114,24 @@ test("HTTP, JSON-RPC and response-envelope failures are rejected with a sanitize
     const { api } = adapter({}, { fetch });
     await assert.rejects(api.fetchBitgetWalletHolding(address), (error) => error.message === "Bitget Wallet · Morph 持仓读取失败" && !error.message.includes(address));
   }
+});
+
+test("wallet RPC diagnostics distinguish the Worker request limit from an RPC HTTP error", async () => {
+  const { api, collect } = adapter({
+    balanceOf: () => new Error(`Too many subrequests ${address}`),
+  });
+  const run = async ({ api, collect }) => {
+    const { captured } = await collect(() => assert.rejects(api.fetchBitgetWalletHolding(address), /持仓读取失败/));
+    const records = captured.filter(({ event }) => event === "wallet_rpc_error");
+    assert.equal(JSON.stringify(records, (key, value) => key === "captured" ? undefined : value).includes(address), false);
+    return records.map(({ host, chainId, vault, operation, outcome, httpStatus }) => ({ host, chainId, vault, operation, outcome, httpStatus }));
+  };
+  assert.deepEqual(await run({ api, collect }), ["rpc.morph.network", "rpc-bgw.morph.network"].map((host) => ({
+    host, chainId: 2818, vault: "gauntlet", operation: "balanceOf", outcome: "subrequest_limit_exceeded", httpStatus: undefined,
+  })));
+  const httpFailure = await run(adapter({}, { fetch: async () => new Response(address, { status: 503 }) }));
+  assert.equal(httpFailure.length, 2);
+  assert.ok(httpFailure.every(({ operation, outcome, httpStatus }) => operation === "eth_chainId" && outcome === "http_error" && httpStatus === 503));
 });
 
 test("a deadline also bounds a provider that never resolves and aborts both requests", async () => {

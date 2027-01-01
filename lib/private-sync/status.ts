@@ -1,7 +1,7 @@
 import type { HoldingSyncState, Product } from "@/lib/domain";
 import type { ProductChangeSource } from "@/lib/product-change-events";
 import { summarizePublicFailures } from "@/lib/live-rates";
-import { sanitizeSyncFailure } from "@/lib/sync-notice";
+import { hasSyncFailureDetails, sanitizeSyncFailure } from "@/lib/sync-notice";
 import type { BinanceAccountSnapshot, PrivateDiagnostics, PrivateStatus, PrivateStatuses, RefreshOptions } from "./types";
 
 export function refreshSource(trigger: RefreshOptions["trigger"]): ProductChangeSource {
@@ -74,7 +74,6 @@ export function buildFailures(status: PrivateStatuses, diagnostics: PrivateDiagn
     ["bybitGlobal", "Bybit Global"],
     ["bitget", "Bitget"],
     ["okx", "OKX"],
-    ["kraken", "Kraken"],
   ] as const).flatMap(([key, label]) => status[key] === "error"
     ? [privateFailureLabel(key, label, diagnostics[key])]
     : []);
@@ -84,7 +83,7 @@ export function buildFailures(status: PrivateStatuses, diagnostics: PrivateDiagn
     ...(status.bybitGlobal === "partial" ? scopedBybitFailures(diagnostics.bybitGlobal) : []),
     ...(status.bitget === "partial" ? scopedBitgetFailures(diagnostics.bitget) : []),
     ...(status.okx === "partial" ? scopedOkxFailures(diagnostics.okx) : []),
-    ...(status.kraken === "partial" ? ["Kraken（部分数据未完整返回）"] : []),
+    ...((status.kraken === "partial" || status.kraken === "error") ? krakenFailures(status.kraken, diagnostics.kraken) : []),
   ];
   const publicPlatforms = summarizePublicFailures(publicFailures);
   const partialPublicPlatforms = summarizePublicFailures(publicPartials).map((platform) => `${platform}（部分数据未返回）`);
@@ -97,22 +96,17 @@ export function buildFailures(status: PrivateStatuses, diagnostics: PrivateDiagn
 
 export function buildNote(failures: string[]) {
   if (failures.length === 0) return "";
-  const incomplete = failures.filter((failure) => failure.includes("未返回") || failure.includes("未完整返回"));
-  const actualFailures = failures.filter((failure) => !failure.includes("未返回") && !failure.includes("未完整返回"));
+  const detailed = failures.filter(hasSyncFailureDetails);
+  const actualFailures = failures.filter((failure) => !hasSyncFailureDetails(failure));
   if (failures.some((failure) => failure === "公开交易所" || failure.includes("数据更新失败"))) {
     return "本次产品和持仓数据更新失败";
   }
-  const incompleteText = incomplete.map((failure) => sanitizeSyncFailure(failure)).join("、");
+  const detailedText = detailed.map(sanitizeSyncFailure).join("、");
   const actualTargets = [...new Set(actualFailures.map((failure) => failure.replace(/（.*$/, "").trim()).filter(Boolean))];
   const actualText = actualFailures.length
     ? (actualTargets.map((target) => `${target} API 暂不可用`).join("、") || "交易所 API 暂不可用")
     : "";
-  return [
-    incompleteText,
-    actualText,
-  ].filter(Boolean).length
-    ? `${[incompleteText, actualText].filter(Boolean).join("；")}`
-    : "";
+  return [detailedText, actualText].filter(Boolean).join("；");
 }
 
 export function legacyFailures(note: string) {
@@ -222,6 +216,13 @@ function scopedOkxFailures(diagnostic?: string) {
       .filter((asset) => ["USDT", "USDC", "BTC"].includes(asset))
     : [];
   return [`OKX ${assets.length ? `${[...new Set(assets)].join("/")} ` : ""}持仓部分数据未返回`];
+}
+
+function krakenFailures(status: "partial" | "error", diagnostic?: string) {
+  if (diagnostic?.startsWith("scopes:")) {
+    return diagnostic.slice("scopes:".length).split("|").map((scope) => `Kraken ${scope}`);
+  }
+  return status === "error" ? ["Kraken"] : ["Kraken 产品信息或持仓暂无法核对"];
 }
 
 export function productHoldingSyncState(

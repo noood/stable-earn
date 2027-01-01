@@ -106,7 +106,9 @@ BGW 接入增加 `wallet_configs` 表。新版本的同步流程会读取该表�
 
 从已有版本升级时，在合并触发自动部署之前备份目标 D1，并执行 [0024 迁移](../drizzle/0024_product_threshold_settings.sql)。核对 `product_threshold_settings` 包含 `user_id` 主键和 `minimum_apr`。迁移只新增账号设置表，已有账户和旧产品快照默认使用 6%。
 
-`wrangler.jsonc` 默认将 `SCHEDULED_SYNC_ENABLED` 设为 `false`，因此不会启用每日队列同步；每日首次打开和手动刷新仍可使用。若要启用定时同步，应先确认 Cloudflare Queues 已创建并绑定，再按自己的请求额度评估后修改该设置并重新部署。
+`wrangler.jsonc` 默认将 `SCHEDULED_SYNC_ENABLED` 设为 `false`，只暂停定时刷新。手动刷新和每日首次打开仍需要绑定 `stable-earn-sync` 队列，以分批执行上游读取。发布前确认发送和消费用同一个队列，并保留 `max_batch_size: 1`。该改动复用同步缓存表，无新增数据库迁移。
+
+`SYNC_QUEUE` 供 Worker 投递刷新任务，消费者负责执行队列任务。默认的 `npm run deploy` 从 `wrangler.jsonc` 生成部署配置。若使用 `wrangler.local.jsonc` 覆盖配置，又需要启用分批刷新，将 `wrangler.jsonc` 的整个顶层 `queues` 段复制到覆盖文件，本地开发时再重启服务。`localhost` 的模拟持仓场景直接读取测试数据，预览界面时无需配置队列。
 
 ### Coinbase Lending 钱包配置迁移（0025）
 

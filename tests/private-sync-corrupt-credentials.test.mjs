@@ -32,8 +32,7 @@ async function fixture({ corruptCredentials = [] } = {}) {
       fetchBinanceLockedSnapshot: async () => ({ rates: [], holdings: {}, positions: [], productApiStatus: "complete", positionApiStatus: "complete", productListComplete: true, positionListComplete: true }),
     },
     "@/lib/integrations/bitget": {
-      fetchBitgetSavingsSnapshot: async () => { calls.bitget += 1; throw new Error("must not run"); },
-      fetchBitgetFixedSnapshot: async () => { calls.bitget += 1; throw new Error("must not run"); },
+      fetchBitgetDailySnapshots: async () => { calls.bitget += 1; throw new Error("must not run"); },
     },
     "@/lib/integrations/bybit": {
       bybitGlobalApiBases: [],

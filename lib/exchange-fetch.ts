@@ -124,7 +124,7 @@ function retryAfterSeconds(value: string | null, now = Date.now()) {
   return Math.ceil(Math.max(0, timestamp - now) / 1000);
 }
 
-const knownHosts = new Set(["api-gcp.binance.com", "api.binance.com", "api.bybit.com", "api.bytick.com", "api.bybit.eu", "api.bitget.com", "openapi.okx.com", "www.okx.com"]);
+const knownHosts = new Set(["api-gcp.binance.com", "api.binance.com", "api.bybit.com", "api.bytick.com", "api.bybit.eu", "api.bitget.com", "openapi.okx.com", "www.okx.com", "api.kraken.com"]);
 const knownPaths = new Set([
   "/sapi/v1/simple-earn/flexible/list", "/sapi/v1/simple-earn/flexible/position",
   "/sapi/v1/simple-earn/locked/list", "/sapi/v1/simple-earn/locked/position",
@@ -132,6 +132,7 @@ const knownPaths = new Set([
   "/api/v2/earn/savings/product", "/api/v2/earn/savings/assets", "/api/v2/public/time",
   "/api/v3/earn/cashplus/subscribe-info",
   "/api/v5/finance/savings/balance",
+  "/0/private/GetApiKeyInfo", "/0/private/Earn/Strategies", "/0/private/Earn/Allocations",
 ]);
 
 async function fetchWithDiagnostics(input: string, init: RequestInit | undefined, requestAttempt: number) {

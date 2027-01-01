@@ -7,13 +7,16 @@ type DashboardPollingOptions = {
   setTimer: (callback: () => void, delay: number) => number;
   clearTimer: (timer: number) => void;
   subscribeVisibility: (callback: () => void) => () => void;
+  intervalMs?: number;
 };
 
 export const dashboardPollingIntervalMs = 60_000;
+export const queuedRefreshPollingIntervalMs = 3_000;
 
 /** Only visible pages poll; elapsed background intervals never form a queue. */
 export function startDashboardPolling(options: DashboardPollingOptions) {
   const mountedAt = options.now();
+  const interval = options.intervalMs ?? dashboardPollingIntervalMs;
   let stopped = false;
   let timer: number | undefined;
 
@@ -23,7 +26,7 @@ export function startDashboardPolling(options: DashboardPollingOptions) {
   }
 
   function remaining() {
-    return Math.max(0, (options.lastRequestAt() ?? mountedAt) + dashboardPollingIntervalMs - options.now());
+    return Math.max(0, (options.lastRequestAt() ?? mountedAt) + interval - options.now());
   }
 
   function schedule(delay: number) {
@@ -43,7 +46,7 @@ export function startDashboardPolling(options: DashboardPollingOptions) {
       if (options.canPoll()) options.poll();
     } finally {
       // A blocked/in-flight request must not create a zero-delay retry loop.
-      schedule(dashboardPollingIntervalMs);
+      schedule(interval);
     }
   }
 
