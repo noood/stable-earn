@@ -10,7 +10,7 @@ import { usePopoverPresence } from "@/app/components/use-transition-presence";
 import { useWindowRefocus } from "@/app/components/use-window-refocus";
 
 type InfoTooltipProps =
-  | { trigger: "text"; label: string; children: string; preferredSide?: "above"; popoverClassName?: string; action?: { label: string; onActivate: () => void } }
+  | { trigger: "text"; label: string; labelContent?: ReactNode; focusable?: boolean; children: string; preferredSide?: "above"; popoverClassName?: string; action?: { label: string; onActivate: () => void } }
   | { trigger?: "icon"; label: string; children: ReactNode }
   | {
       trigger: "action";
@@ -138,14 +138,17 @@ export function InfoTooltip(props: InfoTooltipProps) {
           }}>{props.label}</button>
       : trigger === "text"
       ? <span {...anchor} className="text-tooltip-trigger" aria-description={children}
+          tabIndex={props.focusable ? 0 : undefined}
           onPointerEnter={scheduleHoverOpen}
+          onFocus={props.focusable ? focus : undefined}
+          onBlur={props.focusable ? blur : undefined}
           onClick={(event) => {
             if (!touchActivation.current) return;
             touchActivation.current = false;
             event.preventDefault();
             if (open) close();
             else show();
-          }}>{props.label}</span>
+          }}>{props.labelContent ?? props.label}</span>
       : trigger === "action"
         ? <button {...anchor} type="button" className={props.className}
             aria-label={props.label} aria-disabled={props.disabled} aria-busy={props.busy} aria-haspopup={props.opensDialog ? "dialog" : undefined}

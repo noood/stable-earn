@@ -24,7 +24,8 @@ export function completedDataSummary(
 export function sanitizeSyncFailure(value: string) {
   if (/^Bitget.*(?:USDT|USDC|USDGO):\d{6,}/.test(value)) return "Bitget（部分数据未返回）";
   if (value === "Kraken（部分数据未完整返回）") return "Kraken 产品信息或持仓暂无法核对";
-  return value;
+  return value.replace(/ ?(?:APR|APY) ?(?=未获取|未返回|获取失败)/g, "年化利率")
+    .replace(/(?:首档|阶梯)额度未获取/g, "额度未获取");
 }
 
 /** Read failures and exchange failures have different display priorities. */

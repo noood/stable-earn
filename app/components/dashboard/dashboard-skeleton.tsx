@@ -7,16 +7,16 @@ import { minimumOpportunityApr } from "@/lib/opportunity-policy";
 
 export const metricLabels = {
   totalHolding: (asset?: Asset | null) => asset ? `总持仓 · ${asset}` : "总持仓",
-  portfolioApr: "组合有效 APR",
+  portfolioApr: "组合有效利率",
   dailyIncome: (asset?: Asset | null) => asset ? `预计每日收益 · ${asset}` : "预计每日收益",
-  bestApr: "最佳 APR",
+  bestApr: "最佳年化利率",
   tierOneOverflow: "超出高息额度",
 };
 
 export const metricDescriptions = {
-  portfolioApr: "按各阶梯实际占用加权",
-  dailyIncome: "按可用 APR 和实际档位计算",
-  highYieldLeft: (threshold = minimumOpportunityApr) => `APR ≥ ${threshold}% 的各产品剩余额度`,
+  portfolioApr: "预计每日收益 × 365 ÷ 参与收益计算的本金，是已经按照持仓加权后的年化单利。",
+  dailyIncome: "每个产品持仓乘以日利率再加总，APR 日利率等于年化利率除以 365，APY 则先折算成等效日利率。",
+  highYieldLeft: (threshold = minimumOpportunityApr) => `年化利率 ≥ ${threshold}% 的各产品剩余额度`,
 };
 
 export function DashboardMetricsSkeleton({ asset = null }: { asset?: Asset | null } = {}) {

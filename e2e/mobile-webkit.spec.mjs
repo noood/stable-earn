@@ -120,8 +120,8 @@ test("mobile WebKit opens product threshold settings from the holdings hint", as
   await page.goto("/private?syncScenario=product-threshold");
   await page.getByRole("button", { name: "USDT 持仓", exact: true }).tap();
   await page.getByRole("button", { name: "了解更多" }).tap();
-  const settings = page.getByRole("dialog", { name: "产品门槛设置" });
-  const threshold = settings.getByRole("spinbutton", { name: "最低 APR", exact: true });
+  const settings = page.getByRole("dialog", { name: "利率门槛设置" });
+  const threshold = settings.getByRole("spinbutton", { name: "最低年化利率（APR）", exact: true });
   await expect(threshold).toHaveValue("6");
   await expect(settings.getByRole("button", { name: "保存", exact: true })).toBeInViewport();
   await threshold.tap();

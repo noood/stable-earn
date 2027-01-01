@@ -46,10 +46,10 @@ test("module-loading skeleton has no visible copy and gives way to the dashboard
     await expect(spinner).toHaveCSS("animation-name", "loading-spin");
     await expect(spinner).toHaveAttribute("aria-hidden", "true");
     await expect(notice.locator(".sync-notice-copy")).toHaveCSS("column-gap", "4px");
-    const aprTitle = page.locator('.metrics-panel[aria-busy="true"]').getByText("组合有效 APR", { exact: true });
+    const aprTitle = page.locator('.metrics-panel[aria-busy="true"]').getByText("组合有效利率", { exact: true });
     await expect(aprTitle).toHaveJSProperty("tabIndex", -1);
-    await expect(aprTitle).toHaveAccessibleDescription("按各阶梯实际占用加权");
-    await expect(page.getByText("按各阶梯实际占用加权", { exact: true })).toBeHidden();
+    await expect(aprTitle).toHaveAccessibleDescription("预计每日收益 × 365 ÷ 参与收益计算的本金，是已经按照持仓加权后的年化单利。");
+    await expect(page.getByText("预计每日收益 × 365 ÷ 参与收益计算的本金，是已经按照持仓加权后的年化单利。", { exact: true })).toBeHidden();
     await expect(page.locator('.metrics-panel[aria-busy="true"]')).toContainText("总持仓 · USDT");
     await expect(page.getByRole("button", { name: "编辑持仓" })).toBeDisabled();
     const menu = page.getByRole("button", { name: "更多操作，页面功能加载中" });

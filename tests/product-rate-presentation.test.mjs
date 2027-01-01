@@ -5,6 +5,7 @@ import { moduleLoader } from "./helpers/load-ts.mjs";
 const load = moduleLoader();
 const { rateAprTone, rateHeadlineFor, overflowRateText } = load("@/lib/product-rate-presentation");
 const { productInformationIssues, productParticipatesInInterest } = load("@/lib/product-status");
+const { normalizeStoredLiveRate, normalizeStoredProductRate } = load("@/lib/rate-quote");
 const product = (overrides = {}) => ({
   id: "api-product", accountId: "bybit-global", exchange: "bybit", region: "global", asset: "USDT",
   productDataMode: "api", apiAccess: "public", holdingDataMode: "api", productType: "flexible",
@@ -15,6 +16,22 @@ test("APR badge tones follow displayed thresholds without treating missing as ze
   for (const [apr, expected] of [[0, "low"], [5.99, "low"], [5.999, "base"], [6, "base"], [8.99, "base"], [9, "medium"], [11.99, "medium"], [12, "high"], [99, "high"], [undefined, "missing"], [NaN, "missing"]]) {
     assert.equal(rateAprTone(apr), expected, `APR ${apr}`);
   }
+});
+
+test("legacy APY quotes are converted once and do not create a rate change", () => {
+  const oldTier = { id: "tier", min: 0, max: 300, apr: 4.25 };
+  const oldProduct = product({ productType: "fixed", rateCoverage: "complete", tiers: [oldTier] });
+  const legacy = { productId: oldProduct.id, catalog: { accountId: oldProduct.accountId }, productType: "fixed", apr: 4.25, tiers: [oldTier] };
+  const normalized = normalizeStoredLiveRate(legacy);
+  assert.equal(normalized.apr.toFixed(2), "4.16");
+  assert.equal(normalized.tiers[0].apy, 4.25);
+  assert.equal(normalizeStoredLiveRate(normalized), normalized);
+  const display = rateHeadlineFor(normalizeStoredProductRate(oldProduct));
+  assert.equal(display.value, "4.16%");
+  assert.equal(display.conversion, "平台返回 4.25% APY，按照日复利折算为 4.16% APR");
+  assert.equal(rateHeadlineFor({ ...oldProduct, productType: "flexible" }).conversion, undefined);
+  const { buildSyncChangeEvents } = load("@/lib/product-change-events");
+  assert.deepEqual(buildSyncChangeEvents({ rates: [legacy] }, { rates: [normalized] }, "定时刷新"), []);
 });
 
 test("overflow wording follows occupied later tiers and finite product limits", () => {
@@ -37,7 +54,7 @@ test("overflow wording follows occupied later tiers and finite product limits", 
 
 test("an official maximum needs a usable APR, including an explicitly reported zero", () => {
   const maximum = product({ rateCoverage: "max_only", tiers: [] });
-  const missing = { label: "官网最高", value: "APR 未获取" };
+  const missing = { label: "官网最高", value: "年化利率未获取" };
   assert.deepEqual(rateHeadlineFor(maximum), missing);
   for (const apr of [undefined, null, "", "8.8", NaN, Infinity]) {
     assert.deepEqual(rateHeadlineFor({ ...maximum, tiers: [{ min: 0, max: 100, apr }] }), missing);
@@ -53,50 +70,54 @@ test("an official maximum needs a usable APR, including an explicitly reported z
 test("an unreadable quota is never presented as an open-ended tier", () => {
   for (const rateCoverage of ["complete", "base_only", "partial", "unavailable"]) {
     const headline = rateHeadlineFor(product({ rateCoverage }));
-    assert.equal(headline.label, "首档 上限未获取");
+    assert.equal(headline.label, "额度未获取");
     assert.equal(headline.label.includes("以上"), false);
   }
-  assert.equal(rateHeadlineFor(product({ rateCoverage: "complete", tiers: [{ id: "tier", min: 0, max: null, apr: 7, maxStatus: "unlimited" }] })).label, "首档 不限额");
+  assert.equal(rateHeadlineFor(product({ rateCoverage: "complete", tiers: [{ id: "tier", min: 0, max: null, apr: 7, maxStatus: "unlimited" }] })).label, "额度 不限额");
 });
 
 test("missing APR does not hide a confirmed quota in either source mode", () => {
   for (const productDataMode of ["api", "manual"]) {
     const incomplete = product({ productDataMode, rateCoverage: "unavailable", aprStatus: "unavailable", capacityStatus: "available",
       tiers: [{ id: "tier", min: 0, max: 300, apr: 0 }] });
-    assert.equal(rateHeadlineFor(incomplete).label, "首档 0–300");
-    assert.equal(rateHeadlineFor(incomplete).value, productDataMode === "api" ? "APR 未获取" : "APR 待填写");
+    assert.equal(rateHeadlineFor(incomplete).label, "额度 0–300");
+    assert.equal(rateHeadlineFor(incomplete).value, productDataMode === "api" ? "年化利率未获取" : "利率待填写");
     assert.equal(productParticipatesInInterest(incomplete, 20), false);
   }
 });
 
 test("both missing fields are named without converting either into zero or unlimited", () => {
   const incomplete = product({ rateCoverage: "unavailable", aprStatus: "unavailable", capacityStatus: "unavailable" });
-  assert.deepEqual(productInformationIssues(incomplete), ["APR 未获取", "首档额度未获取"]);
-  assert.equal(rateHeadlineFor(incomplete).value, "APR 未获取");
+  assert.deepEqual(productInformationIssues(incomplete), ["年化利率未获取", "首档额度未获取"]);
+  assert.equal(rateHeadlineFor(incomplete).value, "年化利率未获取");
   assert.equal(productParticipatesInInterest(incomplete, 20), false);
 });
 
 test("an unknown product type does not replace known APR or quota information", () => {
   const unknown = product({ productTypeStatus: "missing", rateCoverage: "complete",
     tiers: [{ id: "tier", min: 0, max: 300, apr: 8 }] });
-  assert.deepEqual(rateHeadlineFor(unknown), { label: "首档 0–300", value: "8.00%", apr: 8 });
+  assert.deepEqual(rateHeadlineFor(unknown), { label: "额度 0–300", value: "8.00%", apr: 8 });
   assert.deepEqual(productInformationIssues(unknown), []);
   assert.equal(productParticipatesInInterest(unknown, 20), true);
 });
 
 test("first-tier labels keep significant fractional digits and compact integer bounds", () => {
   const firstTier = { id: "first", min: 0, max: 5_000_000, apr: 7 };
-  assert.equal(rateHeadlineFor(product({ tiers: [firstTier] })).label, "首档 0–5,000,000");
-  assert.equal(rateHeadlineFor(product({ tiers: [{ ...firstTier, max: 300.5 }] })).label, "首档 0–300.5");
-  assert.equal(rateHeadlineFor(product({ asset: "BTC", tiers: [{ ...firstTier, max: 0.00000001 }] })).label, "首档 0–0.00000001");
+  assert.equal(rateHeadlineFor(product({ tiers: [firstTier] })).label, "额度 0–5,000,000");
+  assert.equal(rateHeadlineFor(product({ tiers: [{ ...firstTier, max: 300.5 }] })).label, "额度 0–300.5");
+  assert.equal(rateHeadlineFor(product({ asset: "BTC", tiers: [{ ...firstTier, max: 0.00000001 }] })).label, "额度 0–0.00000001");
   assert.equal(rateHeadlineFor(product({
     productType: "fixed", productTypeStatus: "known", tiers: [{ ...firstTier, max: 300 }],
-  })).label, "申购额度 0.00–300.00");
+  })).label, "额度 0.00–300.00");
+  assert.equal(rateHeadlineFor(product({
+    manualKind: "limited", tiers: [{ ...firstTier, max: 300 }],
+  })).label, "额度 0–300");
 });
 
 test("manual template bounds do not claim an unfilled manual quota is unlimited or complete", () => {
   const manual = product({ productDataMode: "manual", rateCoverage: "base_only", source: { kind: "manual" },
     tiers: [{ id: "tier", min: 0, max: 300, apr: 7 }] });
-  assert.equal(rateHeadlineFor(manual).label, "首档额度待填写");
-  assert.equal(rateHeadlineFor({ ...manual, rateCoverage: "unavailable", tiers: [{ id: "tier", min: 0, max: null, apr: 0, maxStatus: "unlimited" }] }).label, "首档额度待填写");
+  assert.equal(rateHeadlineFor(manual).label, "额度待填写");
+  assert.equal(rateHeadlineFor({ ...manual, productType: "fixed" }).label, "额度待填写");
+  assert.equal(rateHeadlineFor({ ...manual, rateCoverage: "unavailable", tiers: [{ id: "tier", min: 0, max: null, apr: 0, maxStatus: "unlimited" }] }).label, "额度待填写");
 });

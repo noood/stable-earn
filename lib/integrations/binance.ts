@@ -6,6 +6,7 @@ import type { HoldingPosition, Product } from "@/lib/domain";
 import { diagnosticErrorKind, syncDiagnostic } from "@/lib/sync-diagnostics";
 import { apiAssetsFor, monitoredAssets } from "@/lib/platform-capabilities";
 import { parseExchangeNumber } from "@/lib/exchange-number";
+import { rateFromApy } from "@/lib/rate-quote";
 import { hmacHex } from "@/lib/hmac-sha256";
 
 type Credentials = {
@@ -769,12 +770,14 @@ export async function fetchBinanceLockedSnapshot(
     const detail = row.detail;
     const asset = String(detail?.asset ?? "").toUpperCase();
     const duration = positiveNumber(detail?.duration);
-    const apr = parseBinanceApr(detail?.apr ?? detail?.apy ?? detail?.annualPercentageRate ?? detail?.interestRate);
+    const quotedRate = parseBinanceApr(detail?.apr ?? detail?.apy ?? detail?.annualPercentageRate ?? detail?.interestRate);
     if (!projectId || !supported.has(asset) || !duration
       || ambiguousProjectIds.has(`${asset}:${projectId}`)) continue;
-    const parsedApr = Number.isFinite(apr);
-    const rate = lockedRate(accountConfig, account, asset, projectId, duration, parsedApr ? apr : 0, detail, row.quota, fetchedAt);
-    if (!parsedApr) {
+    const parsedRate = Number.isFinite(quotedRate) && quotedRate >= 0;
+    const quote = parsedRate && detail?.apr == null && detail?.apy != null
+      ? rateFromApy(quotedRate) : { apr: parsedRate ? quotedRate : 0 };
+    const rate = lockedRate(accountConfig, account, asset, projectId, duration, quote, detail, row.quota, fetchedAt);
+    if (!parsedRate) {
       rate.rateCoverage = "unavailable";
       rate.rateShape = "no_rate";
       rate.aprStatus = "unavailable";
@@ -875,7 +878,7 @@ function lockedRate(
   asset: string,
   projectId: string,
   duration: number,
-  apr: number,
+  quote: { apr: number; apy?: number },
   detail: LockedProductDetail | undefined,
   quota: LockedProductRow["quota"],
   fetchedAt: string,
@@ -899,12 +902,13 @@ function lockedRate(
     productId: identity.identityKey,
     ...identity,
     name: `Simple Earn Locked · ${formatLockedDuration(duration)}`,
-    apr,
+    apr: quote.apr,
+    ...(quote.apy !== undefined ? { rateUnit: "APY" as const } : {}),
     aprStatus: "available",
     capacityStatus: capacityAvailable ? "available" : "unavailable",
     tierStructureStatus: "complete",
     rateShape: "single_rate",
-    tiers: [{ min: 0, max: maximum !== undefined && maximum >= 0 ? maximum : null, apr,
+    tiers: [{ min: 0, max: maximum !== undefined && maximum >= 0 ? maximum : null, ...quote,
       ...(rawMaximum === undefined || maximum === -1 ? { maxStatus: "unlimited" as const } : {}) }],
     subscriptionMaximum: maximum === undefined || maximum === -1 ? null : maximum,
     subscriptionMaximumStatus: maximumStatus,

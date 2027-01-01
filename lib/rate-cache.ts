@@ -54,11 +54,13 @@ export function mergeRateFields(primary: LiveRate[], fallback: LiveRate[]) {
         // use the same tier boundaries. Keep the current quota and borrow the
         // matching APR values.
         copyAprPlan(merged, cached);
-        merged.tiers = rate.tiers?.map((tier, index) => ({
-          ...tier,
-          apr: cached.tiers![index]!.apr,
-          ...(cached.tiers![index]!.apy !== undefined ? { apy: cached.tiers![index]!.apy } : {}),
-        }));
+        merged.tiers = rate.tiers?.map((tier, index) => {
+          const updated = { ...tier, apr: cached.tiers![index]!.apr };
+          const apy = cached.tiers![index]!.apy;
+          if (apy === undefined) delete updated.apy;
+          else updated.apy = apy;
+          return updated;
+        });
         merged.aprStatus = "available";
       } else {
         // Without a compatible complete shape, an APR tier cannot safely be

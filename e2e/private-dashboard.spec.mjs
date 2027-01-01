@@ -62,7 +62,9 @@ test("private dashboard reaches a settled table state and switches assets", asyn
   await expect(table).toBeVisible();
   await expect(table).toHaveAttribute("aria-busy", "false");
   await expect(table.locator("tbody tr.product-row, tbody td[colspan='5']").first()).toBeVisible();
-  await expect(table.getByRole("columnheader", { name: "有效 APR" })).toBeVisible();
+  await expect(table.getByRole("columnheader", { name: "有效利率" })).toBeVisible();
+  const kraken = table.getByRole("row").filter({ has: page.getByText("Kraken", { exact: true }) });
+  await expect(kraken.locator(".product-rate-headline")).toContainText("4.16%");
   const usdt = page.getByRole("button", { name: "USDT", exact: true });
   const usdc = page.getByRole("button", { name: "USDC", exact: true });
   const brand = page.getByRole("navigation").locator(".brand-lockup");
@@ -81,6 +83,9 @@ test("private dashboard reaches a settled table state and switches assets", asyn
   await usdc.click();
   await expect(page.getByRole("heading", { name: "USDC 持仓" })).toBeVisible();
   await expect(page).toHaveURL(/asset=USDC/);
+  await expect(table.getByText("Coinbase Core", { exact: true })).toBeVisible();
+  await expect(table.getByText("Coinbase High Yield", { exact: true })).toBeVisible();
+  await expect(kraken).toContainText("36 个月");
   await brand.hover();
   await expect(usdc).toHaveAttribute("aria-current", "page");
   await expect(usdt).toHaveCSS("background-color", clear, pill);
@@ -171,8 +176,8 @@ test("metric values align with the longest title in each row and reclaim space w
   await expect(cards.first()).toHaveCSS("padding-bottom", "24px");
   await expect(cards.first().locator(".metric-value")).toHaveCSS("margin-top", "8px");
   const best = cards.nth(3).locator("p").first();
-  await expect(best).toHaveText("最佳 APR");
-  await best.evaluate((title) => { title.textContent = "最佳 APR · Binance Bahrain"; });
+  await expect(best).toHaveText("最佳年化利率");
+  await best.evaluate((title) => { title.textContent = "最佳年化利率 · Binance Bahrain"; });
 
   const measure = () => cards.evaluateAll((items) => items.map((item) => {
     const title = item.firstElementChild;
@@ -204,7 +209,7 @@ test("metric values align with the longest title in each row and reclaim space w
 
   await page.setViewportSize({ width: 768, height: 900 });
   // At this breakpoint genuine account names fit. Exercise a longer product label in the second row.
-  await best.evaluate((title) => { title.textContent = "最佳 APR · Binance Bahrain · USDT 限时活期"; });
+  await best.evaluate((title) => { title.textContent = "最佳年化利率 · Binance Bahrain · USDT 限时活期"; });
   const narrow = await measure();
   expect(narrow[3].titleLines).toBe(2);
   expectAlignedRow(narrow.slice(0, 3));
@@ -224,9 +229,9 @@ test("metric titles show their explanations only on hover and do not pin them on
   await expect(metrics.getByRole("button")).toHaveCount(0);
   await expect(tooltip).toBeHidden();
   for (const [label, description] of [
-    ["组合有效 APR", "按各阶梯实际占用加权"],
-    ["预计每日收益 · USDT", "按可用 APR 和实际档位计算"],
-    ["剩余高息额度", "APR ≥ 6% 的各产品剩余额度"],
+    ["组合有效利率", "预计每日收益 × 365 ÷ 参与收益计算的本金，是已经按照持仓加权后的年化单利。"],
+    ["预计每日收益 · USDT", "每个产品持仓乘以日利率再加总，APR 日利率等于年化利率除以 365，APY 则先折算成等效日利率。"],
+    ["剩余高息额度", "年化利率 ≥ 6% 的各产品剩余额度"],
   ]) {
     const title = metrics.getByText(label, { exact: true });
     await expect(title).toHaveCSS("text-decoration-line", "underline");
@@ -256,7 +261,7 @@ test("metric titles show their explanations only on hover and do not pin them on
 test("the best APR platform sits to the right of the number without wrapping the title", async ({ page }) => {
   await page.setViewportSize({ width: 710, height: 842 });
   await page.goto("/private?syncScenario=product-threshold");
-  const card = page.locator(".metric-item").filter({ has: page.getByText("最佳 APR", { exact: true }) });
+  const card = page.locator(".metric-item").filter({ has: page.getByText("最佳年化利率", { exact: true }) });
   const rate = card.locator(".metric-value");
   const platform = card.locator(".metric-value-detail");
   await expect(card.locator(".metric-value-row")).toHaveCSS("margin-top", "8px");
@@ -272,6 +277,44 @@ test("the best APR platform sits to the right of the number without wrapping the
   expect(platformBox.y + platformBox.height).toBeLessThanOrEqual(numberBox.y + numberBox.height + 1);
 });
 
+test("an APY quote shows the same converted rate and explanation in the table and overview", async ({ page }) => {
+  await page.setViewportSize({ width: 769, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.route("**/private/api/holdings**", async (route) => {
+    const response = await route.fetch();
+    const payload = await response.json();
+    await route.fulfill({ response, json: { ...payload, holdings: {}, manualProducts: [] } });
+  });
+  await page.route("**/private/api/products**", async (route) => {
+    const url = new URL(route.request().url());
+    if (route.request().method() !== "GET" || url.searchParams.get("preview") !== "1") return route.continue();
+    const response = await route.fetch();
+    const payload = await response.json();
+    const product = payload.products.find(({ id }) => id === "bn-bh-usdt");
+    const tier = { ...product.tiers[0], max: 10_000, apr: 4.162404788212664, apy: 4.25 };
+    payload.products = [{ ...product, accountId: "kraken", exchange: "kraken", region: "global", tiers: [tier], rateUnit: "APY" }];
+    payload.holdingUpdates = { [product.id]: 1000 };
+    payload.productThreshold = 4.2;
+    await route.fulfill({ response, json: payload });
+  });
+
+  await page.goto("/private");
+  const card = (name) => page.locator(".metric-item").filter({ has: page.getByText(name, { exact: true }) });
+  const summaryRate = card("最佳年化利率").locator(".metric-value .text-tooltip-trigger");
+  const rowRate = page.locator(".product-rate-headline .text-tooltip-trigger");
+  const explanation = "平台返回 4.25% APY，按照日复利折算为 4.16% APR";
+  await expect(summaryRate).toHaveText("4.16%");
+  await expect(rowRate).toHaveText("4.16%");
+  await expect(card("组合有效利率").locator(".metric-value")).toHaveText("4.16%");
+  await expect(card("预计每日收益 · USDT").locator(".metric-value")).toHaveText("0.11");
+  await expect(card("剩余高息额度").locator(".metric-value")).toHaveText("0.00");
+  await summaryRate.hover();
+  await expect(page.getByRole("tooltip")).toHaveText(explanation);
+  await rowRate.hover();
+  await expect(page.getByRole("tooltip")).toHaveText(explanation);
+  await expect(rowRate).toHaveCSS("text-decoration-style", "dashed");
+});
+
 test("dashed explanations open sooner than history and manual refresh, with the same close delay", async ({ page }) => {
   await page.clock.install();
   await page.goto("/private?asset=USDT");
@@ -282,7 +325,7 @@ test("dashed explanations open sooner than history and manual refresh, with the 
 
   const tooltip = page.getByRole("tooltip");
   for (const [trigger, bubble, openDelay] of [
-    [page.getByText("组合有效 APR", { exact: true }), tooltip, 60],
+    [page.getByText("组合有效利率", { exact: true }), tooltip, 60],
     [page.getByRole("heading", { name: "USDT 持仓" }).locator(".text-tooltip-trigger"),
       page.getByRole("dialog", { name: "USDT 持仓" }), 60],
     [refresh, tooltip, 200],
@@ -352,7 +395,7 @@ test("popup motion preserves immediate dismissal and respects reduced motion", a
   await expect(page.locator(".info-tooltip")).toHaveCount(0);
 
   await page.getByRole("button", { name: "编辑持仓" }).click();
-  const quota = page.getByRole("combobox", { name: "首档额度类型" }).first();
+  const quota = page.getByRole("combobox", { name: "额度类型" }).first();
   await quota.click();
   await sawMotion("inline-select-menu", true);
   await expect(page.getByRole("listbox")).toHaveCSS("opacity", "1");
@@ -383,15 +426,15 @@ test.describe("dashed explanations on touch screens", () => {
     const tooltip = page.getByRole("tooltip");
     await expect(tooltip).toBeHidden();
     await dailyIncome.tap();
-    await expect(tooltip).toHaveText("按可用 APR 和实际档位计算");
+    await expect(tooltip).toHaveText("每个产品持仓乘以日利率再加总，APR 日利率等于年化利率除以 365，APY 则先折算成等效日利率。");
     await expect(tooltip).toHaveCSS("opacity", "1");
     await dailyIncome.tap();
     await expect(tooltip).toBeHidden();
 
     await dailyIncome.tap();
-    await expect(tooltip).toHaveText("按可用 APR 和实际档位计算");
-    await metrics.getByText("组合有效 APR", { exact: true }).tap();
-    await expect(tooltip).toHaveText("按各阶梯实际占用加权");
+    await expect(tooltip).toHaveText("每个产品持仓乘以日利率再加总，APR 日利率等于年化利率除以 365，APY 则先折算成等效日利率。");
+    await metrics.getByText("组合有效利率", { exact: true }).tap();
+    await expect(tooltip).toHaveText("预计每日收益 × 365 ÷ 参与收益计算的本金，是已经按照持仓加权后的年化单利。");
     await metrics.getByText("总持仓 · USDC", { exact: true }).tap();
     await expect(tooltip).toBeHidden();
 
@@ -422,7 +465,7 @@ test("same-platform products use APR order in view and edit mode", async ({ page
   const rowIndex = async (text) => (await rows.allTextContents()).findIndex((row) => row.includes(text));
   const before = await rowIndex("限时活期");
   expect(before).toBeLessThan(await rowIndex("650.00"));
-  await limited.getByRole("textbox", { name: "APR", exact: true }).fill("1");
+  await limited.getByRole("textbox", { name: "年化利率", exact: true }).fill("1");
   await expect(limited.locator(".product-rate-headline")).toContainText("1.00%");
   expect(await rowIndex("限时活期")).toBe(before);
   expect(await rowIndex("限时活期")).toBeLessThan(await rowIndex("650.00"));
@@ -537,7 +580,7 @@ test("header menu actions align with the account and match the navigation row he
   await expect(account).toHaveCSS("right", "8px", { pseudo: "after" });
   const tabLineHeight = await active.evaluate((tab) => getComputedStyle(tab).lineHeight);
   await expect(menu.getByRole("button", { name: "手动刷新", exact: true })).toHaveCount(0);
-  for (const label of ["数据源设置", "产品门槛设置", "退出登录"]) {
+  for (const label of ["数据源设置", "利率门槛设置", "退出登录"]) {
     const action = menu.getByRole("button", { name: label, exact: true });
     await expect(action).toHaveCSS("border-radius", "6px");
     await expect(action).toHaveCSS("padding-inline", "12px 8px");
@@ -629,7 +672,7 @@ test("the public notice opens the selected asset through its inline login button
 test("the public USDGO view presents a missing best tier without a supplementary note", async ({ page }) => {
   await page.setViewportSize({ width: 502, height: 906 });
   await page.goto("/?asset=USDGO");
-  const bestTier = page.locator(".metric-item").filter({ has: page.getByText("最佳 APR", { exact: true }) });
+  const bestTier = page.locator(".metric-item").filter({ has: page.getByText("最佳年化利率", { exact: true }) });
   await expect(bestTier.locator(".metric-value")).toHaveText("—");
   await expect(bestTier.locator(".metric-value-detail")).toHaveCount(0);
 });
@@ -650,8 +693,8 @@ test("signed-out demo shows two synthetic product changes without requesting pri
   await historyButton.click();
   const dialog = page.getByRole("dialog", { name: "产品变更记录" });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByText("首档 APR 下调")).toBeVisible();
-  await expect(dialog.getByText("首档额度减少")).toBeVisible();
+  await expect(dialog.getByText("首档年化利率下调")).toBeVisible();
+  await expect(dialog.getByText("额度减少")).toBeVisible();
   await expect(dialog.locator(".product-history-event")).toHaveCount(2);
   expect(privateHistoryRequests).toBe(0);
 });
@@ -689,7 +732,7 @@ test("APR badges use the displayed rate in view and edit modes", async ({ page }
         .filter({ has: page.locator(".product-rate-headline").filter({ hasText: rate }) });
       const headline = row.locator(".product-rate-headline");
       await expect(row.getByText(account, { exact: true })).toHaveCSS("font-weight", "600");
-      await expect(headline.getByText(/^首档/)).toHaveCSS("font-weight", "400");
+      await expect(headline.getByText(/^额度/)).toHaveCSS("font-weight", "400");
       await expect(headline.locator(".status-chip")).toHaveClass(new RegExp(expectedClass));
       await expect(headline.locator(".status-chip")).toHaveCSS("border-radius", "8px");
       await expect(headline.locator(".status-chip")).toHaveCSS("font-weight", "600");
@@ -697,7 +740,7 @@ test("APR badges use the displayed rate in view and edit modes", async ({ page }
     }
     const maximums = page.getByRole("row").filter({ hasText: "Bybit Global" })
       .locator(".product-rate-headline").filter({ hasText: "官网最高" });
-    const missingApr = maximums.getByText("APR 未获取", { exact: true });
+    const missingApr = maximums.getByText("年化利率未获取", { exact: true });
     await expect(missingApr).toBeVisible();
     await expect(missingApr).toHaveCSS("font-weight", "400");
     const maximum = maximums.filter({ hasText: "8.80%" });
@@ -721,26 +764,26 @@ test("an unknown API quota shows a red warning instead of unlimited capacity", a
     delete product.tiers[0].maxStatus;
     payload.apiFieldNotices = [
       { accountId: product.accountId, asset: product.asset, productName: product.name, fields: ["首档额度未获取"] },
-      { accountId: "bybit-eu", asset: "BTC", productKind: "fixed", productName: "Fixed Saving · upstream-123", fields: ["APR 未获取"] },
+      { accountId: "bybit-eu", asset: "BTC", productKind: "fixed", productName: "Fixed Saving · upstream-123", fields: ["年化利率未获取"] },
       { accountId: "bitget-global", asset: "USDGO", productName: "Legacy Product 456", fields: ["锁定期限未获取"] },
     ];
     await route.fulfill({ response, json: payload });
   });
 
   await page.goto("/private");
-  const row = page.locator("tr.product-row").filter({ hasText: "首档额度未获取" });
+  const row = page.locator("tr.product-row").filter({ hasText: "额度未获取，不参与收益计算" });
   await expect(row).toBeVisible();
-  await expect(row.locator(".product-meta-danger")).toContainText("首档额度未获取，不参与收益计算");
+  await expect(row.locator(".product-meta-danger")).toContainText("额度未获取，不参与收益计算");
   await expect(row.locator(".product-meta-danger")).toHaveCSS("font-weight", "600");
   const notice = page.locator(".sync-notice-message");
-  const missingQuota = notice.getByText(/Bybit Global USDT 定期理财阶梯 APR 未获取、首档额度未获取/);
+  const missingQuota = notice.getByText(/Bybit Global USDT 定期理财阶梯年化利率未获取、额度未获取/);
   await expect(missingQuota).toBeVisible();
   await expect(missingQuota).toHaveCSS("font-weight", "600");
   expect((await notice.innerText()).match(/Bybit Global USDT 定期理财/g)).toHaveLength(1);
-  await expect(notice).toContainText("Bybit EU BTC 定期理财 APR 未获取");
+  await expect(notice).toContainText("Bybit EU BTC 定期理财年化利率未获取");
   await expect(notice).toContainText("Bitget USDGO 产品类型未知锁定期限未获取");
   await expect(notice).not.toContainText(/Fixed Saving|upstream-123|Legacy Product 456/);
-  await expect(row).toContainText("申购额度 上限未获取");
+  await expect(row).toContainText("额度未获取");
   await expect(row).not.toContainText("不限额");
 });
 
@@ -758,9 +801,9 @@ test("missing API fields across products of the same type are summarized once", 
 
   const warnings = page.locator(".sync-notice-message .text-danger");
   for (const [coverage, expectedFields] of [
-    ["complete", "APR 未获取"],
-    ["unavailable", "APR 未获取"],
-    ["base_only", "APR 未获取、阶梯额度未获取"],
+    ["complete", "年化利率未获取"],
+    ["unavailable", "年化利率未获取"],
+    ["base_only", "年化利率未获取、额度未获取"],
   ]) {
     secondProductCoverage = coverage;
     await page.goto("/private");
@@ -770,7 +813,7 @@ test("missing API fields across products of the same type are summarized once", 
     expect(warningText).not.toContain("；");
     const matchingWarnings = warningText.split("，")
       .filter((warning) => warning.startsWith("Bitget USDT 活期理财"));
-    expect(matchingWarnings).toEqual([`Bitget USDT 活期理财 ${expectedFields}`]);
+    expect(matchingWarnings).toEqual([`Bitget USDT 活期理财${expectedFields}`]);
   }
 });
 
@@ -799,9 +842,9 @@ test("unknown product type keeps known APR, quota, and remaining capacity visibl
   await expect(row.locator(".product-rate-headline")).not.toContainText("产品类型");
   await expect(row.locator(".product-meta-danger")).toHaveCount(0);
   await expect(row.locator(".product-fact").filter({ hasText: /期限/ })).toHaveCount(0);
-  await expect(row.locator(".holding-summary")).toContainText("持仓 0.00 / 首档 500");
-  await expect(row.locator(".holding-summary-note")).toHaveText("首档剩余 500.00");
-  await expect(row.getByRole("progressbar", { name: "OKX 首档使用进度" })).toBeVisible();
+  await expect(row.locator(".holding-summary")).toContainText("持仓 0.00 / 额度 500");
+  await expect(row.locator(".holding-summary-note")).toHaveText("剩余额度 500.00");
+  await expect(row.getByRole("progressbar", { name: "OKX 额度使用进度" })).toBeVisible();
   await expect(row.locator("td").nth(3)).toHaveText("—");
 
   await page.getByRole("button", { name: "编辑持仓" }).click();
@@ -1030,15 +1073,15 @@ test("opt-in API date preview shows missing and derived dates", async ({ page })
   await page.goto(`/private?syncScenario=api-dates&previewAt=${encodeURIComponent(visualPreviewAt)}`);
   await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");
   const rows = page.locator("tr.product-row");
-  const missing = rows.filter({ hasText: "持仓 40.00 / 申购额度 100.00" });
-  const derived = rows.filter({ hasText: "Binance Global" }).filter({ hasText: "持仓 80.00 / 申购额度 200.00" });
+  const missing = rows.filter({ hasText: "持仓 40.00 / 额度 100.00" });
+  const derived = rows.filter({ hasText: "Binance Global" }).filter({ hasText: "持仓 80.00 / 额度 200.00" });
   await expect(missing).toContainText("Binance Global");
-  await expect(missing).toContainText("持仓 40.00 / 申购额度 100.00");
+  await expect(missing).toContainText("持仓 40.00 / 额度 100.00");
   await expect(missing.locator(".product-meta-danger")).toHaveText("买入日未获取，不参与收益计算");
   await expect(missing.locator("td").nth(3)).toHaveText("—");
-  await expect(derived).toContainText("持仓 80.00 / 申购额度 200.00");
+  await expect(derived).toContainText("持仓 80.00 / 额度 200.00");
   await expect(derived.getByText("持仓 80.00", { exact: true })).toHaveCSS("font-weight", "600");
-  await expect(derived.getByText("/ 申购额度 200.00", { exact: true })).toHaveCSS("font-weight", "400");
+  await expect(derived.getByText("/ 额度 200.00", { exact: true })).toHaveCSS("font-weight", "400");
   await expect(derived).toContainText("2026/10/03");
   await expect(derived).toContainText("10/10");
   await expect(derived).not.toContainText("买入日未获取");
@@ -1068,7 +1111,7 @@ test("multiple API positions do not borrow one purchase date for the whole produ
   });
 
   await page.goto("/private");
-  const row = page.locator("tr.product-row").filter({ hasText: "持仓 300.00 / 申购额度 300.00" });
+  const row = page.locator("tr.product-row").filter({ hasText: "持仓 300.00 / 额度 300.00" });
   await expect(row).toContainText("买入日未获取，不参与收益计算");
   await expect(row.locator("td").nth(3)).toHaveText("—");
   missingDate = false;
@@ -1096,11 +1139,11 @@ test("cache notes stay field-specific and retain field times through a full prod
     await route.fulfill({ response, json: payload });
   });
   await page.goto("/private");
-  const row = page.locator("tr.product-row").filter({ hasText: "持仓 650.00 / 首档 300" });
+  const row = page.locator("tr.product-row").filter({ hasText: "持仓 650.00 / 额度 300" });
   for (const editing of [false, true]) {
     if (editing) await page.getByRole("button", { name: "编辑持仓" }).click();
     const productCell = row.locator("td").nth(1);
-    await expect(productCell).toContainText("APR、额度沿用 10/12 02:03 的缓存数据");
+    await expect(productCell).toContainText("年化利率、额度沿用 10/12 02:03 的缓存数据");
     await expect(productCell).not.toContainText("产品信息沿用");
     await expect(productCell).not.toContainText("03:41");
     await expect(row.locator("td").nth(2)).toContainText("持仓沿用 10/12 03:41 的缓存数据");
@@ -1119,8 +1162,8 @@ test("a known first tier stays visible without claiming an unknown later rate", 
 
   await page.goto("/private");
   const row = page.locator("tr.product-row").filter({ hasText: "阶梯结构未获取" });
-  await expect(row.locator(".holding-summary")).toContainText("持仓 650.00 / 首档 300");
-  await expect(row.locator(".holding-summary").getByText("超出首档，后续档位待确认", { exact: true })).toBeVisible();
+  await expect(row.locator(".holding-summary")).toContainText("持仓 650.00 / 额度 300");
+  await expect(row.locator(".holding-summary").getByText("超出额度，后续档位待确认", { exact: true })).toBeVisible();
   await expect(row.locator("td").nth(3)).toHaveText("—");
 });
 
@@ -1411,16 +1454,16 @@ test("API settings modal keeps its three sections, truthful account copy, and re
     await expect(sourceRows.first().locator(":scope > div")).toHaveCSS("column-gap", "24px");
     const euRow = connectionList.locator(".api-connection-row").filter({ hasText: "Bybit EU" });
     await expect(euRow.getByText("手动维护", { exact: true })).toHaveCSS("font-weight", "400");
-    await expect(euRow).toContainText("产品 APR 由公开 API 提供（活期包括 USDT、USDC 和 BTC；定期包括四种资产）");
+    await expect(euRow).toContainText("产品年化利率由公开 API 提供（活期包括 USDT、USDC 和 BTC；定期包括四种资产）");
     await expect(euRow).toContainText("持仓需手动维护");
     await expect(euRow.getByRole("button", { name: "添加" })).toHaveCount(0);
     const bybitRow = connectionList.locator(".api-connection-row").filter({ hasText: "Bybit Global" });
-    await expect(bybitRow).toContainText("自动同步持仓；产品 APR 由公开 API 提供（活期包括 USDT、USDC 和 BTC；定期包括四种资产）");
+    await expect(bybitRow).toContainText("自动同步持仓；产品年化利率由公开 API 提供（活期包括 USDT、USDC 和 BTC；定期包括四种资产）");
     const krakenRow = connectionList.locator(".api-connection-row").filter({ hasText: "Kraken" });
     await expect(krakenRow).toContainText("定期包括 USDT 和 USDC");
     await expect(krakenRow.locator("img.account-badge")).toHaveAttribute("src", "/platforms/kraken.webp");
     const okxRow = connectionList.locator(".api-connection-row").filter({ hasText: "OKX" });
-    await expect(okxRow).toContainText("自动同步 USDT、USDC 和 BTC 的活期持仓；产品类型、APR 与额度手动维护");
+    await expect(okxRow).toContainText("自动同步 USDT、USDC 和 BTC 的活期持仓；产品类型、年化利率与额度手动维护");
 
     await expect(dialog.getByRole("heading", { name: "API 检测" })).toBeVisible();
     const checkButton = dialog.getByRole("button", { name: "检测", exact: true });
@@ -1558,7 +1601,7 @@ test("scrolling the product history popover at its boundary does not scroll the 
   await expect(page.getByRole("heading", { name: "USDT 持仓" })).toBeVisible();
 
   const row = page.locator("tr.product-row").filter({ hasText: "Binance Global" })
-    .filter({ hasText: "持仓 650.00 / 首档 300" });
+    .filter({ hasText: "持仓 650.00 / 额度 300" });
   await row.getByRole("button", { name: /查看变更记录/ }).click();
   const popover = page.getByRole("dialog", { name: "产品变更记录" });
   await expect(popover).toBeVisible();
@@ -2194,8 +2237,8 @@ test("local product history displays recorded events and clears the attention do
   await historyButton.click();
 
   const dialog = page.getByRole("dialog", { name: "产品变更记录" });
-  await expect(dialog.getByText("首档 APR 下调")).toBeVisible();
-  await expect(dialog.getByText("首档额度减少")).toBeVisible();
+  await expect(dialog.getByText("首档年化利率下调")).toBeVisible();
+  await expect(dialog.getByText("额度减少")).toBeVisible();
   await expect(historyButton).toHaveAccessibleName("查看变更记录");
   expect(historyWrites).toBe(0);
 });
@@ -2684,7 +2727,7 @@ for (const viewport of [
     await dialog.getByRole("button", { name: "关闭" }).click();
 
     const historyRow = page.locator("tr.product-row").filter({ hasText: "Binance Global" })
-      .filter({ hasText: "持仓 650.00 / 首档 300" });
+      .filter({ hasText: "持仓 650.00 / 额度 300" });
     const historyTrigger = historyRow.getByRole("button", { name: "查看变更记录" });
     await expect(historyTrigger).toHaveCSS("border-radius", "8px");
     await historyTrigger.click();
@@ -2869,7 +2912,7 @@ test("table fits the effective APR and keeps uniform spacing at desktop and mobi
   }
   await page.getByRole("button", { name: "USDGO", exact: true }).click();
   await expect(page.getByRole("heading", { name: "USDGO 持仓" })).toBeVisible();
-  const header = table.getByRole("columnheader", { name: "有效 APR" });
+  const header = table.getByRole("columnheader", { name: "有效利率" });
   expect((await header.boundingBox()).width).toBeCloseTo(120, 0);
 });
 
@@ -2975,18 +3018,18 @@ test("product threshold is available through the holdings hint and applies after
   await expect(learnMore).toHaveCSS("cursor", "pointer");
   await learnMore.click();
 
-  const settings = page.getByRole("dialog", { name: "产品门槛设置" });
-  const threshold = settings.getByRole("spinbutton", { name: "最低 APR", exact: true });
+  const settings = page.getByRole("dialog", { name: "利率门槛设置" });
+  const threshold = settings.getByRole("spinbutton", { name: "最低年化利率（APR）", exact: true });
   await expect(threshold).toHaveValue("6");
   await expect(threshold).toHaveAccessibleDescription("%");
-  const heading = settings.getByRole("heading", { name: "最低 APR", exact: true });
+  const heading = settings.getByRole("heading", { name: "最低年化利率（APR）", exact: true });
   await expect(heading).toHaveCSS("font-size", "14px");
   await expect(heading).toHaveCSS("font-weight", "600");
-  await heading.getByText("最低 APR").click();
+  await heading.getByText("最低年化利率（APR）").click();
   await expect(threshold).toBeFocused();
   await expect(threshold).toHaveCSS("outline-style", "none");
   await expect(settings.locator(".settings-input")).toHaveCSS("box-shadow", "rgba(82, 125, 95, 0.36) 0px 0px 0px 3px");
-  const description = settings.getByText("此门槛用于持仓表格的产品展示、变更历史提醒、计算剩余高息额度、以及新资金分配计算器的默认筛选等。", { exact: true });
+  const description = settings.getByText("此门槛用于持仓表格的产品展示、变更历史提醒、计算剩余高息额度、以及新资金分配计算器的默认筛选等。平台默认显示 APR，APY 会被换算成 APR 显示。", { exact: true });
   await expect(description).toHaveCSS("font-size", "12px");
   await expect(settings.getByText("只有高于门槛的 API 活期或定期产品才会出现在持仓表格中；手动添加的产品不受该限制，有持仓的产品(USDC/USDT/UDSGO>0.01，BTC 不限最小持仓）不受该限制。", { exact: true })).toBeVisible();
   let releaseRefresh;
@@ -3014,15 +3057,15 @@ test("product threshold is available through the holdings hint and applies after
   await title.hover();
   await expect(hint).toHaveText("仅展示高于门槛（5%）、手动添加或有持仓的产品，了解更多");
   await page.getByText("剩余高息额度", { exact: true }).hover();
-  await expect(page.getByRole("tooltip")).toHaveText("APR ≥ 5% 的各产品剩余额度");
+  await expect(page.getByRole("tooltip")).toHaveText("年化利率 ≥ 5% 的各产品剩余额度");
   await page.getByRole("button", { name: "收益试算", exact: true }).click();
   const calculator = page.getByRole("dialog", { name: "新资金分配计算器" });
-  await expect(calculator.getByRole("checkbox", { name: "APR ≥ 5%" })).toBeChecked();
+  await expect(calculator.getByRole("checkbox", { name: "年化利率 ≥ 5%" })).toBeChecked();
 
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(boundary).toBeVisible();
   await page.getByLabel("更多操作").click();
-  await page.getByRole("button", { name: "产品门槛设置" }).click();
+  await page.getByRole("button", { name: "利率门槛设置" }).click();
   await expect(threshold).toHaveValue("5");
   await threshold.fill("6");
   await settings.getByRole("button", { name: "保存", exact: true }).click();
@@ -3045,7 +3088,7 @@ test("both product threshold entrances protect the holdings draft before opening
   await holding.fill("41.25");
 
   const confirmation = page.getByRole("dialog", { name: "请先完成编辑" });
-  const settings = page.getByRole("dialog", { name: "产品门槛设置" });
+  const settings = page.getByRole("dialog", { name: "利率门槛设置" });
   const saveAndContinue = confirmation.getByRole("button", { name: "保存并继续", exact: true });
   const holdingsTitle = page.getByRole("button", { name: "USDT 持仓", exact: true });
   await holdingsTitle.click();
@@ -3060,14 +3103,14 @@ test("both product threshold entrances protect the holdings draft before opening
 
   const menu = page.getByLabel("更多操作");
   await menu.click();
-  await page.getByRole("button", { name: "产品门槛设置", exact: true }).click();
+  await page.getByRole("button", { name: "利率门槛设置", exact: true }).click();
   await expect(confirmation).toBeVisible();
   await saveAndContinue.click();
   await expect(confirmation.getByRole("alert")).toContainText("保存失败");
   await expect(settings).toHaveCount(0);
   await expect(holding).toHaveValue("41.25");
   await saveAndContinue.click();
-  await expect(settings.getByRole("spinbutton", { name: "最低 APR", exact: true })).toBeEnabled();
+  await expect(settings.getByRole("spinbutton", { name: "最低年化利率（APR）", exact: true })).toBeEnabled();
   await expect(confirmation).toHaveCount(0);
   await expect(row).toContainText("持仓 41.25");
   expect(savedHoldings).toEqual([{ "manual-preview-fixed": 41.25 }, { "manual-preview-fixed": 41.25 }]);
@@ -3082,7 +3125,7 @@ test("the keyboard can reach the holdings hint action and return from settings",
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "了解更多" })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("dialog", { name: "产品门槛设置" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "利率门槛设置" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(title).toBeFocused();
   await expect(page.getByRole("dialog", { name: "USDT 持仓" })).toBeHidden();

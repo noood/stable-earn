@@ -4,6 +4,7 @@ import { platformCapabilities, platformCapabilityScopeKey } from "../platform-ca
 import { buildPlatformProductIdentity } from "../product-identity";
 import { syncDiagnostic } from "../sync-diagnostics";
 import { readKrakenEarn, type KrakenStrategy } from "./kraken-probe";
+import { rateFromApy } from "../rate-quote";
 
 type SyncStatus = "complete" | "partial" | "error";
 export type KrakenSnapshot = {
@@ -39,7 +40,7 @@ function strategyRate(row: KrakenStrategy, fetchedAt: string): LiveRate {
   // The field is named apr_estimate but Kraken quotes APY percentages.
   // Retain the quote and normalize only point estimates for APR calculations.
   const apy = row.aprLowPercent === row.aprHighPercent ? row.aprLowPercent : null;
-  const apr = apy === null ? 0 : Math.expm1(Math.log1p(apy / 100) / 365) * 36500;
+  const rate = apy === null ? { apr: 0 } : rateFromApy(apy);
   const unlimited = row.userCapStatus === "absent";
   const knownCap = unlimited || userCap !== null;
   return {
@@ -49,12 +50,12 @@ function strategyRate(row: KrakenStrategy, fetchedAt: string): LiveRate {
     productType,
     ...(productType === "fixed" ? { termMonths, holdingRateStatus: "unverified" as const } : {}),
     rateUnit: "APY",
-    apr,
+    apr: rate.apr,
     rateShape: apy === null ? "no_rate" : "single_rate",
     aprStatus: apy === null ? "unavailable" : "available",
     rateCoverage: apy === null ? "unavailable" : knownCap ? "complete" : "base_only",
     tierStructureStatus: "complete",
-    tiers: [{ min: 0, max: userCap, apr, ...(apy === null ? {} : { apy }),
+    tiers: [{ min: 0, max: userCap, ...rate,
       ...(unlimited ? { maxStatus: "unlimited" as const } : {}) }],
     capacityStatus: knownCap ? "available" : "unavailable",
     subscriptionMaximum: userCap,

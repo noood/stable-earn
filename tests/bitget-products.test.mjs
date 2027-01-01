@@ -94,8 +94,8 @@ test("Bitget keeps separate offers and assigns holdings by productId", async () 
   const openEndedRate = usdtRates.find((rate) => rate.externalProductId === "bg-usdt-open");
   assert.equal(openEndedRate.rateCoverage, "complete");
   assert.deepEqual(openEndedRate.tiers, [
-    { min: 0, max: 300, apr: 8 },
-    { min: 300, max: null, apr: 3, maxStatus: "unlimited" },
+    { min: 0, max: 300, apr: 7.696915540759037, apy: 8 },
+    { min: 300, max: null, apr: 2.9559999154388246, apy: 3, maxStatus: "unlimited" },
   ]);
   const vipRate = usdtRates.find((rate) => rate.externalProductId === "bg-usdt-vip-held");
   assert.equal(vipRate.eligibilityRequired, true);

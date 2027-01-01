@@ -9,16 +9,16 @@ type StoredCredential = {
 };
 
 export const credentialAccounts = [
-  { id: "binance-global", label: accountDisplayNames["binance-global"], requiresPassphrase: false, syncDescription: "自动同步四种资产的活期、定期产品、APR 与持仓" },
-  { id: "binance-bahrain", label: accountDisplayNames["binance-bahrain"], requiresPassphrase: false, syncDescription: "自动同步四种资产的活期、定期产品、APR 与持仓" },
-  { id: "bybit-global", label: accountDisplayNames["bybit-global"], requiresPassphrase: false, syncDescription: "自动同步持仓；产品 APR 由公开 API 提供（活期包括 USDT、USDC 和 BTC；定期包括四种资产）" },
-  { id: "bitget-global", label: accountDisplayNames["bitget-global"], requiresPassphrase: true, syncDescription: "自动同步四种资产的活期、定期产品、APR 与持仓" },
-  { id: "kraken", label: accountDisplayNames.kraken, requiresPassphrase: false, syncDescription: "自动同步活期、定期产品、APY 与持仓（活期包括 USDT、USDC 和 BTC；定期包括 USDT 和 USDC）" },
-  { id: "okx-global", label: accountDisplayNames["okx-global"], requiresPassphrase: true, syncDescription: "自动同步 USDT、USDC 和 BTC 的活期持仓；产品类型、APR 与额度手动维护" },
+  { id: "binance-global", label: accountDisplayNames["binance-global"], requiresPassphrase: false, syncDescription: "自动同步四种资产的活期、定期产品、年化利率与持仓" },
+  { id: "binance-bahrain", label: accountDisplayNames["binance-bahrain"], requiresPassphrase: false, syncDescription: "自动同步四种资产的活期、定期产品、年化利率与持仓" },
+  { id: "bybit-global", label: accountDisplayNames["bybit-global"], requiresPassphrase: false, syncDescription: "自动同步持仓；产品年化利率由公开 API 提供（活期包括 USDT、USDC 和 BTC；定期包括四种资产）" },
+  { id: "bitget-global", label: accountDisplayNames["bitget-global"], requiresPassphrase: true, syncDescription: "自动同步四种资产的活期、定期产品、年化利率与持仓" },
+  { id: "kraken", label: accountDisplayNames.kraken, requiresPassphrase: false, syncDescription: "自动同步活期、定期产品、年化利率与持仓（活期包括 USDT、USDC 和 BTC；定期包括 USDT 和 USDC）" },
+  { id: "okx-global", label: accountDisplayNames["okx-global"], requiresPassphrase: true, syncDescription: "自动同步 USDT、USDC 和 BTC 的活期持仓；产品类型、年化利率与额度手动维护" },
 ] as const;
 
 export const manualDataAccounts = [
-  { id: "bybit-eu", label: accountDisplayNames["bybit-eu"], statusLabel: "手动维护", syncDescription: "产品 APR 由公开 API 提供（活期包括 USDT、USDC 和 BTC；定期包括四种资产）；持仓需手动维护" },
+  { id: "bybit-eu", label: accountDisplayNames["bybit-eu"], statusLabel: "手动维护", syncDescription: "产品年化利率由公开 API 提供（活期包括 USDT、USDC 和 BTC；定期包括四种资产）；持仓需手动维护" },
   { id: "mexc-ph", label: accountDisplayNames["mexc-ph"], syncDescription: "产品信息与持仓需要手动维护" },
   { id: "mexc-uk", label: accountDisplayNames["mexc-uk"], syncDescription: "产品信息与持仓需要手动维护" },
 ] as const;

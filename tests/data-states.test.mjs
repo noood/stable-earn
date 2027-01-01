@@ -28,10 +28,10 @@ test("product completeness and holdings remain independent", () => {
 test("missing API and manual fields are named separately without flagging an established unlimited rate", () => {
   const fixed = { ...base, exchange: "bybit", productType: "fixed", termDays: 7,
     rateCoverage: "unavailable", tiers: [] };
-  assert.deepEqual(productInformationIssues(fixed, undefined, false, true), ["APR 未获取", "买入日待填写"]);
-  assert.deepEqual(productInformationIssues(fixed, undefined, false, false), ["APR 未获取"]);
+  assert.deepEqual(productInformationIssues(fixed, undefined, false, true), ["年化利率未获取", "买入日待填写"]);
+  assert.deepEqual(productInformationIssues(fixed, undefined, false, false), ["年化利率未获取"]);
   assert.equal(productParticipatesInInterest(fixed, 100), false);
-  assert.deepEqual(productInformationIssues({ ...fixed, termDays: undefined }, undefined, false, true), ["APR 未获取", "锁定期限未获取"]);
+  assert.deepEqual(productInformationIssues({ ...fixed, termDays: undefined }, undefined, false, true), ["年化利率未获取", "锁定期限未获取"]);
   assert.deepEqual(productInformationIssues({ ...base, rateCoverage: "complete",
     tiers: [{ min: 0, max: null, apr: 2, maxStatus: "unlimited" }] }), []);
 });

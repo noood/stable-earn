@@ -32,15 +32,15 @@ test("manual APR reuses an explicitly unlimited tier under the selected product 
   assert.equal(p.tiers[0].max, null);
   assert.equal(p.tiers[0].maxStatus, "unlimited");
   assert.equal(p.capacityStatus, "available");
-  assert.equal(rateHeadlineFor(p).label, "首档 不限额");
+  assert.equal(rateHeadlineFor(p).label, "额度 不限额");
   assert.equal(rateHeadlineFor(p).value, "6.73%");
 });
 
 test("missing manual APR keeps holdings but blocks estimates instead of becoming zero yield", () => {
   const p = product(null);
-  assert.deepEqual(productInformationIssues(p), ["APR 待填写"]);
+  assert.deepEqual(productInformationIssues(p), ["年化利率待填写"]);
   assert.equal(productParticipatesInInterest(p, 123), false);
-  assert.equal(rateHeadlineFor(p).value, "APR 待填写");
+  assert.equal(rateHeadlineFor(p).value, "利率待填写");
 });
 
 test("APR-tier calculations retain their existing weighted behavior", () => {
@@ -60,7 +60,7 @@ test("manual APR accepts zero, clears explicitly and reuses the selected unlimit
   const cleared = applyProductOverride(zero, { apr: null });
   assert.equal(cleared.rateCoverage, "unavailable");
   assert.equal(productParticipatesInInterest(cleared, 123), false);
-  assert.equal(rateHeadlineFor(cleared).value, "APR 待填写");
+  assert.equal(rateHeadlineFor(cleared).value, "利率待填写");
 });
 
 test("manual APR parser accepts manual quota and ignores hidden lifecycle edits", () => {
@@ -79,7 +79,7 @@ test("manual APR parser accepts manual quota and ignores hidden lifecycle edits"
 test("an obsolete APY marker cannot reinstate compound conversion for the manual BGW rate", () => {
   const p = { ...product(6.72), rateBasis: "apy" };
   assert.equal(effectiveApr(p, 10000), 6.72);
-  assert.equal(rateHeadlineFor(p).label, "首档 不限额");
+  assert.equal(rateHeadlineFor(p).label, "额度 不限额");
 });
 
 test("BGW stays flexible even when legacy settings requested another type", () => {

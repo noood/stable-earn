@@ -42,7 +42,7 @@ export function createLocalProductHistoryPreviewLoader() {
 
 function createEvents(productId: string): ProductChangeEvent[] {
   const eventTypes: ProductChangeEvent["type"][] = ["rate", "capacity", "holding"];
-  const titles = ["APR 调整", "申购额度调整", "持仓变化"];
+  const titles = ["年化利率调整", "申购额度调整", "持仓变化"];
   const before = ["8.80%", "1,000 USDT", "80 USDT"];
   const after = ["8.60%", "800 USDT", "100 USDT"];
   return Array.from({ length: 6 }, (_, index) => ({

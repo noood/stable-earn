@@ -38,6 +38,7 @@ const ui = load("@/app/components/ui");
 const { DashboardSyncNotice, ProductTableEmptyState, remainingHighYieldLabel } = load("@/app/components/dashboard/dashboard-frame");
 const { DashboardMetricsSkeleton, metricDescriptions, metricLabels } = load("@/app/components/dashboard/dashboard-skeleton");
 const { dashboardReadState, serverReadFailureMessage } = load("@/lib/sync-notice");
+const { apyConversionDescription } = load("@/lib/rate-quote");
 function render(part, overrides = {}) {
   const props = {
     ...ui, dataBlocked: true, initialLoading: false, updating: false, isDemo: false, asset: "USDT", serverReadFailureMessage,
@@ -47,7 +48,7 @@ function render(part, overrides = {}) {
     assetProducts: [], productThreshold: 6,
     DashboardMetricsSkeleton, metricDescriptions, metricLabels, DashboardSyncNotice, ProductTableEmptyState, remainingHighYieldLabel,
     ProductTableSkeletonRows: () => null,
-    metricMotion: () => undefined,
+    metricMotion: () => undefined, apyConversionDescription,
     refreshDisabled: false, handleManualRefresh() {},
     thresholdPending: false, pendingProductThreshold: undefined,
     ...overrides,
@@ -69,7 +70,7 @@ test("personal read failure keeps six metric cards with missing values instead o
   const html = render("metrics");
   assert.equal((html.match(/class="metric-value[^\"]*">—<\/p>/g) ?? []).length, 6);
   assert.match(html, /metric-item-highlight/);
-  for (const label of ["总持仓", "组合有效 APR", "预计每日收益", "最佳 APR", "剩余高息额度", "超出高息额度"]) assert.ok(html.includes(label));
+  for (const label of ["总持仓", "组合有效利率", "预计每日收益", "最佳年化利率", "剩余高息额度", "超出高息额度"]) assert.ok(html.includes(label));
   assert.doesNotMatch(html, /个持仓产品|暂无产品|未超出首档|已进入次档|Test Exchange|text-danger|尚未加载|skeleton/);
 });
 
@@ -77,11 +78,11 @@ test("a complete API response can still name a product with missing APR in the t
   const html = render("notice", {
     dataBlocked: false, updating: false, hasSyncFailure: false,
     currentDataSummary: "当前数据截至 10/06 13:02，",
-    uniqueMissingApiFieldNotices: ["Bitget USDT 活期理财 APR 未获取"],
+    uniqueMissingApiFieldNotices: ["Bitget USDT 活期理财 年化利率未获取"],
     openingLoading: false, loading: false, refreshingExchange: false,
     manualRefreshCooling: false, handleManualRefresh() {},
   });
-  assert.match(html, /Bitget USDT 活期理财 APR 未获取/);
+  assert.match(html, /Bitget USDT 活期理财 年化利率未获取/);
   assert.match(html, /data-icon="bell"/);
   assert.match(html, /button-text-inline-action/);
   assert.doesNotMatch(html, /部分数据未返回|API 暂不可用/);
@@ -112,10 +113,10 @@ test("loading retains skeletons and loaded metrics retain actual values", () => 
   const loaded = render("metrics", { dataBlocked: false });
   assert.match(loaded, /100\.00/);
   assert.doesNotMatch(loaded, /个持仓产品|已进入次档|未超出首档/);
-  assert.match(loaded, />最佳 APR<\/p><div class="metric-value-row"><p[^>]*>10\.00%<\/p><span[^>]*>Test Exchange<\/span>/);
+  assert.match(loaded, />最佳年化利率<\/p><div class="metric-value-row"><p[^>]*>10\.00%<\/p><span[^>]*>Test Exchange<\/span>/);
   assert.match(loaded, /metric-value type-metric text-danger/);
   const noBest = render("metrics", { dataBlocked: false, bestProduct: null });
-  assert.match(noBest, />最佳 APR<\/p><p class="metric-value[^"]*">—<\/p>/);
+  assert.match(noBest, />最佳年化利率<\/p><p class="metric-value[^"]*">—<\/p>/);
   assert.doesNotMatch(noBest, /metric-value-detail|Test Exchange/);
 });
 

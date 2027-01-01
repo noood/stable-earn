@@ -625,6 +625,9 @@ details[open] > .popover-motion { opacity: 1; pointer-events: auto; }
   text-underline-offset: var(--space-1);
 }
 .text-tooltip-button { color: inherit; font: inherit; letter-spacing: inherit; }
+.metric-value .text-tooltip-trigger { display: inline-block; position: relative; text-decoration: none; }
+.metric-value .text-tooltip-trigger::after { content: ""; position: absolute; inset: auto 0 calc(-1 * var(--hairline)); border-bottom: var(--hairline) dashed currentColor; }
+.status-chip .text-tooltip-trigger { text-underline-offset: var(--hairline); }
 .info-tooltip-trigger svg { width: var(--space-4); height: var(--space-4); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
 .anchored-popover { --popover-available-width: calc(100vw - var(--space-6)); position: fixed; z-index: 50; max-width: var(--popover-available-width); max-height: calc(100vh - var(--space-6)); overflow: auto; overscroll-behavior: contain; }
 .info-tooltip { width: 19rem; max-width: min(19rem, var(--popover-available-width)); padding: var(--space-3); color: var(--text-secondary); font-size: var(--type-caption); font-weight: 400; line-height: var(--leading-body); }

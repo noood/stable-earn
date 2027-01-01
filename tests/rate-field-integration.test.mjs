@@ -46,7 +46,8 @@ test("Bitget bad APR with a stable ID reaches cache and catalogue even without a
   assert.equal(next.rates[0].aprStatus, "unavailable");
   assert.equal(next.rates[0].capacityStatus, "available");
   const rates = mergeRateFields(next.rates, first.rates);
-  assert.equal(rates[0].apr, 8);
+  assert.equal(rates[0].apr.toFixed(2), "7.70");
+  assert.equal(rates[0].tiers[0].apy, 8);
   assert.equal(rates[0].tiers[0].max, 500);
   assert.equal(rates[0].aprSource, "cache");
   assert.equal(rates[0].aprFetchedAt, oldTime);
@@ -134,7 +135,8 @@ for (const accountId of ["bybit-global", "bybit-eu"]) {
     apy = "broken%";
     max = "500";
     const aprMissing = mergeRateFields((await fetch()).rates, first.rates)[0];
-    assert.equal(aprMissing.apr, 8);
+    assert.equal(aprMissing.apr.toFixed(2), "7.70");
+    assert.equal(aprMissing.tiers[0].apy, 8);
     assert.equal(aprMissing.aprSource, "cache");
     assert.equal(aprMissing.tiers[0].max, 500);
     assert.notEqual(aprMissing.capacitySource, "cache");
@@ -274,12 +276,12 @@ test("Bitget multi-tier bad fields are preserved independently and a structural 
   tiers = [{ minStepVal: "0", maxStepVal: "bad", currentApy: "0" }, { minStepVal: "300", maxStepVal: "1000", currentApy: "1" }];
   const next = await fetchBitgetSavingsSnapshot(credentials, ["USDT"]);
   const [repaired] = mergeRateFields(next.rates, initial.rates);
-  assert.deepEqual(repaired.tiers, [{ min: 0, max: 300, apr: 0 }, { min: 300, max: 1000, apr: 1 }]);
+  assert.deepEqual(repaired.tiers, [{ min: 0, max: 300, apr: 0, apy: 0 }, { min: 300, max: 1000, apr: 0.9950466483282872, apy: 1 }]);
   assert.notEqual(repaired.aprSource, "cache");
   assert.equal(repaired.capacitySource, "cache");
   tiers = [{ minStepVal: "0", maxStepVal: "300", currentApy: "bad" }, { minStepVal: "300", maxStepVal: "2000", currentApy: "1" }];
   const [aprMissing] = mergeRateFields((await fetchBitgetSavingsSnapshot(credentials, ["USDT"])).rates, initial.rates);
-  assert.deepEqual(aprMissing.tiers, [{ min: 0, max: 300, apr: 8 }, { min: 300, max: 2000, apr: 2 }]);
+  assert.deepEqual(aprMissing.tiers, [initial.rates[0].tiers[0], { ...initial.rates[0].tiers[1], max: 2000 }]);
   assert.equal(aprMissing.aprSource, "cache");
   assert.notEqual(aprMissing.capacitySource, "cache");
   tiers = [{ minStepVal: "0", maxStepVal: "200", currentApy: "0" }, { minStepVal: "300", maxStepVal: "1000", currentApy: "1" }];

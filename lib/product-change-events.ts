@@ -4,6 +4,7 @@ import type { HoldingMap, HoldingPosition, Product, ProductChangeEvent, ProductH
 import { formatAmount } from "./domain";
 import type { LiveRate } from "./live-rates";
 import { minimumOpportunityApr } from "./opportunity-policy";
+import { normalizeStoredLiveRate } from "./rate-quote";
 import { formatShortDate, manualFirstTierIsUnlimited, productNeedsManualLimit, productTermStatus, type ProductOverride, type ProductOverrideMap } from "./product-overrides";
 
 export type ProductChangeSource = ProductChangeEvent["source"];
@@ -48,7 +49,7 @@ export function buildSyncChangeEvents(
     });
   };
 
-  const previousRates = new Map((previous.rates ?? []).map((rate) => [rate.productId, rate]));
+  const previousRates = new Map((previous.rates ?? []).map((rate) => [rate.productId, normalizeStoredLiveRate(rate)]));
   const currentRates = (current.rates ?? []).filter((rate) => !current.rateFallbacks?.[rate.productId]);
   for (const rate of currentRates) {
     const before = previousRates.get(rate.productId);
@@ -81,9 +82,9 @@ export function buildSyncChangeEvents(
     if (rate.aprSource !== "cache" && beforeApr !== null && afterApr !== null && beforeApr !== afterApr) {
       add(rate.productId, {
         type: "rate",
-        title: `首档 ${rate.rateUnit ?? "APR"} ${afterApr < beforeApr ? "下调" : "上调"}`,
-        before: formatApr(before.tiers?.[0]?.apy ?? beforeApr),
-        after: formatApr(rate.tiers?.[0]?.apy ?? afterApr),
+        title: `首档年化利率${afterApr < beforeApr ? "下调" : "上调"}`,
+        before: formatApr(beforeApr),
+        after: formatApr(afterApr),
         attention: crossedOpportunityThreshold(beforeApr, afterApr, threshold),
       });
     }
@@ -255,7 +256,7 @@ export function buildManualChangeEvents(
     const afterApr = manualApr(product, after);
     if (beforeApr !== afterApr) add(productId, {
       type: "rate",
-      title: "APR 修改",
+      title: "年化利率修改",
       before: formatManualApr(beforeApr),
       after: formatManualApr(afterApr),
       attention: beforeApr !== null && afterApr !== null && crossedOpportunityThreshold(beforeApr, afterApr, threshold),

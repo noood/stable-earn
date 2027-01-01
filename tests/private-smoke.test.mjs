@@ -8,7 +8,7 @@ import { moduleLoader } from "./helpers/load-ts.mjs";
 const load = moduleLoader();
 const { publicDemoProducts, publicDemoChangeEvents } = load("@/lib/public-demo");
 const { catalogProductTemplates } = load("@/lib/catalog-templates");
-const { localPrivateProductsPreview, localPrivateHoldingsPreview } = load("@/lib/local-preview");
+const { localPrivateProductsPreview, localPrivateHoldingsPreview, localSyncScenarioPreview } = load("@/lib/local-preview");
 const { createLocalProductHistoryPreviewLoader } = load("@/lib/product-history-preview");
 
 test("private dashboard smoke data keeps demo, production compatibility, and preview fixtures separate", () => {
@@ -62,6 +62,28 @@ test("API date preview replaces only two manual rows without changing the defaul
   assert.ok(!holdings.manualProducts.some((product) => ["manual-preview-fixed", "manual-preview-limited"].includes(product.id)));
   assert.equal(localPrivateHoldingsPreview(now).manualProducts.length, 5);
   assert.ok(!localPrivateProductsPreview(now).products.some((product) => product.id === missing.productId));
+});
+
+test("ordinary private previews include Coinbase balances and Kraken APY quotes", () => {
+  const now = new Date("2026-10-06T10:00:00.000Z");
+  const preview = localPrivateProductsPreview(now);
+  const holdings = localPrivateHoldingsPreview(now);
+  const vaults = preview.products.filter((product) => product.exchange === "coinbase-lending");
+  assert.deepEqual(vaults.map(({ productVariant }) => productVariant), ["Core", "High Yield"]);
+  for (const vault of vaults) {
+    assert.equal(vault.asset, "USDC");
+    assert.ok(preview.holdingUpdates[vault.id] > 0);
+    assert.equal(preview.holdingSyncStates[vault.id], "synced");
+    assert.ok(holdings.overrides[vault.id].apr > 0);
+  }
+  const kraken = preview.products.filter((product) => product.exchange === "kraken");
+  assert.deepEqual(kraken.map(({ asset, productType }) => [asset, productType]), [["USDT", "flexible"], ["USDC", "fixed"]]);
+  assert.equal(kraken[0].tiers[0].apr.toFixed(2), "4.16");
+  assert.equal(kraken[0].tiers[0].apy, 4.25);
+  assert.equal(kraken[1].holdingRateStatus, "unverified");
+  const sharedLimitPreview = localSyncScenarioPreview("coinbase-lending", now);
+  assert.equal(sharedLimitPreview.products.filter((product) => product.exchange === "coinbase-lending").length, 2);
+  assert.equal(sharedLimitPreview.holdingUpdates[vaults[0].id], 300_000_000_000);
 });
 
 test("cache-pair preview marks APR and quota cached in the same displayed minute without changing defaults", () => {

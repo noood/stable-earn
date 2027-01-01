@@ -20,7 +20,7 @@ import { mergeProductHistorySummaries } from "@/lib/product-history-state";
 import { queuedRefreshPollingIntervalMs, startDashboardPolling } from "@/lib/dashboard-polling";
 import { fetchBrowserRefresh } from "@/lib/browser-refresh";
 import { applyProductOverride, manualFirstTierIsUnlimited, productOverrideForSave, productTermDays, productTypeSelectionAvailable, type ProductOverride, type ProductOverrideMap } from "@/lib/product-overrides";
-import { productInformationIssues, productParticipatesInInterest } from "@/lib/product-status";
+import { productInformationIssueLabel, productInformationIssues, productParticipatesInInterest } from "@/lib/product-status";
 import { displayProductKind, productKindLabel } from "@/lib/product-kind";
 import type { ApiFieldNotice } from "@/lib/live-rates";
 import { completedDataSummary, dashboardReadState, scheduledRefreshPending, serverReadFailureMessage, syncFailureSummary } from "@/lib/sync-notice";
@@ -33,6 +33,7 @@ import { userProductInputToProduct } from "@/lib/user-products";
 import { hasCompletePurchaseTiming, summarizeHoldingTiming } from "@/lib/holding-timing";
 import { readLocalPreviewOverrides, readLocalPreviewProductThreshold, saveLocalPreviewOverrides } from "@/lib/local-preview-storage";
 import { compareTableProducts } from "@/lib/product-table-sort";
+import { apyConversionDescription } from "@/lib/rate-quote";
 
 type ApiResult = {
   dailyRefreshPending?: boolean;
@@ -882,7 +883,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     if (fields.length === 0) return;
     const label = `${accountName(accountId)} ${asset} ${productKindLabel(kind)}`;
     const missingFields = missingFieldsByProductType.get(label) ?? new Set<string>();
-    for (const field of fields) missingFields.add(field);
+    for (const field of fields) missingFields.add(productInformationIssueLabel(field));
     missingFieldsByProductType.set(label, missingFields);
   }
   if (!isDemo) {
@@ -971,6 +972,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
         <Metric label={metricLabels.portfolioApr} description={metricDescriptions.portfolioApr} value={metricValues.portfolioApr} motion={motion("portfolioApr")} />
         <Metric label={metricLabels.dailyIncome(asset)} description={metricDescriptions.dailyIncome} value={metricValues.dailyIncome} motion={motion("dailyIncome")} />
         <Metric label={metricLabels.bestApr} value={metricValues.bestApr}
+          valueDescription={dataBlocked ? undefined : apyConversionDescription(bestProduct?.tiers[0])}
           valueDetail={!dataBlocked && bestProduct ? accountName(bestProduct.accountId) : undefined} motion={motion("bestApr")} />
         <Metric label={remainingHighYieldLabel} description={metricDescriptions.highYieldLeft(productThreshold)} value={metricValues.highYieldLeft} motion={motion("highYieldLeft")} />
         <Metric label={metricLabels.tierOneOverflow} value={metricValues.tierOneOverflow} motion={motion("tierOneOverflow")} valueTone={!dataBlocked && tierOneOverflow > 0 ? "danger" : "default"} />
@@ -1372,7 +1374,7 @@ function HeaderMenu({ userEmail, editing, refreshDisabled, retrySavedData, manua
       <div className="surface-popover action-menu-popover popover-motion popover-slide">
         {menuEmail && <div className="menu-account"><p className="menu-account-label">当前账号</p><p className="menu-account-value" title={menuEmail}>{menuEmail}</p></div>}
         <button type="button" onClick={(event) => closeMenu(event, onApiSettings)} className="menu-item">数据源设置</button>
-        <button type="button" aria-haspopup="dialog" onClick={(event) => closeMenu(event, onProductThresholdSettings)} className="menu-item">产品门槛设置</button>
+        <button type="button" aria-haspopup="dialog" onClick={(event) => closeMenu(event, onProductThresholdSettings)} className="menu-item">利率门槛设置</button>
         <form action="/logout" method="post" onSubmit={submitLogout}>
           <button type="submit" disabled={logoutPending} className="menu-item menu-item-danger">{logoutPending ? "正在退出…" : "退出登录"}</button>
           {logoutFailed && <p className="px-3 pb-2 type-caption text-danger" role="status">退出失败，请重试。</p>}

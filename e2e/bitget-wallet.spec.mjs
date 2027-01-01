@@ -31,7 +31,7 @@ function bgwProduct(patch = {}) {
     capacityStatus: "available",
     tierStructureStatus: "complete",
     tiers: [{ id: `${productId}-tier-0`, min: 0, max: null, maxStatus: "unlimited", apr: 0 }],
-    source: { kind: "manual", label: "手动填写整体 APR" },
+    source: { kind: "manual", label: "手动填写整体年化利率" },
     externalProductId: "2818:0x9131eb40bd0bdce73c72755f1bb2cf39a9453341",
     identityKey,
     ...patch,
@@ -128,17 +128,17 @@ for (const width of [1280, 375]) {
     await expect(row.locator("td").first()).toContainText("活期理财");
     await expect(row.locator("td").first()).not.toContainText("Morph");
     await expect(row.locator("td").first()).not.toContainText("Gauntlet");
-    await expect(row.locator(".product-rate-headline")).toContainText("首档 不限额");
+    await expect(row.locator(".product-rate-headline")).toContainText("额度 不限额");
     await expect(row.locator(".product-rate-headline")).toContainText("6.73%");
     await expect(row).not.toContainText("手动填写");
     await expect(row).not.toContainText("Dune");
-    await expect(row).not.toContainText("申购额度未获取");
-    await expect(row).not.toContainText("含奖励的整体 APR，按日复利折算预估收益。");
+    await expect(row).not.toContainText("额度未获取");
+    await expect(row).not.toContainText("含奖励的整体年化利率，按日复利折算预估收益。");
     await expect(row.locator(".product-meta-danger").filter({ hasText: "额度" })).toHaveCount(0);
     await expect(row).not.toContainText("不参与收益计算");
-    await expect(row.locator(".holding-summary")).toContainText("持仓 123.45 / 首档 不限额");
+    await expect(row.locator(".holding-summary")).toContainText("持仓 123.45 / 额度 不限额");
     await expect(row.getByText("持仓 123.45", { exact: true })).toHaveCSS("font-weight", "600");
-    await expect(row.getByText("/ 首档 不限额", { exact: true })).toHaveCSS("font-weight", "400");
+    await expect(row.getByText("/ 额度 不限额", { exact: true })).toHaveCSS("font-weight", "400");
     await expect(row.getByRole("progressbar")).toHaveCount(0);
     await expect(row.locator("td").nth(3)).toHaveText(`${referenceApr.toFixed(2)}%`);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -151,42 +151,42 @@ for (const width of [1280, 375]) {
     await expect(page.locator("[data-value-rolling]")).toHaveCount(0);
     await expect(page).toHaveScreenshot(`bgw-reference-${width}.png`, { fullPage: true, animations: "disabled" });
 
-    await expect(row.getByRole("button", { name: "APR说明", exact: true })).toHaveCount(0);
+    await expect(row.getByRole("button", { name: "年化利率说明", exact: true })).toHaveCount(0);
 
     await page.getByRole("button", { name: "编辑持仓" }).click();
     await expect(row.getByText("活期理财", { exact: true })).toBeVisible();
     await expect(row.getByRole("combobox", { name: "产品类型", exact: true })).toHaveCount(0);
     await expect(row.locator(".holding-editor-readonly")).toContainText("123.45");
     await expect(row.getByText("持仓 123.45", { exact: true })).toHaveCSS("font-weight", "600");
-    await expect(row.getByText("/ 首档 不限额", { exact: true })).toHaveCSS("font-weight", "400");
+    await expect(row.getByText("/ 额度 不限额", { exact: true })).toHaveCSS("font-weight", "400");
     await expect(row.getByRole("textbox", { name: "USDC 产品持仓" })).toHaveCount(0);
     await expect(row.getByRole("textbox", { name: "APY", exact: true })).toHaveCount(0);
-    await expect(row.getByRole("textbox", { name: "APR", exact: true })).toHaveValue("6.73");
-    await expect(row.locator(".manual-field-label").getByText("APR", { exact: true })).toHaveCSS("font-weight", "400");
-    await expect(row.getByRole("textbox", { name: "APR", exact: true })).toHaveCSS("font-weight", "400");
+    await expect(row.getByRole("textbox", { name: "年化利率", exact: true })).toHaveValue("6.73");
+    await expect(row.locator(".manual-field-label").getByText("年化利率", { exact: true })).toHaveCSS("font-weight", "400");
+    await expect(row.getByRole("textbox", { name: "年化利率", exact: true })).toHaveCSS("font-weight", "400");
     await expect(row.locator(".product-rate-headline").getByRole("button")).toHaveCount(0);
-    const info = row.locator(".manual-field-label").getByRole("button", { name: "APR说明", exact: true });
+    const info = row.locator(".manual-field-label").getByRole("button", { name: "年化利率说明", exact: true });
     await expect(info).toHaveCount(1);
-    await expect(row).not.toContainText("填写 BGW 显示的整体 APR");
+    await expect(row).not.toContainText("填写 BGW 显示的整体年化利率");
     await page.evaluate(() => window.scrollTo(0, 0));
     await expect(page).toHaveScreenshot(`bgw-manual-edit-${width}.png`, { fullPage: true, animations: "disabled" });
     if (width === 375) {
-      await row.getByRole("textbox", { name: "APR", exact: true }).scrollIntoViewIfNeeded();
+      await row.getByRole("textbox", { name: "年化利率", exact: true }).scrollIntoViewIfNeeded();
       await expect(row.locator("td").nth(1)).toHaveScreenshot("bgw-manual-field-375.png", { animations: "disabled" });
     }
-    await expect(row.getByRole("textbox", { name: "首档额度", exact: true })).toHaveValue("不限额");
+    await expect(row.getByRole("textbox", { name: "额度", exact: true })).toHaveValue("不限额");
     await info.scrollIntoViewIfNeeded();
     await expect(info).toBeVisible();
     // Open with a click alone so hover cannot mask a missing click handler.
     await info.dispatchEvent("click");
     const tooltip = page.getByRole("tooltip");
-    await expect(tooltip).toContainText("整体 APR 包含基础收益和奖励利率");
+    await expect(tooltip).toContainText("整体年化利率 包含基础收益和奖励利率");
     await expect(tooltip).toContainText("奖励每 8 小时结算一次，赎回时空投到钱包余额");
     await expect(tooltip).toHaveScreenshot(`bgw-apr-info-${width}.png`, { animations: "disabled" });
     await info.press("Escape");
     await expect(tooltip).toHaveCount(0);
     await page.getByRole("button", { name: "取消", exact: true }).click();
-    await expect(row.getByRole("button", { name: "APR说明", exact: true })).toHaveCount(0);
+    await expect(row.getByRole("button", { name: "年化利率说明", exact: true })).toHaveCount(0);
   });
 }
 
@@ -198,9 +198,9 @@ test("BGW direct APR is consistent in the row, portfolio and daily estimate", as
   await expect(row.locator("td").nth(3)).toHaveText("6.72%");
   const metric = (label) => page.locator(".metric-item").filter({ has: page.getByText(label, { exact: true }) }).locator(".metric-value");
   await expect(metric("总持仓 · USDC")).toHaveText("10,000.00");
-  await expect(metric("组合有效 APR")).toHaveText("6.72%");
+  await expect(metric("组合有效利率")).toHaveText("6.72%");
   await expect(metric("预计每日收益 · USDC")).toHaveText("1.84");
-  await expect(metric("最佳 APR")).toHaveText("6.72%");
+  await expect(metric("最佳年化利率")).toHaveText("6.72%");
   await expect(page.locator(".metrics-panel .metric-value-detail")).toHaveText("Bitget Wallet");
   await expect(metric("剩余高息额度")).toHaveText("不限");
   await expect(page.locator(".metrics-panel")).not.toContainText("APY");
@@ -211,7 +211,7 @@ test("missing BGW APR keeps its known current holding and hides calculated yield
     manualApr: null,
   });
   const row = await openBgwPreview(page);
-  await expect(row.locator(".product-rate-headline")).toContainText("APR 待填写");
+  await expect(row.locator(".product-rate-headline")).toContainText("利率待填写");
   await expect(row.locator("td").nth(3)).toHaveText("—");
   await expect(row).not.toContainText("0.00%");
   await expect(row).toContainText("持仓 123.45");
@@ -239,15 +239,15 @@ test("manual APR supports cancel, save, refresh persistence, zero and clearing w
   const row = await openBgwPreview(page);
   const headline = row.locator(".product-rate-headline");
   await page.getByRole("button", { name: "编辑持仓", exact: true }).click();
-  await row.getByRole("textbox", { name: "APR", exact: true }).fill("6.72");
+  await row.getByRole("textbox", { name: "年化利率", exact: true }).fill("6.72");
   await expect(row.locator("td").nth(3)).toHaveText("6.72%");
   await page.getByRole("button", { name: "取消", exact: true }).click();
-  await expect(headline).toContainText("APR 待填写");
+  await expect(headline).toContainText("利率待填写");
   expect(requests.saves).toHaveLength(0);
 
   async function saveApr(value, expected) {
     await page.getByRole("button", { name: "编辑持仓", exact: true }).click();
-    await row.getByRole("textbox", { name: "APR", exact: true }).fill(value);
+    await row.getByRole("textbox", { name: "年化利率", exact: true }).fill(value);
     await page.getByRole("button", { name: "保存持仓", exact: true }).click();
     await expect(page.getByRole("button", { name: "编辑持仓", exact: true })).toBeVisible();
     await expect(headline).toContainText(expected);
@@ -262,7 +262,7 @@ test("manual APR supports cancel, save, refresh persistence, zero and clearing w
   await expect(row).not.toContainText("Dune");
   await saveApr("0", "0.00%");
   await expect(row.locator("td").nth(3)).toHaveText("0.00%");
-  await saveApr("", "APR 待填写");
+  await saveApr("", "利率待填写");
   await expect(row.locator("td").nth(3)).toHaveText("—");
   expect(requests.saves.at(-1).overrides[productId].apr).toBeNull();
 });
@@ -271,11 +271,11 @@ test("failed manual APR save keeps the draft for retry and cancel restores the s
   const requests = await installLocalBgwPreview(page);
   const row = await openBgwPreview(page);
   await page.getByRole("button", { name: "编辑持仓", exact: true }).click();
-  await row.getByRole("textbox", { name: "APR", exact: true }).fill("7.25");
+  await row.getByRole("textbox", { name: "年化利率", exact: true }).fill("7.25");
   requests.failNextSave = true;
   await page.getByRole("button", { name: "保存持仓", exact: true }).click();
   await expect(page.locator(".table-error-panel")).toContainText("保存失败");
-  await expect(row.getByRole("textbox", { name: "APR", exact: true })).toHaveValue("7.25");
+  await expect(row.getByRole("textbox", { name: "年化利率", exact: true })).toHaveValue("7.25");
   await page.getByRole("button", { name: "取消", exact: true }).click();
   await expect(row.locator(".product-rate-headline")).toContainText("6.73%");
   await expect(row.locator(".holding-summary")).toContainText("持仓 123.45");
@@ -289,7 +289,7 @@ test("the default local USDC preview includes BGW and saves manual APR without m
   await expect(row.locator(".holding-summary")).toContainText("持仓 123.45");
   await expect(row.locator(".product-rate-headline")).toContainText("6.72%");
   await page.getByRole("button", { name: "编辑持仓", exact: true }).click();
-  await row.getByRole("textbox", { name: "APR", exact: true }).fill("7.25");
+  await row.getByRole("textbox", { name: "年化利率", exact: true }).fill("7.25");
   await page.getByRole("button", { name: "保存持仓", exact: true }).click();
   await expect(page.getByRole("button", { name: "编辑持仓", exact: true })).toBeVisible();
   await expect(row.locator(".product-rate-headline")).toContainText("7.25%");
@@ -416,7 +416,7 @@ for (const width of [1280, 375]) {
     await expect(description).toBeVisible();
     await expect(description).toHaveCSS("margin-top", "4px");
     await expect(walletRow.getByText("未配置", { exact: true })).toHaveCSS("font-weight", "400");
-    await expect(walletRow).not.toContainText("整体 APR");
+    await expect(walletRow).not.toContainText("整体年化利率");
     await expect(dialog).not.toContainText("无需私钥");
     await expect(dialog).toHaveCSS("transform", "none");
     await page.addStyleTag({ content: sourceDialogScreenshotStyle });
@@ -657,9 +657,9 @@ for (const width of [1280, 375]) {
     await page.setViewportSize({ width, height: 900 });
     const requests = await installLocalBgwPreview(page, { onlyWallet: true });
     const row = await openBgwPreview(page);
-    const input = row.getByRole("textbox", { name: "首档额度", exact: true });
-    const mode = row.getByRole("combobox", { name: "首档额度类型", exact: true });
-    const field = row.locator(".manual-field").filter({ has: page.getByRole("textbox", { name: "首档额度", exact: true }) });
+    const input = row.getByRole("textbox", { name: "额度", exact: true });
+    const mode = row.getByRole("combobox", { name: "额度类型", exact: true });
+    const field = row.locator(".manual-field").filter({ has: page.getByRole("textbox", { name: "额度", exact: true }) });
     const control = field.locator(".manual-field-control");
     const edit = () => page.getByRole("button", { name: "编辑持仓", exact: true }).click();
     const save = async () => {
@@ -687,7 +687,7 @@ for (const width of [1280, 375]) {
     await expect(mode).toHaveCSS("outline-style", "none");
     await expect(control).toHaveCSS("box-shadow", fieldFocus);
     await mode.press("Enter");
-    const menu = page.getByRole("listbox", { name: "首档额度类型", exact: true });
+    const menu = page.getByRole("listbox", { name: "额度类型", exact: true });
     await expect(menu).toHaveCSS("border-radius", "8px");
     await expect(menu).toHaveCSS("padding", "4px");
     await expect(menu.getByRole("option")).toHaveCount(2);
@@ -700,17 +700,17 @@ for (const width of [1280, 375]) {
     await expect(input).toHaveValue("");
     await expect(mode).toBeFocused();
     await expect(control).toHaveCSS("box-shadow", fieldFocus);
-    await expect(row).toContainText("首档额度待填写");
+    await expect(row).toContainText("额度待填写");
     await expect(row.locator("td").nth(3)).toHaveText("—");
     await input.fill("0.01");
     await expect(input).toHaveValue("0.01");
     await input.fill("500");
-    await expect(row).not.toContainText("首档额度待填写");
+    await expect(row).not.toContainText("额度待填写");
     await expect(control).toHaveCSS("column-gap", "8px");
     await expect(control).not.toContainText("USDC");
     await expect(field).toHaveScreenshot(`quota-limited-field-${width}.png`, { animations: "disabled" });
     await page.getByRole("button", { name: "取消", exact: true }).click();
-    await expect(row.locator(".product-rate-headline")).toContainText("首档 不限额");
+    await expect(row.locator(".product-rate-headline")).toContainText("额度 不限额");
     expect(requests.saves).toHaveLength(0);
 
     await edit();
@@ -720,7 +720,7 @@ for (const width of [1280, 375]) {
     expect(requests.saves.at(-1).overrides[productId]).toMatchObject({ firstTierLimit: 500, firstTierUnlimited: false });
     await page.reload();
     await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");
-    await expect(row.locator(".product-rate-headline")).toContainText("首档 0–500");
+    await expect(row.locator(".product-rate-headline")).toContainText("额度 0–500");
     await edit();
     await selectMode("不限额");
     requests.failNextSave = true;
@@ -728,7 +728,7 @@ for (const width of [1280, 375]) {
     await expect(page.locator(".table-error-panel")).toContainText("保存失败");
     await expect(input).toHaveValue("不限额");
     await page.getByRole("button", { name: "取消", exact: true }).click();
-    await expect(row.locator(".product-rate-headline")).toContainText("首档 0–500");
+    await expect(row.locator(".product-rate-headline")).toContainText("额度 0–500");
 
     await edit();
     await input.fill("");
@@ -736,7 +736,7 @@ for (const width of [1280, 375]) {
     expect(requests.saves.at(-1).overrides[productId]).toMatchObject({ firstTierLimit: null, firstTierUnlimited: false });
     await page.reload();
     await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");
-    await expect(row).toContainText("首档额度待填写");
+    await expect(row).toContainText("额度待填写");
     await expect(row.locator(".product-rate-headline")).not.toContainText("不限额");
     await edit();
     await selectMode("不限额");
@@ -744,7 +744,7 @@ for (const width of [1280, 375]) {
     expect(requests.saves.at(-1).overrides[productId]).toMatchObject({ firstTierLimit: null, firstTierUnlimited: true });
     await page.reload();
     await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");
-    await expect(row.locator(".holding-summary")).toContainText("持仓 123.45 / 首档 不限额");
+    await expect(row.locator(".holding-summary")).toContainText("持仓 123.45 / 额度 不限额");
     await expect(row.getByRole("textbox", { name: "USDC 产品持仓" })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
@@ -763,7 +763,7 @@ test("BGW shows its preset type and saves APR over legacy type settings", async 
   await expect(row.getByRole("textbox", { name: /活动期限|锁定期限/ })).toHaveCount(0);
   await expect(row.getByRole("button", { name: "买入日", exact: true })).toHaveCount(0);
   await expect(row.locator(".holding-editor-readonly")).toContainText("123.45");
-  await row.getByRole("textbox", { name: "APR", exact: true }).fill("7.25");
+  await row.getByRole("textbox", { name: "年化利率", exact: true }).fill("7.25");
   await page.getByRole("button", { name: "保存持仓", exact: true }).click();
   await expect(page.getByRole("button", { name: "编辑持仓", exact: true })).toBeVisible();
   expect(requests.saves.at(-1).overrides[productId]).toMatchObject({ apr: 7.25, manualKind: null, termDays: null, purchaseDate: null });
@@ -825,8 +825,10 @@ for (const width of [1280, 375]) {
     await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");
     const row = page.locator("tr.product-row").filter({ hasText: "OKX" });
     await page.getByRole("button", { name: "编辑持仓", exact: true }).click();
+    await expect(row.getByRole("textbox", { name: "额度", exact: true })).toBeVisible();
     await row.getByRole("combobox", { name: "产品类型", exact: true }).click();
     await page.getByRole("option", { name: "定期理财", exact: true }).click();
+    await expect(row.getByRole("textbox", { name: "额度", exact: true })).toBeVisible();
     await row.getByRole("textbox", { name: "锁定期限", exact: true }).fill("7");
     const trigger = row.getByRole("button", { name: "买入日", exact: true });
     await trigger.click();
@@ -851,16 +853,16 @@ test("existing OKX manual quota uses the same menu without adding it to API-owne
   await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");
   await page.getByRole("button", { name: "编辑持仓", exact: true }).click();
   const okx = page.locator("tr.product-row").filter({ hasText: "OKX" });
-  const quotaInput = okx.getByRole("textbox", { name: "首档额度", exact: true });
-  const quotaControl = okx.locator(".manual-field-control").filter({ has: page.getByRole("textbox", { name: "首档额度", exact: true }) });
+  const quotaInput = okx.getByRole("textbox", { name: "额度", exact: true });
+  const quotaControl = okx.locator(".manual-field-control").filter({ has: page.getByRole("textbox", { name: "额度", exact: true }) });
   await expect(quotaInput).toHaveValue("500");
   await expect(quotaControl).not.toContainText("USDC");
-  await okx.getByRole("combobox", { name: "首档额度类型", exact: true }).click();
+  await okx.getByRole("combobox", { name: "额度类型", exact: true }).click();
   await page.getByRole("option", { name: "不限额", exact: true }).click();
   await expect(quotaInput).toHaveValue("不限额");
   await expect(quotaControl).not.toContainText("USDC");
   const binance = page.locator("tr.product-row").filter({ hasText: "Binance" }).first();
-  await expect(binance.getByRole("combobox", { name: "首档额度类型", exact: true })).toHaveCount(0);
+  await expect(binance.getByRole("combobox", { name: "额度类型", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "保存持仓", exact: true }).click();
   await expect(page.getByRole("button", { name: "编辑持仓", exact: true })).toBeVisible();
   await page.reload();
@@ -895,7 +897,7 @@ for (const width of [1280, 375]) {
     await expect(typeMenu).toHaveScreenshot(`product-kind-menu-${width}.png`, { animations: "disabled" });
     await row.getByRole("combobox", { name: "产品类型", exact: true }).press("Escape");
     await row.getByRole("textbox", { name: "活动期限", exact: true }).fill("180");
-    const quota = row.locator(".manual-field-control").filter({ has: page.getByRole("combobox", { name: "首档额度类型", exact: true }) });
+    const quota = row.locator(".manual-field-control").filter({ has: page.getByRole("combobox", { name: "额度类型", exact: true }) });
     const date = row.getByRole("button", { name: "买入日", exact: true });
     await date.scrollIntoViewIfNeeded();
     const geometry = async (control) => control.evaluate((element) => {
@@ -927,22 +929,22 @@ for (const width of [1280, 375]) {
     await page.keyboard.press("Escape");
     await expect(calendar).toBeHidden();
     await expect(date).toBeFocused();
-    await row.getByRole("combobox", { name: "首档额度类型", exact: true }).click();
-    const menu = page.getByRole("listbox", { name: "首档额度类型", exact: true });
+    await row.getByRole("combobox", { name: "额度类型", exact: true }).click();
+    const menu = page.getByRole("listbox", { name: "额度类型", exact: true });
     const unselected = menu.getByRole("option", { name: "不限额", exact: true });
     await expect(unselected).toHaveAttribute("aria-selected", "false");
     await expect(unselected).toHaveCSS("color", "rgb(24, 32, 29)");
     await expect(unselected).toHaveCSS("font-weight", "400");
     await expect(menu.getByRole("option", { name: "限额", exact: true })).toHaveCSS("font-weight", "600");
     await expect(menu).toHaveScreenshot(`quota-unselected-text-${width}.png`, { animations: "disabled" });
-    const separator = () => row.getByRole("combobox", { name: "首档额度类型", exact: true }).evaluate((element) => {
+    const separator = () => row.getByRole("combobox", { name: "额度类型", exact: true }).evaluate((element) => {
       const style = getComputedStyle(element, "::before");
       return { height: style.height, borderWidth: style.borderLeftWidth, borderStyle: style.borderLeftStyle };
     });
     const limitedSeparator = await separator();
     expect(limitedSeparator).toEqual({ height: "12px", borderWidth: "1px", borderStyle: "solid" });
     await unselected.click();
-    await expect(row.getByRole("textbox", { name: "首档额度", exact: true })).toHaveValue("不限额");
+    await expect(row.getByRole("textbox", { name: "额度", exact: true })).toHaveValue("不限额");
     expect(await separator()).toEqual(limitedSeparator);
     const unlimitedIcon = await geometry(quota);
     expect(unlimitedIcon.right).toBeCloseTo(dateIcon.right, 1);
@@ -1032,22 +1034,24 @@ test("Coinbase vault names and shared quota and Kraken calendar terms appear on 
     const row = page.locator(`[data-product-row-id="${product.id}"]`);
     await expect(row.getByText(`Coinbase ${product.productVariant}`, { exact: true })).toBeVisible();
     await expect(row.getByText("活期理财", { exact: true })).toBeVisible();
-    await expect(row.getByText("首档 0–5,000,000", { exact: true })).toBeVisible();
+    await expect(row.getByText("额度 0–5,000,000", { exact: true })).toBeVisible();
   }
-  await page.getByText("首档 0–5,000,000", { exact: true }).first().hover();
-  await expect(page.getByRole("tooltip")).toHaveText("Coinbase Lending 的所有金库共享 500 万 USDC 出借额度。");
+  await page.getByText("额度 0–5,000,000", { exact: true }).first().hover();
+  await expect(page.getByRole("tooltip")).toHaveText("Coinbase Lending 共享 500 万 USDC 额度。");
   const row = page.locator('[data-product-row-id="kraken-fixed"]');
   await expect(row.getByText("36 个月", { exact: true })).toBeVisible();
-  await expect(row.locator(".product-rate-headline .status-chip")).toHaveText("6.20%");
-  await expect(row.getByText(/锁定 APY 未核实、到期日未核实，不参与收益计算/)).toBeVisible();
+  await expect(row.locator(".product-rate-headline")).toContainText("额度 不限额");
+  await expect(row.locator(".holding-summary")).toContainText("持仓 100.00 / 额度 不限额");
+  await expect(row.locator(".product-rate-headline .status-chip")).toHaveText("6.02%");
+  await expect(row.getByText(/锁定利率未核实、到期日未核实，不参与收益计算/)).toBeVisible();
   await expect(row.locator("td").nth(3)).toHaveText("—");
 
   await page.getByRole("button", { name: "编辑持仓", exact: true }).click();
   for (const product of variants) {
     const vaultRow = page.locator(`[data-product-row-id="${product.id}"]`);
     await expect(vaultRow.getByText(`Coinbase ${product.productVariant}`, { exact: true })).toBeVisible();
-    await expect(vaultRow.getByText("首档额度", { exact: true })).toHaveCount(0);
-    await expect(vaultRow.getByRole("textbox", { name: "APR", exact: true })).toBeVisible();
+    await expect(vaultRow.getByText("额度", { exact: true })).toHaveCount(0);
+    await expect(vaultRow.getByRole("textbox", { name: "年化利率", exact: true })).toBeVisible();
     const holding = vaultRow.locator(".holding-editor-readonly-compact");
     await expect(holding.getByText("300,000,000,000.00", { exact: true })).toBeVisible();
     await expect(holding.getByText("API 同步", { exact: true })).toHaveCSS("white-space", "nowrap");

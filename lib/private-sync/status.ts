@@ -40,7 +40,7 @@ export function binanceScopes(snapshot: BinanceAccountSnapshot | null) {
 
 export function normalizeLegacyNote(note: string) {
   const messages: string[] = [];
-  const publicFailure = note.match(/([^。]*公共 APR[^。]*本次获取失败)/)?.[1];
+  const publicFailure = note.match(/([^。]*(?:公共 APR|公开利率)[^。]*本次获取失败)/)?.[1];
   if (publicFailure) {
     const platforms = extractPlatforms(publicFailure);
     messages.push(`${platforms.join("、") || "公共"} API 获取失败`);
@@ -115,7 +115,7 @@ export function legacyFailures(note: string) {
   if (privateFailure) messages.push(privateFailure.trim().replace(/[、，]$/, ""));
   const partialFailure = note.match(/Bitget 部分数据未返回(?:（([^）]*)）)?/)?.[1];
   if (partialFailure !== undefined) messages.push(`Bitget（${partialFailure || "部分数据未返回"}）`);
-  const publicFailure = note.match(/([^。]*公共 (?:APR|API)[^。]*失败)/)?.[1];
+  const publicFailure = note.match(/([^。]*(?:公共 (?:APR|API)|公开利率)[^。]*失败)/)?.[1];
   if (publicFailure) {
     const existing = messages.join("、");
     messages.push(...extractPlatforms(publicFailure).filter((platform) => !existing.includes(platform)));

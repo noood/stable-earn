@@ -1,6 +1,7 @@
 import { effectiveApr, formatAmount, type Product } from "./domain";
-import { productTypeIsResolved } from "./product-overrides";
+import { displayProductKind } from "./product-kind";
 import { minimumOpportunityApr } from "./opportunity-policy";
+import { apyConversionDescription } from "./rate-quote";
 
 const firstTierAmountFormatter = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 8 });
 
@@ -34,26 +35,26 @@ export function firstTierCapacityText(product: Product, apiManaged = product.pro
       ? Number.isFinite(firstTier.max) && firstTier.max >= firstTier.min
       : firstTier.maxStatus === "unlimited" && product.tierStructureStatus !== "incomplete"
         && (apiManaged || product.source.kind === "demo" || product.capacityStatus === "available"));
-  const isFixed = productTypeIsResolved(product) && product.productType === "fixed";
+  const isFixed = displayProductKind(product) === "fixed";
   return hasCapacity
     ? product.tiers.length === 1 && firstTier.min === 0 && firstTier.max === null ? "不限额" : productTierLabel(firstTier, isFixed ? formatAmount : formatFirstTierAmount)
     : null;
 }
 
-export function rateHeadlineFor(product: Product, apiManaged = product.productDataMode === "api") {
-  const capacityName = productTypeIsResolved(product) && product.productType === "fixed" ? "申购额度" : "首档";
+export function rateHeadlineFor(product: Product, apiManaged = product.productDataMode === "api"): {
+  label: string; value: string; apr?: number; valuePrefix?: string; conversion?: string;
+} {
   const capacity = firstTierCapacityText(product, apiManaged);
-  const capacityLabel = capacity !== null ? `${capacityName} ${capacity}`
-    : apiManaged ? `${capacityName} 上限未获取` : `${capacityName}额度待填写`;
+  const capacityLabel = capacity !== null ? `额度 ${capacity}` : apiManaged ? "额度未获取" : "额度待填写";
   const maximumOnly = product.rateCoverage === "max_only";
   const label = maximumOnly ? "官网最高" : capacityLabel;
   const apr = product.tiers[0]?.apr;
   if (product.rateCoverage === "unavailable" || product.aprStatus === "unavailable" || !Number.isFinite(apr)) {
-    return { label, value: apiManaged ? `${product.rateUnit ?? "APR"} 未获取` : "APR 待填写" };
+    return { label, value: apiManaged ? "年化利率未获取" : "利率待填写" };
   }
-  const apy = product.rateUnit === "APY" ? product.tiers[0]?.apy : undefined;
-  const value = `${(apy ?? apr).toFixed(2)}%`;
-  return maximumOnly ? { label, apr, value, valuePrefix: "最高" } : { label, apr, value };
+  const value = `${apr.toFixed(2)}%`;
+  const conversion = apyConversionDescription(product.tiers[0]);
+  return { label, apr, value, ...(maximumOnly ? { valuePrefix: "最高" } : {}), ...(conversion ? { conversion } : {}) };
 }
 
 export function effectiveAprText(product: Product, holding: number, canCalculate: boolean) {

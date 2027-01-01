@@ -41,10 +41,12 @@ export function AccountBadge({ account }: { account: Pick<Account, "name" | "log
   return <img className="account-badge" src={account.logo} alt="" aria-hidden="true" title={account.name} width={40} height={40} decoding="async" />;
 }
 
-export function ProductAprChip({ value, valuePrefix, apr, productThreshold }: { value: string; valuePrefix?: string; apr?: number; productThreshold?: number }) {
+export function ProductAprChip({ value, valuePrefix, apr, productThreshold, conversion }: { value: string; valuePrefix?: string; apr?: number; productThreshold: number; conversion?: string }) {
   const tone = rateAprTone(apr, productThreshold);
   const toneClass = tone === "missing" ? "status-chip-muted" : tone === "base" ? "status-chip-highlight" : `status-chip-apr-${tone}`;
-  return <span className={`status-chip ${toneClass}`}>{valuePrefix && <span className="font-normal">{valuePrefix} </span>}{value}</span>;
+  return <span className={`status-chip ${toneClass}`}>{valuePrefix && <span className="font-normal">{valuePrefix} </span>}
+    {conversion ? <InfoTooltip trigger="text" label={value} focusable>{conversion}</InfoTooltip> : value}
+  </span>;
 }
 
 export function MetricsPanel(props: Pick<ComponentPropsWithoutRef<"section">, "children" | "aria-busy" | "aria-label">) {
@@ -59,9 +61,10 @@ function MetricLabel({ label, description }: MetricLabelProps) {
   return <p className="text-muted type-caption">{description ? <InfoTooltip trigger="text" label={label} preferredSide="above">{description}</InfoTooltip> : label}</p>;
 }
 
-export function Metric({ label, description, value, valueDetail, highlight = false, valueTone = "default", motion }: MetricLabelProps & {
+export function Metric({ label, description, value, valueDetail, valueDescription, highlight = false, valueTone = "default", motion }: MetricLabelProps & {
   value: string;
   valueDetail?: string;
+  valueDescription?: string;
   highlight?: boolean;
   valueTone?: "default" | "danger";
   motion?: MetricMotion;
@@ -69,9 +72,12 @@ export function Metric({ label, description, value, valueDetail, highlight = fal
   const metricRef = useRef<HTMLDivElement>(null);
   const valueRef = useRef<HTMLSpanElement>(null);
   useMetricMotion(metricRef, valueRef, value, motion);
-  const metricValue = <p className={`metric-value type-metric ${valueTone === "danger" ? "text-danger" : ""}`}>{motion
+  const metricNumber = motion
     ? <output aria-live="off" aria-label={value}><span ref={valueRef} className="metric-value-display" aria-hidden="true">{value}</span></output>
-    : value}</p>;
+    : value;
+  const metricValue = <p className={`metric-value type-metric ${valueTone === "danger" ? "text-danger" : ""}`}>
+    {valueDescription ? <InfoTooltip trigger="text" label={value} labelContent={metricNumber} focusable>{valueDescription}</InfoTooltip> : metricNumber}
+  </p>;
   return <div ref={metricRef} className={`metric-item ${highlight ? "metric-item-highlight" : ""}`}>
     <MetricLabel label={label} description={description} />
     {valueDetail ? <div className="metric-value-row">
@@ -104,7 +110,7 @@ export function HoldingSummary({ label, value, note, cacheNote, progress, progre
         <span className="tabular-nums">{label}</span>
         {value !== undefined && <span className="whitespace-nowrap tabular-nums">{value}</span>}
       </div>}
-      {progress !== undefined && <ProgressBar value={progress} label={progressLabel ?? "首档额度使用进度"} />}
+      {progress !== undefined && <ProgressBar value={progress} label={progressLabel ?? "额度使用进度"} />}
       {cacheNote !== undefined && <p className="holding-summary-note holding-summary-note-danger">{cacheNote}</p>}
       {note !== undefined && <p className={`holding-summary-note ${noteTone === "danger" ? "holding-summary-note-danger" : ""}`}>{note}</p>}
     </div>

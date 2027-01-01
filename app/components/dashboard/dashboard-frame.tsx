@@ -179,7 +179,7 @@ export function DashboardSyncNotice({ children, busy, alert = false, icon }: {
 }
 
 function ProductTableHeader() {
-  return <thead><tr><th>平台与产品类型</th><th>产品信息</th><th>持仓与额度使用</th><th>有效 APR</th><th>变更</th></tr></thead>;
+  return <thead><tr><th>平台与产品类型</th><th>产品信息</th><th>持仓与额度使用</th><th>有效利率</th><th>变更</th></tr></thead>;
 }
 
 export function DashboardProductTableSection({

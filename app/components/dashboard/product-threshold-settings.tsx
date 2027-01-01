@@ -6,7 +6,7 @@ import { readLocalPreviewProductThreshold, saveLocalPreviewProductThreshold } fr
 import { minimumOpportunityApr } from "@/lib/opportunity-policy";
 import { isProductThreshold } from "@/lib/product-threshold";
 
-const title = "产品门槛设置";
+const title = "利率门槛设置";
 const endpoint = "/private/api/product-threshold";
 
 export function ProductThresholdSettings({ open, onClose, savedThreshold, onRead, onSaved, readingAccount, activeThreshold, localPreview, readOnly }: {
@@ -58,7 +58,7 @@ export function ProductThresholdSettings({ open, onClose, savedThreshold, onRead
   const valid = isProductThreshold(value);
   const loading = saved === undefined && !loadFailed;
   const pending = saved !== undefined && saved !== activeThreshold;
-  const error = saveError ? "保存失败，请重试。" : saved === undefined && loadFailed ? "暂时无法读取产品门槛。" : "";
+  const error = saveError ? "保存失败，请重试。" : saved === undefined && loadFailed ? "暂时无法读取利率门槛。" : "";
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -85,7 +85,7 @@ export function ProductThresholdSettings({ open, onClose, savedThreshold, onRead
   return <ModalFrame compact open={open} ariaLabel={title} title={title} onClose={onClose} busy={saving}>
     <form className="space-y-3" onSubmit={submit}>
       <div>
-        <SectionIntro title={<label htmlFor={inputId}>最低 APR</label>} />
+        <SectionIntro title={<label htmlFor={inputId}>最低年化利率（APR）</label>} />
         <div className="settings-input relative flex items-center gap-2" aria-busy={loading || undefined}>
           <input id={inputId} className="min-w-0 flex-1 bg-transparent type-label" type="number" min="0" step="any" inputMode="decimal"
             aria-describedby={unitId}
@@ -97,7 +97,7 @@ export function ProductThresholdSettings({ open, onClose, savedThreshold, onRead
         </div>
       </div>
       <div className="space-y-2 text-secondary type-caption">
-        <p>此门槛用于持仓表格的产品展示、变更历史提醒、计算剩余高息额度、以及新资金分配计算器的默认筛选等。</p>
+        <p>此门槛用于持仓表格的产品展示、变更历史提醒、计算剩余高息额度、以及新资金分配计算器的默认筛选等。平台默认显示 APR，APY 会被换算成 APR 显示。</p>
         <p>只有高于门槛的 API 活期或定期产品才会出现在持仓表格中；手动添加的产品不受该限制，有持仓的产品(USDC/USDT/UDSGO&gt;0.01，BTC 不限最小持仓）不受该限制。</p>
       </div>
       {pending && <p className="type-caption text-muted" role="status">已保存 {saved}%，目前显示按 {activeThreshold}% 筛选的数据。新门槛将在数据刷新后生效。</p>}
