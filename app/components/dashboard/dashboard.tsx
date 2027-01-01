@@ -18,6 +18,7 @@ import { formatStartupRequestTiming } from "@/lib/startup-timing-format";
 import { effectiveApr, formatAmount, type Asset, type HoldingMap, type HoldingPosition, type HoldingSyncState, type Product, type ProductChangeEvent, type ProductHistorySummary, type ProductKind } from "@/lib/domain";
 import { mergeProductHistorySummaries } from "@/lib/product-history-state";
 import { queuedRefreshPollingIntervalMs, startDashboardPolling } from "@/lib/dashboard-polling";
+import { fetchBrowserRefresh } from "@/lib/browser-refresh";
 import { applyProductOverride, manualFirstTierIsUnlimited, productOverrideForSave, productTermDays, productTypeSelectionAvailable, type ProductOverride, type ProductOverrideMap } from "@/lib/product-overrides";
 import { productInformationIssues, productParticipatesInInterest } from "@/lib/product-status";
 import { displayProductKind, productKindLabel } from "@/lib/product-kind";
@@ -466,7 +467,9 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
       const endpoint = options?.cacheOnly ? { url: productsEndpoint, method: "GET" as const } : refreshEndpoint(options?.manual);
       const url = endpoint.url + previewThresholdQuery() + (previewStep ? `&motionStep=${previewStep}` : "");
       if (!options?.response) lastProductRequestAtRef.current = performance.now();
-      response = await (options?.response ?? fetch(url, { method: endpoint.method, cache: "no-store" }));
+      response = await (options?.response ?? (endpoint.method === "POST" && !localPreview
+        ? fetchBrowserRefresh(url, fetch)
+        : fetch(url, { method: endpoint.method, cache: "no-store" })));
       if (generation !== productRequestGenerationRef.current) return false;
       if (!response.ok) {
         const errorData = await response.json().catch(() => null) as Pick<ApiResult, "cache" | "dailyRefreshPending" | "dailyRefreshDiagnostic" | "dailyRefresh" | "historySummaries"> | null;

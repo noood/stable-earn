@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { browserRefreshGroups, browserRefreshGroupHeader, browserRefreshIdHeader, browserRefreshResultHeader, type BrowserRefreshGroup } from "@/lib/browser-refresh";
 import { minimumOpportunityApr, productShouldBeActive } from "@/lib/opportunity-policy";
 import { isProductThreshold } from "@/lib/product-threshold";
 import type { HoldingMap } from "@/lib/domain";
@@ -7,7 +8,7 @@ import { isSameOriginMutation, privateResponseHeaders } from "@/lib/request-secu
 import { delayLocalPreviewScenario, isLocalPreviewRequest, localPreviewTime, localPrivateProductsPreview, localProductThresholdPreview, localSyncScenarioPreview } from "@/lib/local-preview";
 import { cachedHoldingTimes } from "@/lib/holding-cache";
 import { loadProductChangeEvents, loadProductHistorySummaries } from "@/lib/product-change-events";
-import { acquireRefresh, dailyRefreshCompleted, refreshDay, releaseRefresh } from "@/lib/refresh-control";
+import { acquireBrowserRefresh, acquireRefresh, dailyRefreshCompleted, refreshDay, releaseRefresh } from "@/lib/refresh-control";
 import { loadPrivateProductsSnapshot } from "@/lib/private-products-snapshot";
 import { syncDiagnostic, withSyncDiagnostics } from "@/lib/sync-diagnostics";
 import { sanitizeSyncFailure, scheduledRefreshPending } from "@/lib/sync-notice";
@@ -22,7 +23,7 @@ import {
 import type { PrivateProductsPayload } from "@/lib/private-sync/types";
 import { legacyFailures, normalizeLegacyNote } from "@/lib/private-sync/status";
 import { recordDueManualMaturities, refreshPrivateProductsCache } from "@/lib/private-sync/service";
-import { refreshWithQueue } from "@/lib/private-sync/queued-refresh";
+import { cancelBrowserRefresh, refreshBrowserGroup, refreshWithQueue } from "@/lib/private-sync/queued-refresh";
 import { withStartupServerTiming, type StartupServerTiming } from "@/lib/startup-timing";
 
 export const dynamic = "force-dynamic";
@@ -32,6 +33,7 @@ type DailyRefreshDiagnostic = {
   reason?: "refresh_in_progress" | "scheduled_retry_window" | "already_attempted_today";
   result?: "success" | "partial" | "unknown";
 };
+type BrowserRefresh = { runId: string; token: string; group: BrowserRefreshGroup };
 
 export async function GET(request: Request) {
   return withStartupServerTiming(request, (timing) => getProducts(request, timing), { watchSlowProductRead: true });
@@ -67,10 +69,23 @@ async function postProducts(request: Request, timing: StartupServerTiming) {
       headers: { ...privateResponseHeaders, Allow: "GET, POST" },
     });
   }
-  return handleProductsRequest(request, true, timing, identity);
+  const runId = request.headers.get(browserRefreshIdHeader);
+  const requestedGroup = request.headers.get(browserRefreshGroupHeader);
+  if (runId === null && requestedGroup === null) return handleProductsRequest(request, true, timing, identity);
+
+  const group = requestedGroup === "cancel" ? "cancel" : browserRefreshGroups.find((part) => part === requestedGroup);
+  if (!group || !runId || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(runId)) {
+    return NextResponse.json({ error: "刷新批次无效。" }, { status: 400, headers: privateResponseHeaders });
+  }
+  const token = `browser:${visit === "1" ? "daily" : "manual"}:${runId}`;
+  if (group === "cancel") {
+    if (!isLocalPreviewRequest(request)) await cancelBrowserRefresh(await getDatabase(), identity.userId, token);
+    return new Response(null, { status: 204, headers: privateResponseHeaders });
+  }
+  return handleProductsRequest(request, true, timing, identity, { group, runId, token });
 }
 
-async function handleProductsRequest(request: Request, refreshAllowed: boolean, timing: StartupServerTiming, knownIdentity?: Awaited<ReturnType<typeof getUserIdentity>>) {
+async function handleProductsRequest(request: Request, refreshAllowed: boolean, timing: StartupServerTiming, knownIdentity?: Awaited<ReturnType<typeof getUserIdentity>>, browser?: BrowserRefresh) {
   const identity = knownIdentity ?? await timing.measure("auth", () => getUserIdentity(request));
   if (!identity) return NextResponse.json({ error: "请先登录。" }, { status: 401, headers: privateResponseHeaders });
   const ownerId = identity.userId;
@@ -142,6 +157,15 @@ async function handleProductsRequest(request: Request, refreshAllowed: boolean, 
     if (state === "error" && record) return initialErrorResponse(record, now);
     return initialSyncingResponse(record, now, state);
   }
+  function waitingForSchedule(record: SyncCacheRecord<PrivateProductsPayload> | null, now: number) {
+    return scheduledSyncEnabled && scheduledRefreshPending(now,
+      syncCacheMetadata(record, syncAttemptInProgress(record, now) ? "syncing" : "fresh", now));
+  }
+  async function browserResult(response: Response) {
+    const result = await reply(response);
+    result.headers.set(browserRefreshResultHeader, "1");
+    return result;
+  }
 
   // Ordinary polls never contact exchanges, including accounts without a cache.
   if (!manual && !daily) {
@@ -162,14 +186,30 @@ async function handleProductsRequest(request: Request, refreshAllowed: boolean, 
       completed: saved.dailyDay === day && Boolean(saved.record?.payload || saved.record?.lastError),
     }, currentHistory);
   }
-  const dailyDay = daily ? refreshDay() : undefined;
+  const requestedAt = Date.now();
   return withSyncDiagnostics(identity.userId, {
     trigger: daily ? "daily" : "manual",
     attempt: 1,
+    runId: browser?.runId,
   }, async () => {
-    syncDiagnostic("refresh_requested", { mode: daily ? "daily" : "manual" });
-    const token = await timing.measure("lock_acquire", () => acquireRefresh(db, identity.userId));
+    syncDiagnostic("refresh_requested", { mode: daily ? "daily" : "manual", ...(browser ? { group: browser.group } : {}) });
+    const lease = await timing.measure("lock_acquire", async () => browser
+      ? acquireBrowserRefresh(db, ownerId, browser.token)
+      : { token: await acquireRefresh(db, ownerId), startedAt: requestedAt });
+    const token = lease?.token;
+    const dailyDay = daily ? refreshDay(lease?.startedAt ?? requestedAt) : undefined;
     if (!token) {
+      if (browser) {
+        const saved = await timing.measure("cache_read", () => loadPrivateProductsSnapshot<PrivateProductsPayload>(db, ownerId, privateCacheKey));
+        const now = Date.now();
+        queued = saved.leaseUntil > now;
+        const waitReason = queued ? "refresh_in_progress" : waitingForSchedule(saved.record, now) ? "scheduled_retry_window" : undefined;
+        pending = Boolean(waitReason);
+        if (waitReason) syncDiagnostic("refresh_skipped", { reason: waitReason });
+        if (daily) dailyRefreshDiagnostic = waitReason ? { state: "waiting", reason: waitReason }
+          : completedDailyRefresh(saved.record, saved.dailyDay === dailyDay);
+        return reply(snapshot(saved.record, pending));
+      }
       syncDiagnostic("refresh_skipped", { reason: "refresh_in_progress" });
       pending = true;
       if (daily) dailyRefreshDiagnostic = { state: "waiting", reason: "refresh_in_progress" };
@@ -177,9 +217,9 @@ async function handleProductsRequest(request: Request, refreshAllowed: boolean, 
     }
     try {
       const cached = await timing.measure("cache_read", () => loadSyncCache<PrivateProductsPayload>(db, identity.userId, privateCacheKey));
-      const now = Date.now();
+      const now = browser && lease ? lease.startedAt : Date.now();
       // Reserve the whole scheduled retry window, not just an individual request.
-      if (scheduledSyncEnabled && scheduledRefreshPending(now, syncCacheMetadata(cached, syncAttemptInProgress(cached, now) ? "syncing" : "fresh", now))) {
+      if (waitingForSchedule(cached, now)) {
         syncDiagnostic("refresh_skipped", { reason: "scheduled_retry_window" });
         pending = true;
         if (daily) dailyRefreshDiagnostic = { state: "waiting", reason: "scheduled_retry_window" };
@@ -190,8 +230,17 @@ async function handleProductsRequest(request: Request, refreshAllowed: boolean, 
         dailyRefreshDiagnostic = { state: "skipped", reason: "already_attempted_today" };
         return reply(snapshot(cached));
       }
-      syncDiagnostic("refresh_dispatched");
+      syncDiagnostic("refresh_dispatched", browser ? { group: browser.group } : {});
       try {
+        if (browser && lease) {
+          const saved = await timing.measure("sync", () => refreshBrowserGroup(db, {
+            userId: ownerId, token, trigger: daily ? "daily" : "manual", dailyDay, attempt: 1,
+          }, browser.group, lease.startedAt));
+          handedOff = true;
+          if (!saved) return new Response(null, { status: 204, headers: privateResponseHeaders });
+          if (daily) dailyRefreshDiagnostic = completedDailyRefresh(saved, true);
+          return browserResult(cachedResponse(saved, "updated", "已完成刷新。", Date.now()));
+        }
         const queue = getSyncQueue();
         if (queue) {
           await timing.measure("sync", () => refreshWithQueue(db, queue, {
@@ -219,7 +268,7 @@ async function handleProductsRequest(request: Request, refreshAllowed: boolean, 
           const committed = await timing.measure("daily_check", () => dailyRefreshCompleted(db, identity.userId, dailyDay));
           dailyRefreshDiagnostic = completedDailyRefresh(latest, committed);
         }
-        return reply(snapshot(latest));
+        return browser ? browserResult(snapshot(latest)) : reply(snapshot(latest));
       }
     } finally {
       if (!handedOff) await timing.measure("lock_release", () => releaseRefresh(db, identity.userId, token));
