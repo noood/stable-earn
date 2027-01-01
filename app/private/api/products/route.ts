@@ -22,7 +22,7 @@ import {
 import type { PrivateProductsPayload } from "@/lib/private-sync/types";
 import { legacyFailures, normalizeLegacyNote } from "@/lib/private-sync/status";
 import { recordDueManualMaturities, refreshPrivateProductsCache } from "@/lib/private-sync/service";
-import { enqueueSplitRefresh } from "@/lib/private-sync/queued-refresh";
+import { refreshWithQueue } from "@/lib/private-sync/queued-refresh";
 import { withStartupServerTiming, type StartupServerTiming } from "@/lib/startup-timing";
 
 export const dynamic = "force-dynamic";
@@ -106,6 +106,7 @@ async function handleProductsRequest(request: Request, refreshAllowed: boolean, 
   const diagnosticsEnabled = params.get("diagnostics") === "1";
   let pending = false;
   let queued = false;
+  let handedOff = false;
   let dailyRefreshDiagnostic: DailyRefreshDiagnostic | undefined;
   function readHistory() {
     // Keep already-open older clients functional across a deployment. Only new
@@ -193,12 +194,16 @@ async function handleProductsRequest(request: Request, refreshAllowed: boolean, 
       try {
         const queue = getSyncQueue();
         if (queue) {
-          await timing.measure("sync", () => enqueueSplitRefresh(db, queue, {
+          await timing.measure("sync", () => refreshWithQueue(db, queue, {
             userId: ownerId, token, trigger: daily ? "daily" : "manual", dailyDay, attempt: 1,
           }));
-          queued = true;
-          if (daily) dailyRefreshDiagnostic = { state: "queued" };
-          return reply(snapshot(cached, true));
+          handedOff = true;
+          const saved = await timing.measure("cache_read", () => loadPrivateProductsSnapshot<PrivateProductsPayload>(db, ownerId, privateCacheKey));
+          queued = saved.leaseUntil > Date.now();
+          if (daily) {
+            dailyRefreshDiagnostic = queued ? { state: "queued" } : completedDailyRefresh(saved.record, saved.dailyDay === dailyDay);
+          }
+          return reply(snapshot(saved.record, queued));
         }
         const saved = await timing.measure("sync", () => refreshPrivateProductsCache(db, identity.userId, {
           manual,
@@ -212,18 +217,20 @@ async function handleProductsRequest(request: Request, refreshAllowed: boolean, 
         const latest = await timing.measure("cache_read", () => loadSyncCache<PrivateProductsPayload>(db, identity.userId, privateCacheKey));
         if (daily) {
           const committed = await timing.measure("daily_check", () => dailyRefreshCompleted(db, identity.userId, dailyDay));
-          dailyRefreshDiagnostic = committed
-            ? latest?.lastError
-              ? { state: "failed" }
-              : { state: "completed", result: latest?.payload?.partial ? "partial" : latest?.payload ? "success" : "unknown" }
-            : { state: "interrupted" };
+          dailyRefreshDiagnostic = completedDailyRefresh(latest, committed);
         }
         return reply(snapshot(latest));
       }
     } finally {
-      if (!queued) await timing.measure("lock_release", () => releaseRefresh(db, identity.userId, token));
+      if (!handedOff) await timing.measure("lock_release", () => releaseRefresh(db, identity.userId, token));
     }
   });
+}
+
+function completedDailyRefresh(record: SyncCacheRecord<PrivateProductsPayload> | null, committed: boolean): DailyRefreshDiagnostic {
+  if (!committed) return { state: "interrupted" };
+  if (record?.lastError) return { state: "failed" };
+  return { state: "completed", result: record?.payload?.partial ? "partial" : record?.payload ? "success" : "unknown" };
 }
 
 function cachedResponse(

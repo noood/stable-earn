@@ -299,6 +299,19 @@ test("wallet failure names affected chains and only says all chains failed with 
   assert.equal(syncFailureSummary([morph, base]), "Bitget Wallet 的 Morph、Base 链持仓暂无法更新");
 });
 
+test("cached combined failure entries preserve the scope of product and holding errors", () => {
+  const global = ["活期产品", "活期持仓", "定期产品", "定期持仓"]
+    .map((scope) => `Binance Global ${scope}API 请求失败`).join("、");
+  assert.equal(
+    syncFailureSummary([global, "Binance Bahrain 定期产品API 请求失败"]),
+    "Binance Global 活期和定期的产品及持仓 API 暂不可用、Binance Bahrain 定期产品 API 暂不可用",
+  );
+  assert.equal(
+    syncFailureSummary(["Bybit Global 活期持仓 USDT/USDC、Bybit Global 定期产品"]),
+    "Bybit Global USDT/USDC 活期持仓 API 暂不可用、Bybit Global 定期产品 API 暂不可用",
+  );
+});
+
 test("settled timestamp copy changes when the scheduled job is paused", () => {
   assert.equal(
     completedDataSummary("10/05 08:30", { scheduledRefreshFailed: false, scheduledSyncDisabled: true, nextRefresh: null, hasSyncFailure: false }),

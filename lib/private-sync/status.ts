@@ -75,7 +75,7 @@ export function buildFailures(status: PrivateStatuses, diagnostics: PrivateDiagn
     ["bitget", "Bitget"],
     ["okx", "OKX"],
   ] as const).flatMap(([key, label]) => status[key] === "error"
-    ? [privateFailureLabel(key, label, diagnostics[key])]
+    ? privateFailureLabels(key, label, diagnostics[key])
     : []);
   const partialFailure = [
     ...(status.binanceGlobal === "partial" ? scopedBinanceFailures("Binance Global", diagnostics.binanceGlobal) : []),
@@ -146,28 +146,25 @@ function extractPlatforms(text: string) {
   return [...new Set(knownPlatforms.filter(([alias]) => text.includes(alias)).map(([, label]) => normalizePlatformLabel(label)))];
 }
 
-function privateFailureLabel(key: keyof PrivateStatuses, label: string, diagnostic?: string) {
+function privateFailureLabels(key: keyof PrivateStatuses, label: string, diagnostic?: string) {
   if (key === "bybitGlobal" && diagnostic?.startsWith("scopes:")) {
-    const scopes = scopedBybitFailures(diagnostic);
-    return scopes.length ? scopes.join("、") : label;
+    return scopedBybitFailures(diagnostic);
   }
   if ((key === "binanceGlobal" || key === "binanceBahrain") && diagnostic?.startsWith("scopes:")) {
-    const scopes = scopedBinanceFailures(label, diagnostic);
-    return scopes.length ? scopes.join("、") : label;
+    return scopedBinanceFailures(label, diagnostic);
   }
   if (key === "bitget" && diagnostic?.startsWith("scopes:")) {
-    const scopes = scopedBitgetFailures(diagnostic);
-    return scopes.length ? scopes.join("、") : label;
+    return scopedBitgetFailures(diagnostic);
   }
   if (key === "bitget" && diagnostic?.includes("public_blocked")) {
-    return `${label}（账户与公开接口均访问失败，原因待检查）`;
+    return [`${label}（账户与公开接口均访问失败，原因待检查）`];
   }
   if (key === "bitget" && diagnostic?.includes("public_ok")) {
-    return `${label}（账户接口读取失败，公开接口可访问）`;
+    return [`${label}（账户接口读取失败，公开接口可访问）`];
   }
-  if (diagnostic === "timeout") return `${label}（请求超时）`;
-  if (!diagnostic || diagnostic === "unknown") return `${label}（连接失败，原因待检查）`;
-  return `${label}（接口返回 ${diagnostic}）`;
+  if (diagnostic === "timeout") return [`${label}（请求超时）`];
+  if (!diagnostic || diagnostic === "unknown") return [`${label}（连接失败，原因待检查）`];
+  return [`${label}（接口返回 ${diagnostic}）`];
 }
 
 function scopedBybitFailures(diagnostic?: string) {

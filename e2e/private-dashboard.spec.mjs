@@ -1267,19 +1267,20 @@ test("top notice keeps success, partial failure, total failure, read failure and
   await expect(notice.getByRole("button", { name: "手动刷新" })).toHaveCount(0);
 });
 
-test("top notice names the failed Kraken read and wallet vaults on mobile", async ({ page }) => {
+test("top notice preserves exchange and wallet failure scopes on mobile", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 844 });
   await page.route("**/private/api/products**", async (route) => {
     const response = await route.fetch();
     const payload = await response.json();
     await route.fulfill({ response, json: { ...payload, failures: [
+      "Binance Global 活期产品API 请求失败、Binance Global 活期持仓API 请求失败、Binance Global 定期产品API 请求失败、Binance Global 定期持仓API 请求失败",
       "Kraken 持仓获取失败", "Bitget Wallet · Morph（持仓接口读取失败）", "Coinbase Lending · Base 持仓",
     ] } });
   });
   await page.goto("/private?syncScenario=partial");
   const notice = page.locator(".sync-notice");
   const failure = notice.locator(".sync-notice-message .text-danger");
-  await expect(failure).toHaveText("Kraken 持仓获取失败，Bitget Wallet Gauntlet USDC 金库的持仓暂无法更新，Coinbase Core 和 High Yield 金库的 USDC 持仓暂无法更新");
+  await expect(failure).toHaveText("Kraken 持仓获取失败，Binance Global 活期和定期的产品及持仓 API 暂不可用，Bitget Wallet Gauntlet USDC 金库的持仓暂无法更新，Coinbase Core 和 High Yield 金库的 USDC 持仓暂无法更新");
   await expect(notice.getByRole("button", { name: "手动刷新" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
 });

@@ -128,7 +128,7 @@ test("deployment guarantees one user per invocation and exactly one retry", () =
   assert.equal(consumer.max_batch_size, 1);
   assert.equal(consumer.max_retries, 1);
   assert.equal(consumer.retry_delay, 180);
-  assert.equal(consumer.max_concurrency, 1);
+  assert.equal(consumer.max_concurrency, 3);
   assert.equal(config.queues.producers[0].queue, consumer.queue);
   assert.deepEqual(config.triggers.crons, ["0 23 * * *"]);
 });

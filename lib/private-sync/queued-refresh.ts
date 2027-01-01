@@ -2,14 +2,14 @@ import type { D1Database } from "@cloudflare/workers-types";
 import { loadCredentialsSettled } from "@/lib/credentials";
 import { getDatabase, isScheduledSyncEnabled } from "@/lib/db";
 import { COINBASE_LENDING_ACCOUNT_ID } from "@/lib/coinbase-lending-config";
-import { prepareDailyRefreshMarker, prepareRefreshCommitGuard, releaseRefresh } from "@/lib/refresh-control";
+import { prepareDailyRefreshMarker, prepareRefreshCommitGuard } from "@/lib/refresh-control";
 import type { ScheduledSyncJob } from "@/lib/scheduled-sync";
 import { currentSyncRunId, diagnosticErrorKind, syncDiagnostic, withSyncDiagnostics } from "@/lib/sync-diagnostics";
-import { prepareSyncAttempt, prepareSyncCacheSave, prepareSyncFailureRecord, privateCacheKey, SYNC_ATTEMPT_WINDOW_MS } from "@/lib/sync-cache";
+import { prepareSyncAttempt, prepareSyncFailureRecord, privateCacheKey, SYNC_ATTEMPT_WINDOW_MS } from "@/lib/sync-cache";
 import { loadWalletConfig } from "@/lib/wallet-config";
 import { refreshPrivateProductsCache } from "@/lib/private-sync/service";
-import { fetchPrivateSnapshotGroup, privateSnapshotGroups, type PrivateSnapshots } from "./snapshots";
-import { loadStagedSnapshot, prepareDeleteStagedSnapshots, prepareFinishSplitSync, stagedSnapshotKey, syncGroups, type SyncGroup } from "./staged-snapshots";
+import { fetchPrivateSnapshotGroup, privateSnapshotKeys, type PrivateSnapshots } from "./snapshots";
+import { browserSyncGroups, loadAllStagedSnapshots, loadStagedSnapshot, prepareClaimSplitMerge, prepareDeleteStagedSnapshots, prepareFinishSplitSync, prepareSaveStagedSnapshot, syncGroups, type SyncGroup } from "./staged-snapshots";
 
 type SplitRefresh = {
   userId: string;
@@ -20,63 +20,82 @@ type SplitRefresh = {
   attempt: number;
 };
 
-export type SplitRefreshJob = SplitRefresh & {
+type RefreshStage = SplitRefresh & {
   type: "split-refresh";
   group: SyncGroup;
   runId: string;
   expiresAt: number;
+  /** Serial jobs already on the queue can still finish after a deployment. */
+  parallel?: true;
 };
+export type SplitRefreshJob = RefreshStage & { group: Exclude<SyncGroup, "http"> };
 export type SyncJob = ScheduledSyncJob | SplitRefreshJob;
 
 export async function enqueueSplitRefresh(db: D1Database, queue: Queue<SyncJob>, refresh: SplitRefresh) {
-  const job: SplitRefreshJob = {
+  const job = await beginSplitRefresh(db, refresh);
+  await queue.sendBatch(syncGroups.map((group) => ({ body: { ...job, group } })));
+}
+
+/** Read the HTTP group in the authenticated browser request that started the refresh. */
+export async function refreshWithQueue(db: D1Database, queue: Queue<SyncJob>, refresh: SplitRefresh) {
+  const job = await beginSplitRefresh(db, refresh);
+  const http: RefreshStage = { ...job, group: "http" };
+  const background: SplitRefreshJob = { ...job, group: "background" };
+  try {
+    const [queued, staged] = await Promise.allSettled([
+      queue.send(background),
+      stageRefreshGroup(db, http, { id: "http", attempts: 1 }, Date.now()),
+    ]);
+    if (queued.status === "rejected") throw queued.reason;
+    if (staged.status === "rejected") throw staged.reason;
+    if (staged.value) await commitSplitRefresh(db, http);
+  } catch (error) {
+    syncDiagnostic("sync_group_failed", { group: http.group, errorKind: diagnosticErrorKind(error) }, true);
+    if (await ownsSplitRefresh(db, job)) await failSplitRefresh(db, job);
+    else await prepareDeleteStagedSnapshots(db, job.userId, job.token).run();
+    throw error;
+  }
+}
+
+async function beginSplitRefresh(db: D1Database, refresh: SplitRefresh) {
+  const job: Omit<RefreshStage, "group"> = {
     ...refresh,
-    type: "split-refresh", group: syncGroups[0], runId: currentSyncRunId() ?? crypto.randomUUID(),
+    type: "split-refresh", parallel: true, runId: currentSyncRunId() ?? crypto.randomUUID(),
     expiresAt: Date.now() + SYNC_ATTEMPT_WINDOW_MS,
   };
   await db.batch([
     prepareRefreshCommitGuard(db, refresh.userId, refresh.token),
     prepareSyncAttempt(db, refresh.userId, privateCacheKey, refresh.trigger === "manual", new Date().toISOString()),
   ]);
-  try {
-    await queue.send(job);
-  } catch (error) {
-    if (refresh.trigger !== "scheduled") await failSplitRefresh(db, job);
-    throw error;
-  }
+  return job;
 }
 
 export async function consumeSplitRefresh(message: Message<SplitRefreshJob>, queue: Queue<SyncJob>) {
+  const startedAt = Date.now();
   const job = message.body;
-  const index = syncGroups.indexOf(job.group);
-  if (index < 0 || !job.userId || !job.token || !Number.isFinite(job.expiresAt)) {
+  const index = job.group === "background" ? -1 : syncGroups.indexOf(job.group);
+  if ((index < 0 && job.group !== "background") || !job.userId || !job.token || !Number.isFinite(job.expiresAt)) {
     message.ack();
     return;
   }
   const db = await getDatabase();
   const active = () => ownsSplitRefresh(db, job);
   if (!await active() || Date.now() >= job.expiresAt || (job.trigger === "scheduled" && !isScheduledSyncEnabled())) {
-    await prepareDeleteStagedSnapshots(db, job.userId, job.token).run();
-    await releaseRefresh(db, job.userId, job.token);
+    await db.batch(prepareFinishSplitSync(db, job.userId, job.token));
     message.ack();
     return;
   }
 
   return withSyncDiagnostics(job.userId, { trigger: job.trigger, attempt: job.attempt, runId: job.runId }, async () => {
-    const next = syncGroups[index + 1];
+    const serial = job.group !== "background" && !job.parallel;
+    const next = serial ? syncGroups[index + 1] : undefined;
+    let finalizing = serial && !next;
     try {
-      const existing = await loadStagedSnapshot(db, job.userId, job.token, job.group);
-      if (!existing) {
-        const snapshots = await readGroup(db, job);
-        await db.batch([
-          prepareRefreshCommitGuard(db, job.userId, job.token),
-          prepareSyncCacheSave(db, job.userId, stagedSnapshotKey(job.group), { token: job.token, snapshots }),
-        ]);
-        syncDiagnostic("sync_group_saved", { group: job.group });
-      }
+      const claimedMerge = await stageRefreshGroup(db, job, message, startedAt, !serial);
+      finalizing ||= claimedMerge;
       if (next) {
         await queue.send({ ...job, group: next });
-      } else {
+      } else if (finalizing) {
         await commitSplitRefresh(db, job);
       }
       message.ack();
@@ -84,10 +103,9 @@ export async function consumeSplitRefresh(message: Message<SplitRefreshJob>, que
       syncDiagnostic("sync_group_failed", { group: job.group, errorKind: diagnosticErrorKind(error) }, true);
       if (!await active()) {
         await prepareDeleteStagedSnapshots(db, job.userId, job.token).run();
-      } else if (!next && job.scheduledAt !== undefined && job.attempt === 1) {
+      } else if (finalizing && job.scheduledAt !== undefined && job.attempt === 1) {
         await queue.send({ userId: job.userId, scheduledAt: job.scheduledAt, attempt: 2 }, { delaySeconds: 180 });
-        await prepareDeleteStagedSnapshots(db, job.userId, job.token).run();
-        await releaseRefresh(db, job.userId, job.token);
+        await db.batch(prepareFinishSplitSync(db, job.userId, job.token));
       } else if (message.attempts < 2) {
         message.retry({ delaySeconds: 5 });
         return;
@@ -99,27 +117,51 @@ export async function consumeSplitRefresh(message: Message<SplitRefreshJob>, que
   });
 }
 
-async function ownsSplitRefresh(db: D1Database, job: SplitRefreshJob) {
+async function ownsSplitRefresh(db: D1Database, job: SplitRefresh) {
   return Boolean(await db.prepare(`SELECT 1 FROM refresh_control
     WHERE user_id = ? AND lease_token = ? AND lease_until > ?`)
     .bind(job.userId, job.token, Date.now()).first());
 }
 
-async function readGroup(db: D1Database, job: SplitRefreshJob) {
-  if (job.group === "wallets") {
-    const [morph, base] = await Promise.all([
-      loadWalletConfig(db, job.userId), loadWalletConfig(db, job.userId, COINBASE_LENDING_ACCOUNT_ID),
-    ]);
-    return fetchPrivateSnapshotGroup(job.group, {}, morph, [], base);
-  }
-  const { credentials, unreadable } = await loadCredentialsSettled(db, job.userId);
-  return fetchPrivateSnapshotGroup(job.group, credentials, null, unreadable);
+function groupsForStage(group: SyncGroup) {
+  return group === "http" || group === "background" ? browserSyncGroups : syncGroups;
 }
 
-async function commitSplitRefresh(db: D1Database, job: SplitRefreshJob) {
-  const parts = await Promise.all(syncGroups.map((group) => loadStagedSnapshot(db, job.userId, job.token, group)));
+async function stageRefreshGroup(db: D1Database, job: RefreshStage, delivery: { id: string; attempts: number; timestamp?: Date }, startedAt: number, parallel = true) {
+  const existing = await loadStagedSnapshot(db, job.userId, job.token, job.group);
+  const saveStage = existing ? null : prepareSaveStagedSnapshot(db, job.userId, job.group, {
+    token: job.token, snapshots: await readGroup(db, job),
+  });
+  const claimMerge = parallel ? prepareClaimSplitMerge(db, job.userId, job.token, groupsForStage(job.group), delivery) : null;
+  if (!saveStage && !claimMerge) return false;
+  const results = await db.batch([
+    prepareRefreshCommitGuard(db, job.userId, job.token),
+    ...(saveStage ? [saveStage] : []),
+    ...(claimMerge ? [claimMerge] : []),
+  ]);
+  if (saveStage && results[1]?.meta.changes) {
+    syncDiagnostic("sync_group_saved", {
+      group: job.group, durationMs: Date.now() - startedAt,
+      ...(delivery.timestamp ? { queueWaitMs: Math.max(0, startedAt - delivery.timestamp.getTime()) } : {}),
+    });
+  }
+  return Boolean(claimMerge && results.at(-1)?.results.length);
+}
+
+async function readGroup(db: D1Database, job: RefreshStage) {
+  const includesWallets = job.group === "wallets" || job.group === "background";
+  const [{ credentials, unreadable }, morph, base] = await Promise.all([
+    job.group === "wallets" ? { credentials: {}, unreadable: [] } : loadCredentialsSettled(db, job.userId),
+    includesWallets ? loadWalletConfig(db, job.userId) : null,
+    includesWallets ? loadWalletConfig(db, job.userId, COINBASE_LENDING_ACCOUNT_ID) : null,
+  ]);
+  return fetchPrivateSnapshotGroup(job.group, credentials, morph, unreadable, base);
+}
+
+async function commitSplitRefresh(db: D1Database, job: RefreshStage) {
+  const parts = await loadAllStagedSnapshots(db, job.userId, job.token, groupsForStage(job.group));
   const snapshots: Partial<PrivateSnapshots> = Object.assign({}, ...parts);
-  if (Object.values(privateSnapshotGroups).flat().some((key) => !Object.hasOwn(snapshots, key))) {
+  if (privateSnapshotKeys.some((key) => !Object.hasOwn(snapshots, key))) {
     throw new Error("Staged refresh is incomplete");
   }
   const retry = job.trigger === "scheduled" && job.attempt === 1;
@@ -130,7 +172,7 @@ async function commitSplitRefresh(db: D1Database, job: SplitRefreshJob) {
   });
 }
 
-async function failSplitRefresh(db: D1Database, job: SplitRefreshJob) {
+async function failSplitRefresh(db: D1Database, job: SplitRefresh) {
   await db.batch([
     prepareRefreshCommitGuard(db, job.userId, job.token),
     prepareSyncFailureRecord(db, job.userId, privateCacheKey, "产品和持仓数据更新失败"),

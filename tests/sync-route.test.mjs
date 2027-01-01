@@ -16,14 +16,30 @@ function fixture({ scheduledEnabled = true, includeOkxProduct = false, split = f
   }
   let mode = "success";
   let pause = null;
+  let onQueueSend;
   const catalogCalls = [];
+  const upstreamCalls = [];
   const jobs = [];
-  const queue = { send: async (body, options) => { jobs.push({ body, options }); } };
+  const queue = {
+    send: async (body, options) => {
+      if (mode === "dispatch-error") throw Error("queue unavailable");
+      jobs.push({ body, options });
+      onQueueSend?.();
+    },
+    sendBatch: async (batch) => { jobs.push(...batch.map(({ body }) => ({ body }))); },
+  };
   const credentials = { "binance-global": {}, "bitget-global": { passphrase: "test" }, "okx-global": { apiKey: "key", apiSecret: "secret", passphrase: "pass" } };
   const storage = sqliteDb();
   const record = () => storage.sqlite.prepare("SELECT * FROM sync_snapshots WHERE owner_id = 'test-user' AND cache_key = 'private-products'").get() ?? null;
+  let lastBatch = Promise.resolve();
   const db = {
     ...storage,
+    batch(statements) {
+      // D1 serializes batches even when queue deliveries run concurrently.
+      const result = lastBatch.then(() => storage.batch(statements));
+      lastBatch = result.catch(() => {});
+      return result;
+    },
     prepare(sql) {
       queries.push(sql);
       return { bind(...args) {
@@ -33,6 +49,10 @@ function fixture({ scheduledEnabled = true, includeOkxProduct = false, split = f
           async first() {
             if (mode === "readback-error" && sql.includes("FROM sync_snapshots") && record()?.payload) throw Error("readback failed");
             return statement.first();
+          },
+          async all() {
+            if (mode === "staged-read-error" && sql.includes("SELECT payload FROM sync_snapshots WHERE")) throw Error("staged snapshot read failed");
+            return statement.all();
           },
         };
       } };
@@ -76,8 +96,12 @@ function fixture({ scheduledEnabled = true, includeOkxProduct = false, split = f
     },
     "@/lib/credentials": { loadCredentials: async () => credentials, loadCredentialsSettled: async () => ({ credentials, unreadable: [] }) },
     "@/lib/local-preview": { isLocalPreviewRequest: () => false },
-    "@/lib/live-rates": { fetchPublicRateSnapshot: async () => ({ rates: [], failures: [] }), summarizePublicFailures: (failures) => failures },
+    "@/lib/live-rates": { fetchPublicRateSnapshot: async () => {
+      upstreamCalls.push("bybit-public");
+      return { rates: [], failures: [] };
+    }, summarizePublicFailures: (failures) => failures },
     "@/lib/integrations/binance": { fetchBinanceFlexibleSnapshot: async () => {
+      upstreamCalls.push("binance-flexible");
       if (pause) await pause;
       if (mode === "error") throw Error("timeout");
       return {
@@ -89,11 +113,13 @@ function fixture({ scheduledEnabled = true, includeOkxProduct = false, split = f
         productListsComplete: true, positionListsComplete: true,
       };
     }, fetchBinanceLockedSnapshot: async () => {
+      upstreamCalls.push("binance-locked");
       if (pause) await pause;
       if (mode === "error") throw Error("timeout");
       return { rates: [], holdings: {}, productApiStatus: "complete", positionApiStatus: "complete", productListComplete: true, positionListComplete: true };
     } },
     "@/lib/integrations/bitget": { fetchBitgetDailySnapshots: async () => {
+      upstreamCalls.push("bitget");
       if (mode === "error") return [
         { status: "rejected", reason: Error("timeout") }, { status: "rejected", reason: Error("timeout") },
       ];
@@ -112,6 +138,7 @@ function fixture({ scheduledEnabled = true, includeOkxProduct = false, split = f
     } },
     "@/lib/integrations/bybit": {},
     "@/lib/integrations/okx": { fetchOkxSavingsHoldings: async () => {
+      upstreamCalls.push("okx");
       if (mode === "error") throw Error("timeout");
       return {
         holdings: mode === "okx-positive" ? { "okx-usdt": 25 } : {},
@@ -133,17 +160,21 @@ function fixture({ scheduledEnabled = true, includeOkxProduct = false, split = f
   }, { Date: Clock, console: { info: (record) => logs.push(record), warn: (record) => logs.push(record) } });
   const route = load("@/app/private/api/products/route");
   return {
-    route, db, load, logs, catalogCalls, queries, jobs, queue,
+    route, db, load, logs, catalogCalls, upstreamCalls, queries, jobs, queue,
     now: () => new Clock().toISOString(),
     step(nextMode) { time += 60000; mode = nextMode; },
     setTime(value) { time = Date.parse(value); },
     pause() { let resume; pause = new Promise((resolve) => { resume = resolve; }); return () => { pause = null; resume(); }; },
+    waitForQueue() { return jobs.length ? Promise.resolve() : new Promise((resolve) => { onQueueSend = resolve; }); },
     refresh: (options) => load("@/lib/private-sync/service").refreshPrivateProductsCache(db, "test-user", options),
-    async deliver(body = jobs.shift().body) {
-      const message = { body, attempts: 1, acked: false, ack() { this.acked = true; }, retry() { assert.fail("unexpected queue retry"); } };
+    async deliver(body = jobs.shift().body, { attempts = 1, retryDelay = null } = {}) {
+      const message = { body, attempts, id: `${body.token ?? body.userId}:${body.group ?? body.scheduledAt}`,
+        timestamp: new Clock(), acked: false, delay: null,
+        ack() { this.acked = true; }, retry({ delaySeconds }) { this.delay = delaySeconds; } };
       if (body.type === "split-refresh") await load("@/lib/private-sync/queued-refresh").consumeSplitRefresh(message, queue);
       else await load("@/lib/scheduled-sync").consumeScheduledRefresh({ messages: [message] }, queue);
-      assert.equal(message.acked, true);
+      assert.equal(message.delay, retryDelay);
+      assert.equal(message.acked, retryDelay === null);
     },
     async read(query = "") {
       const requestUrl = `http://test/private/api/products${query}`;
@@ -160,29 +191,33 @@ function fixture({ scheduledEnabled = true, includeOkxProduct = false, split = f
   };
 }
 
-test("a queued refresh publishes one merged snapshot after three separate deliveries", async () => {
+test("a browser refresh queues the background group while the HTTP group is reading", async () => {
   const f = fixture({ scheduledEnabled: false, split: true });
   const initial = await f.refresh();
   f.step("partial");
-  const accepted = await f.read("?visit=1&diagnostics=1");
-  assert.equal(accepted.refreshQueued, true);
-  assert.equal(accepted.dailyRefreshDiagnostic.state, "queued");
-  assert.equal(accepted.cache.state, "syncing");
-  assert.equal(accepted.cache.updatedAt, initial.updatedAt);
-  assert.equal(f.catalogCalls.length, 1);
-  for (const group of ["binance", "exchanges"]) {
-    assert.equal(f.jobs[0].body.group, group);
-    await f.deliver();
+  const resume = f.pause();
+  const request = f.read("?visit=1&diagnostics=1");
+  let background;
+  try {
+    await Promise.race([f.waitForQueue(), request.then(() => { throw Error("refresh returned before queuing background reads"); })]);
+    assert.deepEqual(f.jobs.map(({ body }) => body.group), ["background"]);
+    background = f.jobs.shift().body;
+    await Promise.all([f.deliver(background), f.deliver(background)]);
     const status = await f.read();
     assert.equal(status.cache.state, "syncing");
     assert.equal(status.cache.updatedAt, initial.updatedAt);
     assert.equal(status.dailyRefresh.completed, false);
     assert.equal(f.catalogCalls.length, 1);
     assert.deepEqual(status.failures, []);
-  }
-  const lastJob = f.jobs[0].body;
-  assert.equal(lastJob.group, "wallets");
-  await f.deliver();
+    assert.equal(f.jobs.length, 0);
+    const staged = f.logs.filter((entry) => entry.event === "sync_group_saved");
+    assert.deepEqual(staged.map((entry) => entry.group), ["background"]);
+    assert.equal(staged[0].queueWaitMs, 0);
+  } finally { resume(); }
+  const completed = await request;
+  assert.equal(completed.dailyRefreshDiagnostic.result, "partial");
+  assert.equal(completed.refreshQueued, undefined);
+  assert.equal(completed.cache.state, "fresh");
   const result = await f.read();
   assert.equal(result.cache.state, "fresh");
   assert.notEqual(result.cache.updatedAt, initial.updatedAt);
@@ -191,9 +226,69 @@ test("a queued refresh publishes one merged snapshot after three separate delive
   assert.match(result.failures.join(" "), /Bitget.*持仓/);
   assert.equal(result.holdingUpdates["bg-usdc"], 299.64);
   assert.equal(f.catalogCalls.length, 2);
-  await f.deliver(lastJob);
+  await f.deliver(background);
   assert.equal(f.catalogCalls.length, 2);
   assert.equal(f.db.sqlite.prepare("SELECT count(*) AS total FROM sync_snapshots WHERE cache_key LIKE 'private-products-stage:%'").get().total, 0);
+  f.db.sqlite.close();
+});
+
+test("the final delivery can retry after claiming the merge without contacting upstream again", async () => {
+  const f = fixture({ scheduledEnabled: false, split: true });
+  const accepted = await f.read("?refresh=1");
+  assert.equal(accepted.refreshQueued, true);
+  assert.deepEqual(f.upstreamCalls.slice().sort(), ["binance-flexible", "binance-locked", "bitget", "bybit-public"]);
+  assert.deepEqual(f.logs.filter((entry) => entry.event === "sync_group_saved").map((entry) => entry.group), ["http"]);
+  const background = f.jobs.shift().body;
+  f.step("staged-read-error");
+  await f.deliver(background, { retryDelay: 5 });
+  assert.equal(f.upstreamCalls.at(-1), "okx");
+  assert.equal(f.catalogCalls.length, 0);
+  assert.equal((await f.read()).cache.state, "syncing");
+
+  f.step("error");
+  await f.deliver(background); // A duplicate of the original delivery cannot take the claim.
+  assert.equal(f.catalogCalls.length, 0);
+  await f.deliver(background, { attempts: 2 });
+  assert.equal(f.upstreamCalls.filter((platform) => platform === "okx").length, 1);
+  const result = await f.read();
+  assert.equal(result.cache.state, "fresh");
+  assert.equal(result.partial, false);
+  assert.equal(result.holdingUpdates["bg-usdc"], 299.64);
+  assert.equal(f.catalogCalls.length, 1);
+  assert.equal(f.db.sqlite.prepare("SELECT count(*) AS total FROM sync_snapshots WHERE cache_key LIKE 'private-products-stage:%'").get().total, 0);
+  f.db.sqlite.close();
+});
+
+test("failed queue dispatch leaves no staged HTTP result and releases the refresh for retry", async () => {
+  const f = fixture({ scheduledEnabled: false, split: true });
+  const initial = await f.refresh();
+  f.step("dispatch-error");
+  const failed = await f.read("?refresh=1");
+  assert.equal(failed.refreshQueued, undefined);
+  assert.equal(failed.cache.state, "error");
+  assert.equal(failed.cache.updatedAt, initial.updatedAt);
+  assert.equal(f.catalogCalls.length, 1);
+  assert.equal(f.db.sqlite.prepare("SELECT count(*) AS total FROM sync_snapshots WHERE cache_key LIKE 'private-products-stage:%'").get().total, 0);
+  f.step("success");
+  assert.equal((await f.read("?refresh=1")).refreshQueued, true);
+  await f.deliver();
+  assert.equal((await f.read()).cache.state, "fresh");
+  f.db.sqlite.close();
+});
+
+test("an in-flight serial job still hands off each stage after a deployment", async () => {
+  const f = fixture({ scheduledEnabled: false, split: true });
+  const token = await f.load("@/lib/refresh-control").acquireRefresh(f.db, "test-user");
+  await f.load("@/lib/private-sync/queued-refresh").enqueueSplitRefresh(f.db, f.queue, { userId: "test-user", token, trigger: "manual", attempt: 1 });
+  const [{ body: serialJob }] = f.jobs.splice(0);
+  delete serialJob.parallel;
+  await f.deliver(serialJob);
+  assert.deepEqual(f.jobs.map(({ body }) => body.group), ["exchanges"]);
+  await f.deliver();
+  assert.deepEqual(f.jobs.map(({ body }) => body.group), ["wallets"]);
+  await f.deliver();
+  assert.equal((await f.read()).cache.state, "fresh");
+  assert.equal(f.catalogCalls.length, 1);
   f.db.sqlite.close();
 });
 
@@ -205,7 +300,7 @@ test("an opening without saved data stays in loading state until the queued resu
   assert.equal(accepted.cache.updatedAt, null);
   assert.deepEqual(accepted.products, []);
   assert.equal((await f.read()).dailyRefresh.completed, false);
-  for (let i = 0; i < 3; i++) await f.deliver();
+  await f.deliver();
   const result = await f.read();
   assert.equal(result.cache.state, "fresh");
   assert.equal(result.dailyRefresh.completed, true);
@@ -218,10 +313,9 @@ test("a credential change invalidates the queued stages before any further reads
   const initial = await f.refresh();
   f.step("partial");
   await f.read("?refresh=1");
-  await f.deliver();
   const { supersedeRefreshForCredentialChange } = f.load("@/lib/refresh-control");
   const replacement = await supersedeRefreshForCredentialChange(f.db, "test-user");
-  await f.deliver();
+  await Promise.all(f.jobs.splice(0).map(({ body }) => f.deliver(body)));
   assert.equal(f.jobs.length, 0);
   assert.equal(f.record().updated_at, initial.updatedAt);
   assert.equal(f.catalogCalls.length, 1);
