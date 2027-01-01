@@ -6,6 +6,7 @@ import { moduleLoader } from "./helpers/load-ts.mjs";
 
 const { formatStartupRequestTiming } = moduleLoader()("@/lib/startup-timing-format");
 const { coinbaseLendingRemainingCapacity } = moduleLoader()("@/lib/opportunity-policy");
+const { fetchBrowserRefresh, browserRefreshIdHeader, browserRefreshGroupHeader, browserRefreshResultHeader } = moduleLoader()("@/lib/browser-refresh");
 
 // Exercise the actual refresh and PUT-body construction inside Dashboard,
 // with React state setters and network boundaries replaced by test doubles.
@@ -22,6 +23,8 @@ const code = ts.transpileModule(functions.join("\n"), { compilerOptions: { targe
 function createRefresh(deps) {
   const bindings = {
     previewThresholdQuery: () => "",
+    localPreview: true,
+    fetchBrowserRefresh,
     minimumOpportunityApr: 6,
     queuedRefresh: false,
     coinbaseLendingRemainingCapacity,
@@ -35,10 +38,11 @@ function createRefresh(deps) {
   return new Function(...Object.keys(bindings), `${code}; return refreshRates;`)(...Object.values(bindings));
 }
 
-test("daily opening and manual refresh use POST; ordinary cache polling stays GET", async () => {
-  const requests = [], methods = [];
+test("daily opening and manual refresh use two POSTs with one run ID; ordinary cache polling stays GET", async () => {
+  const requests = [];
+  let dailyAttempt = 0;
   const deps = {
-    productsEndpoint: "/products", isDemo: false,
+    productsEndpoint: "/products", isDemo: false, localPreview: false,
     valueRefreshPreview: false, valueViewVersion: { current: 0 },
     lastProductRequestAtRef: { current: null },
     reportStartupDiagnostic: () => {},
@@ -46,13 +50,15 @@ test("daily opening and manual refresh use POST; ordinary cache polling stays GE
     dailyRefreshPendingRef: { current: true }, refreshInFlightRef: { current: false }, productRequestGenerationRef: { current: 0 },
     hiddenProductIdsRef: { current: [] },
     fetch: async (url, options) => {
-      requests.push(url);
-      methods.push(options?.method ?? "GET");
-      return { ok: true, json: async () => ({
-        dailyRefreshPending: requests.length === 1,
+      const group = options.headers?.[browserRefreshGroupHeader];
+      requests.push([url, options.method, group, options.headers?.[browserRefreshIdHeader]]);
+      if (group === "background") return new Response(null, { status: 204 });
+      const waiting = url.endsWith("visit=1") && ++dailyAttempt === 1;
+      return Response.json({
+        dailyRefreshPending: waiting,
         products: [], rates: [], holdingUpdates: {},
-        cache: { state: requests.length === 1 ? "syncing" : "fresh" },
-      }) };
+        cache: { state: waiting ? "syncing" : "fresh" },
+      }, { headers: group ? { [browserRefreshResultHeader]: "1" } : {} });
     },
   };
   const refresh = createRefresh(deps);
@@ -60,9 +66,27 @@ test("daily opening and manual refresh use POST; ordinary cache polling stays GE
   assert.equal(await refresh({}, { silent: true }), true);
   assert.equal(await refresh({}, { silent: true }), true);
   assert.equal(await refresh({}, { manual: true }), true);
-  assert.deepEqual(requests, ["/products?visit=1", "/products?visit=1", "/products", "/products?refresh=1"]);
-  assert.deepEqual(methods, ["POST", "POST", "GET", "POST"]);
+  assert.deepEqual(requests.map((request) => request.slice(0, 3)), [
+    ["/products?visit=1", "POST", "http"], ["/products?visit=1", "POST", "background"],
+    ["/products?visit=1", "POST", "http"], ["/products?visit=1", "POST", "background"],
+    ["/products", "GET", undefined],
+    ["/products?refresh=1", "POST", "http"], ["/products?refresh=1", "POST", "background"],
+  ]);
+  for (const index of [0, 2, 5]) assert.equal(requests[index][3], requests[index + 1][3]);
+  assert.equal(new Set([requests[0][3], requests[2][3], requests[5][3]]).size, 3);
   assert.equal(deps.dailyRefreshPendingRef.current, false);
+});
+
+test("a browser batch transport failure cancels an acknowledged unfinished round", async () => {
+  const calls = [];
+  await assert.rejects(fetchBrowserRefresh("/products?refresh=1", async (_url, options) => {
+    const group = options.headers[browserRefreshGroupHeader];
+    calls.push([group, options.headers[browserRefreshIdHeader]]);
+    if (group === "background") throw new Error("connection lost");
+    return new Response(null, { status: 204 });
+  }));
+  assert.deepEqual(calls.map(([group]) => group), ["http", "background", "cancel"]);
+  assert.equal(new Set(calls.map(([, id]) => id)).size, 1);
 });
 
 test("startup diagnostics distinguish a daily refresh request from a later cache poll", async () => {

@@ -1,4 +1,5 @@
 import type { D1Database } from "@cloudflare/workers-types";
+import type { BrowserRefreshGroup } from "@/lib/browser-refresh";
 import { loadCredentialsSettled } from "@/lib/credentials";
 import { getDatabase, isScheduledSyncEnabled } from "@/lib/db";
 import { COINBASE_LENDING_ACCOUNT_ID } from "@/lib/coinbase-lending-config";
@@ -9,7 +10,7 @@ import { prepareSyncAttempt, prepareSyncFailureRecord, privateCacheKey, SYNC_ATT
 import { loadWalletConfig } from "@/lib/wallet-config";
 import { refreshPrivateProductsCache } from "@/lib/private-sync/service";
 import { fetchPrivateSnapshotGroup, privateSnapshotKeys, type PrivateSnapshots } from "./snapshots";
-import { browserSyncGroups, loadAllStagedSnapshots, loadStagedSnapshot, prepareClaimSplitMerge, prepareDeleteStagedSnapshots, prepareFinishSplitSync, prepareSaveStagedSnapshot, syncGroups, type SyncGroup } from "./staged-snapshots";
+import { browserSyncGroups, loadAllStagedSnapshots, loadStagedSnapshot, prepareClaimBrowserGroup, prepareClaimSplitMerge, prepareDeleteStagedSnapshots, prepareFinishSplitSync, prepareSaveStagedSnapshot, syncGroups, type SyncGroup } from "./staged-snapshots";
 
 type SplitRefresh = {
   userId: string;
@@ -36,7 +37,40 @@ export async function enqueueSplitRefresh(db: D1Database, queue: Queue<SyncJob>,
   await queue.sendBatch(syncGroups.map((group) => ({ body: { ...job, group } })));
 }
 
-/** Read the HTTP group in the authenticated browser request that started the refresh. */
+/** Each browser group runs in its own HTTP invocation. The last to stage claims the commit. */
+export async function refreshBrowserGroup(db: D1Database, refresh: SplitRefresh, group: BrowserRefreshGroup, startedAt: number) {
+  const job: RefreshStage = {
+    ...refresh, group, type: "split-refresh", parallel: true,
+    runId: currentSyncRunId() ?? crypto.randomUUID(), expiresAt: startedAt + SYNC_ATTEMPT_WINDOW_MS,
+  };
+  const attemptedAt = new Date(startedAt).toISOString();
+  try {
+    const [, claimed] = await db.batch([
+      prepareRefreshCommitGuard(db, job.userId, job.token),
+      prepareClaimBrowserGroup(db, job.userId, job.token, group),
+    ]);
+    if (!claimed?.meta.changes) return undefined;
+    const ready = await stageRefreshGroup(db, job, { id: group, attempts: 1 }, Date.now());
+    if (!ready) return undefined;
+    // Register the attempt only once and after the two requests have passed the scheduling check.
+    await db.batch([
+      prepareRefreshCommitGuard(db, job.userId, job.token),
+      prepareSyncAttempt(db, job.userId, privateCacheKey, job.trigger === "manual", attemptedAt),
+    ]);
+    return await commitSplitRefresh(db, job);
+  } catch (error) {
+    syncDiagnostic("sync_group_failed", { group, errorKind: diagnosticErrorKind(error) }, true);
+    if (await ownsSplitRefresh(db, job)) await failSplitRefresh(db, job, attemptedAt);
+    else await prepareDeleteStagedSnapshots(db, job.userId, job.token).run();
+    throw error;
+  }
+}
+
+export async function cancelBrowserRefresh(db: D1Database, userId: string, token: string) {
+  await db.batch(prepareFinishSplitSync(db, userId, token));
+}
+
+/** Serve older open pages that still send a single refresh request. */
 export async function refreshWithQueue(db: D1Database, queue: Queue<SyncJob>, refresh: SplitRefresh) {
   const job = await beginSplitRefresh(db, refresh);
   const http: RefreshStage = { ...job, group: "http" };
@@ -142,6 +176,7 @@ async function stageRefreshGroup(db: D1Database, job: RefreshStage, delivery: { 
   if (saveStage && results[1]?.meta.changes) {
     syncDiagnostic("sync_group_saved", {
       group: job.group, durationMs: Date.now() - startedAt,
+      transport: delivery.timestamp ? "queue" : "http",
       ...(delivery.timestamp ? { queueWaitMs: Math.max(0, startedAt - delivery.timestamp.getTime()) } : {}),
     });
   }
@@ -165,16 +200,17 @@ async function commitSplitRefresh(db: D1Database, job: RefreshStage) {
     throw new Error("Staged refresh is incomplete");
   }
   const retry = job.trigger === "scheduled" && job.attempt === 1;
-  await refreshPrivateProductsCache(db, job.userId, {
+  return refreshPrivateProductsCache(db, job.userId, {
     snapshots: snapshots as PrivateSnapshots, leaseToken: job.token, trigger: job.trigger, dailyDay: job.dailyDay,
     scheduledAt: job.scheduledAt, attempt: job.attempt, runId: job.runId,
     acceptPartial: !retry, persistFailure: !retry, recordAttempt: false,
   });
 }
 
-async function failSplitRefresh(db: D1Database, job: SplitRefresh) {
+async function failSplitRefresh(db: D1Database, job: SplitRefresh, attemptedAt?: string) {
   await db.batch([
     prepareRefreshCommitGuard(db, job.userId, job.token),
+    ...(attemptedAt ? [prepareSyncAttempt(db, job.userId, privateCacheKey, job.trigger === "manual", attemptedAt)] : []),
     prepareSyncFailureRecord(db, job.userId, privateCacheKey, "产品和持仓数据更新失败"),
     ...(job.dailyDay ? [prepareDailyRefreshMarker(db, job.userId, job.token, job.dailyDay)] : []),
     ...prepareFinishSplitSync(db, job.userId, job.token, job.scheduledAt),
