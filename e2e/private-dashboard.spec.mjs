@@ -170,7 +170,7 @@ test("metric values align with the longest title in each row and reclaim space w
   await expect(cards.first()).toHaveCSS("padding-top", "20px");
   await expect(cards.first()).toHaveCSS("padding-bottom", "24px");
   const best = cards.nth(3).locator("p").first();
-  await expect(best).toHaveText("最佳 APR · Bybit Global");
+  await expect(best).toHaveText("最佳 APR");
   await best.evaluate((title) => { title.textContent = "最佳 APR · Binance Bahrain"; });
 
   const measure = () => cards.evaluateAll((items) => items.map((item) => {
@@ -250,6 +250,24 @@ test("metric titles show their explanations only on hover and do not pin them on
     await metrics.getByText("总持仓 · USDT", { exact: true }).hover();
     await expect(tooltip).toBeHidden();
   }
+});
+
+test("the best APR platform sits to the right of the number without wrapping the title", async ({ page }) => {
+  await page.setViewportSize({ width: 710, height: 842 });
+  await page.goto("/private?syncScenario=product-threshold");
+  const card = page.locator(".metric-item").filter({ has: page.getByText("最佳 APR", { exact: true }) });
+  const rate = card.locator(".metric-value");
+  const platform = card.locator(".metric-value-detail");
+  await expect(platform).toHaveText("Bybit Global");
+  await expect(platform).toHaveAttribute("title", "Bybit Global");
+  await expect(platform).toHaveCSS("font-size", "12px");
+  await expect(card.locator(":scope > p")).toHaveCSS("height", "16px");
+  await expect(rate).toHaveText("555.00%");
+  const numberBox = await rate.boundingBox();
+  const platformBox = await platform.boundingBox();
+  expect(platformBox.x - numberBox.x - numberBox.width).toBeCloseTo(8, 0);
+  expect(platformBox.y).toBeGreaterThan(numberBox.y);
+  expect(platformBox.y + platformBox.height).toBeLessThanOrEqual(numberBox.y + numberBox.height + 1);
 });
 
 test("dashed explanations open sooner than history and manual refresh, with the same close delay", async ({ page }) => {
@@ -609,7 +627,7 @@ test("the public USDGO view presents a missing best tier without a supplementary
   await page.goto("/?asset=USDGO");
   const bestTier = page.locator(".metric-item").filter({ has: page.getByText("最佳 APR", { exact: true }) });
   await expect(bestTier.locator(".metric-value")).toHaveText("—");
-  await expect(bestTier.locator(".metric-note")).toHaveCount(0);
+  await expect(bestTier.locator(".metric-value-detail")).toHaveCount(0);
 });
 
 test("signed-out demo shows two synthetic product changes without requesting private history", async ({ page }) => {
@@ -2569,7 +2587,7 @@ for (const viewport of [
     await expect(title).toHaveCSS("color", titleColor);
     await expect(title).toHaveCSS("text-decoration-color", titleColor);
     await title.hover();
-    await expect(page.getByRole("dialog", { name: "BTC 持仓" })).toHaveText("仅展示符合门槛的产品，了解更多");
+    await expect(page.getByRole("dialog", { name: "BTC 持仓" })).toHaveText("仅展示高于门槛（6%）、手动添加或有持仓的产品，了解更多");
     await expect(title).toHaveCSS("color", titleColor);
     await expect(title).toHaveCSS("text-decoration-color", titleColor);
     await expect(holdingsCard.getByRole("button", { name: "配置数据源" })).toHaveCount(0);
@@ -2916,7 +2934,7 @@ test("product threshold is available through the holdings hint and applies after
   await expect(boundary).toHaveCount(0);
   await title.hover();
   const hint = page.getByRole("dialog", { name: "USDT 持仓" });
-  await expect(hint).toContainText("仅展示符合门槛的产品，");
+  await expect(hint).toHaveText("仅展示高于门槛（6%）、手动添加或有持仓的产品，了解更多");
   await hint.getByRole("button", { name: "了解更多" }).click();
 
   const settings = page.getByRole("dialog", { name: "产品门槛设置" });
@@ -2935,11 +2953,11 @@ test("product threshold is available through the holdings hint and applies after
   await expect(settings.getByText("只有高于门槛的 API 活期或定期产品才会出现在持仓表格中；手动添加的产品不受该限制，有持仓的产品(USDC/USDT/UDSGO>0.01，BTC 不限最小持仓）不受该限制。", { exact: true })).toBeVisible();
   let releaseRefresh;
   const refreshGate = new Promise((resolve) => { releaseRefresh = resolve; });
-  await page.route("**/private/api/products?**", async (route) => {
-    const params = new URL(route.request().url()).searchParams;
-    if (route.request().method() === "POST" && params.get("productThreshold") === "5") await refreshGate;
+  await page.route((url) => url.pathname === "/private/api/products"
+    && url.searchParams.get("refresh") === "1" && url.searchParams.get("productThreshold") === "5", async (route) => {
+    await refreshGate;
     return route.continue();
-  });
+  }, { times: 1 });
   await threshold.fill("5");
   const notice = page.locator(".sync-notice");
   try {
@@ -2955,13 +2973,15 @@ test("product threshold is available through the holdings hint and applies after
   await expect(notice).toContainText("当前数据截至");
   await expect(boundary.locator(".status-chip-highlight")).toHaveText("5.00%");
   await expect(boundary.locator(".product-history-dot")).toHaveCount(0);
+  await title.hover();
+  await expect(hint).toHaveText("仅展示高于门槛（5%）、手动添加或有持仓的产品，了解更多");
   await page.getByText("剩余高息额度", { exact: true }).hover();
   await expect(page.getByRole("tooltip")).toHaveText("APR ≥ 5% 的各产品剩余额度");
   await page.getByRole("button", { name: "收益试算", exact: true }).click();
   const calculator = page.getByRole("dialog", { name: "新资金分配计算器" });
   await expect(calculator.getByRole("checkbox", { name: "APR ≥ 5%" })).toBeChecked();
 
-  await page.reload();
+  await page.reload({ waitUntil: "domcontentloaded" });
   await expect(boundary).toBeVisible();
   await page.getByLabel("更多操作").click();
   await page.getByRole("button", { name: "产品门槛设置" }).click();

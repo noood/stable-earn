@@ -319,6 +319,9 @@ input:focus-visible,
 }
 .metric-item-highlight { background: var(--surface-highlight); }
 .metric-value { margin-top: var(--space-control); font-weight: 600; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.metric-value-row { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; margin-top: var(--space-control); }
+.metric-value-row .metric-value { flex: none; margin-top: 0; white-space: nowrap; }
+.metric-value-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .metric-value-display { display: inline-flex; align-items: flex-start; vertical-align: top; white-space: nowrap; }
 .metric-digit { display: grid; grid-template-rows: 1lh; height: 1lh; overflow: hidden; }
 /* Size each slot with the real glyph, including the font's tabular width and tracking. */
@@ -497,6 +500,11 @@ details[open] > .popover-motion { opacity: 1; pointer-events: auto; }
 .progress-fill { height: 100%; border-radius: inherit; background: var(--brand-muted); }
 .asset-switch { position: relative; isolation: isolate; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; touch-action: pan-x; overscroll-behavior-x: contain; }
 .asset-switch::-webkit-scrollbar { display: none; }
+.asset-switch:is([data-fade-start], [data-fade-end]) {
+  mask-image: linear-gradient(to right, transparent, black var(--asset-fade-start, 0px), black calc(100% - var(--asset-fade-end, 0px)), transparent);
+}
+.asset-switch[data-fade-start] { --asset-fade-start: var(--space-4); }
+.asset-switch[data-fade-end] { --asset-fade-end: var(--space-4); }
 .asset-switch-slider,
 .asset-tab::before {
   position: absolute;

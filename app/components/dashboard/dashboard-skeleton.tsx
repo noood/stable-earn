@@ -10,7 +10,7 @@ export const metricLabels = {
   portfolioApr: "组合有效 APR",
   dailyIncome: (asset?: Asset | null) => asset ? `预计每日收益 · ${asset}` : "预计每日收益",
   bestApr: "最佳 APR",
-  tierOneOverflow: "超出首档",
+  tierOneOverflow: "超出高息额度",
 };
 
 export const metricDescriptions = {

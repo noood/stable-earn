@@ -266,7 +266,7 @@ function AssetSwitch({ asset, onChange }: { asset: Asset | null; onChange?: (ass
 
     const bounds = strip.getBoundingClientRect();
     const current = tab.getBoundingClientRect();
-    // Measure within the scrolling strip so the slider follows it without a scroll listener.
+    // Measure within the scrolling strip so the slider moves with the tabs.
     const left = current.left - bounds.left + strip.scrollLeft;
     slider.dataset.animate = String(animate);
     slider.style.transform = `translateX(${left}px)`;
@@ -297,15 +297,33 @@ function AssetSwitch({ asset, onChange }: { asset: Asset | null; onChange?: (ass
   useLayoutEffect(() => {
     const strip = stripRef.current;
     if (!strip) return;
-    const snapToSelected = () => positionSlider(false);
+    const tabs = strip.querySelectorAll<HTMLButtonElement>(".asset-tab");
+    const first = tabs[0];
+    const last = tabs[tabs.length - 1];
+    if (!first || !last) return;
+
+    const updateFade = () => {
+      const visibleLeft = strip.scrollLeft;
+      const visibleRight = visibleLeft + strip.clientWidth;
+      // Ignore fractional offsets and empty inset space outside the tabs.
+      strip.toggleAttribute("data-fade-start", visibleLeft > first.offsetLeft + 1);
+      strip.toggleAttribute("data-fade-end", visibleRight < last.offsetLeft + last.offsetWidth - 1);
+    };
+    const snapToSelected = () => {
+      positionSlider(false);
+      updateFade();
+    };
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(snapToSelected);
+    updateFade();
     observer?.observe(strip);
-    strip.querySelectorAll(".asset-tab").forEach((tab) => observer?.observe(tab));
+    tabs.forEach((tab) => observer?.observe(tab));
+    strip.addEventListener("scroll", updateFade, { passive: true });
     window.addEventListener("resize", snapToSelected);
     window.addEventListener("pageshow", snapToSelected);
     return () => {
       stopScrolling();
       observer?.disconnect();
+      strip.removeEventListener("scroll", updateFade);
       window.removeEventListener("resize", snapToSelected);
       window.removeEventListener("pageshow", snapToSelected);
     };

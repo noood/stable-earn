@@ -1,6 +1,8 @@
 import { expect, test as base, webkit } from "@playwright/test";
 
 const preview = "/private?syncScenario=value-refresh&previewAt=2026-10-06T10%3A00%3A00.000Z";
+const bestTitle = ".metrics-panel .metric-item:nth-child(4) > :first-child";
+const wrappedTitle = "最佳 APR · Binance Bahrain";
 const test = base.extend({
   layoutEngine: ["chromium", { option: true }],
   page: async ({ browser, baseURL, layoutEngine }, runFixture) => {
@@ -26,6 +28,18 @@ async function open(page) {
   await page.goto(preview);
   await expect(page.locator(".metric-item-highlight .metric-value")).toHaveText("325.00");
   await page.evaluate(() => document.fonts.ready);
+  // Platform names now appear beside the rate. Simulate a longer title to
+  // keep exercising the shared title-height transition.
+  await page.locator(bestTitle).evaluate((element, text) => {
+    element.textContent = text;
+    return new Promise((resolve) => {
+      const observer = new ResizeObserver(() => {
+        observer.disconnect();
+        resolve();
+      });
+      observer.observe(element);
+    });
+  }, wrappedTitle);
   expect(await page.evaluate(() => window.metricLayouts.length)).toBe(0);
 }
 
@@ -42,7 +56,10 @@ async function measure(page) {
 }
 
 async function refresh(page, target) {
-  await page.getByRole("button", { name: "模拟刷新", exact: true }).click();
+  await page.getByRole("button", { name: "模拟刷新", exact: true }).evaluate((button, { selector, title }) => {
+    document.querySelector(selector).textContent = title;
+    button.click();
+  }, { selector: bestTitle, title: target === "770.00" ? "最佳 APR" : wrappedTitle });
   await expect(page.locator(".metric-item-highlight .metric-value")).toHaveText(target);
 }
 

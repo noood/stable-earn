@@ -951,7 +951,8 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
         <Metric highlight label={metricLabels.totalHolding(asset)} value={preview ? formatAmount(preview.to) : metricValues.totalHolding} motion={motion("totalHolding")} />
         <Metric label={metricLabels.portfolioApr} description={metricDescriptions.portfolioApr} value={metricValues.portfolioApr} motion={motion("portfolioApr")} />
         <Metric label={metricLabels.dailyIncome(asset)} description={metricDescriptions.dailyIncome} value={metricValues.dailyIncome} motion={motion("dailyIncome")} />
-        <Metric label={!dataBlocked && bestProduct ? `${metricLabels.bestApr} · ${accountName(bestProduct.accountId)}` : metricLabels.bestApr} value={metricValues.bestApr} motion={motion("bestApr")} />
+        <Metric label={metricLabels.bestApr} value={metricValues.bestApr}
+          valueDetail={!dataBlocked && bestProduct ? accountName(bestProduct.accountId) : undefined} motion={motion("bestApr")} />
         <Metric label={remainingHighYieldLabel} description={metricDescriptions.highYieldLeft(productThreshold)} value={metricValues.highYieldLeft} motion={motion("highYieldLeft")} />
         <Metric label={metricLabels.tierOneOverflow} value={metricValues.tierOneOverflow} motion={motion("tierOneOverflow")} valueTone={!dataBlocked && tierOneOverflow > 0 ? "danger" : "default"} />
       </>}
@@ -1130,7 +1131,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
           tableBusy={initialLoading}
           title={<h2 className="table-toolbar-title"><InfoTooltip trigger="text" label={`${asset} 持仓`}
             action={{ label: "了解更多", onActivate: openProductThresholdSettings }}>
-            仅展示符合门槛的产品，
+            {`仅展示高于门槛（${productThreshold}%）、手动添加或有持仓的产品，`}
           </InfoTooltip></h2>}
           actions={
             <>

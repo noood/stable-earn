@@ -198,7 +198,8 @@ test("BGW direct APR is consistent in the row, portfolio and daily estimate", as
   await expect(metric("总持仓 · USDC")).toHaveText("10,000.00");
   await expect(metric("组合有效 APR")).toHaveText("6.72%");
   await expect(metric("预计每日收益 · USDC")).toHaveText("1.84");
-  await expect(metric("最佳 APR · Bitget Wallet")).toHaveText("6.72%");
+  await expect(metric("最佳 APR")).toHaveText("6.72%");
+  await expect(page.locator(".metrics-panel .metric-value-detail")).toHaveText("Bitget Wallet");
   await expect(metric("剩余高息额度")).toHaveText("不限");
   await expect(page.locator(".metrics-panel")).not.toContainText("APY");
 });
