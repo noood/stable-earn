@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import { BrandIllustration } from "@/app/components/brand";
 import { AssetIcon, remainingHighYieldLabel } from "@/app/components/dashboard/dashboard-frame";
 import { HoldingInput, InlineSelect } from "@/app/components/dashboard/product-inputs";
 import { ProductTierSummary } from "@/app/components/dashboard/product-row";
@@ -67,8 +68,8 @@ function YieldCalculatorContents({ initialAsset, productThreshold, products, hol
   const formatBudget = (value: number) => `${asset === "USD" ? "USD " : ""}${formatAmount(value)}`;
   const hasAvailableCapacity = result.available > 0;
   const totalAvailable = result.available === Infinity ? "不限额" : formatBudget(result.available);
-  const emptyMessage = !hasAvailableCapacity ? `${asset} 没有符合条件的${highYieldOnly ? "高息额度" : "可分配额度"}`
-    : amount <= 0 ? "输入金额后，按照年化利率从高到低分配金额。"
+  const emptyMessage = !hasAvailableCapacity ? `没有符合条件的 ${asset} 额度`
+    : amount <= 0 ? "输入金额，按利率从高到低分配给有额度的产品"
     : "待投入金额低于最低申购额";
   const prefilledAmount = filledFromOverflow ? formatAmount(amount).replaceAll(",", "") : undefined;
 
@@ -121,7 +122,7 @@ function YieldCalculatorContents({ initialAsset, productThreshold, products, hol
           <table className="yield-allocation-table" aria-label="分配明细">
             <thead><tr><th scope="col">平台与产品类型</th><th scope="col">产品信息</th><th scope="col">分配金额</th></tr></thead>
             <tbody>
-              {result.allocations.length === 0 && <tr><td colSpan={3} className="yield-table-empty type-body font-semibold text-muted">{emptyMessage}</td></tr>}
+              {result.allocations.length === 0 && <tr><td colSpan={3} className="yield-table-empty type-body font-semibold text-muted">{!hasAvailableCapacity && <BrandIllustration />}{emptyMessage}</td></tr>}
               {result.allocations.map(({ product, amount: placed, dailyIncome }) => {
                 const account = accounts.find((account) => account.id === product.accountId);
                 return <tr key={product.id}>

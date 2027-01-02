@@ -37,14 +37,14 @@ export function localPrivateProductsPreview(now = new Date(), apiDatesPreview = 
     previewRate("bn-g-usdc", [[0, 200, 5.8], [200, null, 2.2]], freshAt, "Binance Global 官方账户 API"),
     previewRate("by-g-usdc", [[0, 300, 4.2]], freshAt, "Bybit Global 官方公开 API", { rateCoverage: "base_only" }),
     previewRate("by-eu-usdt", [[0, null, 5.2]], freshAt, "Bybit EU 官方公开 API"),
-    previewRate("by-g-usdt-short-fixed", [[0, null, 8.8]], freshAt, "Bybit Global 官方固定期限 API", { productType: "fixed", termDays: 7, rateCoverage: "max_only" }),
-    previewRate("by-g-btc-3d", [[0, 1, 6.4]], freshAt, "Bybit Global 官方固定期限 API", { productType: "fixed", termDays: 3 }),
+    previewRate("by-g-usdt-short-fixed", [[0, null, 8.8]], freshAt, "Bybit Global 官方固定期限 API", { productType: "fixed", termDays: 7, rateCoverage: "max_only", rateUnit: "APY" }),
+    previewRate("by-g-btc-3d", [[0, 1, 6.4]], freshAt, "Bybit Global 官方固定期限 API", { productType: "fixed", termDays: 3, rateUnit: "APY" }),
     // Bitget returns two distinct flexible offers for the same coin. This
     // preview keeps the 300 USDT position on the 0–300 offer and leaves the
     // 0–100000 promotion empty, matching the production regression case.
-    previewRate("bg-usdt-simple", [[0, 300, 8.06], [300, null, 1.3]], freshAt, "Bitget 官方账户产品 API"),
-    previewRate("bg-usdt-promo", [[0, 100000, 10]], freshAt, "Bitget 官方账户产品 API"),
-    previewRate("bg-usdc", [[0, 300, 5.8], [300, null, 1.75]], cachedAt, "Bitget 官方账户 API"),
+    previewRate("bg-usdt-simple", [[0, 300, 8.06], [300, null, 1.3]], freshAt, "Bitget 官方账户产品 API", { rateUnit: "APY" }),
+    previewRate("bg-usdt-promo", [[0, 100000, 10]], freshAt, "Bitget 官方账户产品 API", { rateUnit: "APY" }),
+    previewRate("bg-usdc", [[0, 300, 5.8], [300, null, 1.75]], cachedAt, "Bitget 官方账户 API", { rateUnit: "APY" }),
   ];
   // Two identical Bybit products exercise the same missing purchase-date rule
   // with different holding sources: one is read-only from API and one is
@@ -682,12 +682,16 @@ function previewRate(
   tiers: Array<[number, number | null, number]>,
   fetchedAt: string,
   sourceLabel: string,
-  facts: { productType?: "flexible" | "fixed"; termDays?: number; rateCoverage?: Product["rateCoverage"] } = {},
+  facts: Partial<Pick<Product, "productType" | "termDays" | "rateCoverage" | "rateUnit">> = {},
 ) {
   return {
     productId,
     apr: tiers[0]?.[2] ?? 0,
-    tiers: tiers.map(([min, max, apr]) => ({ min, max, apr, ...(max === null ? { maxStatus: "unlimited" as const } : {}) })),
+    tiers: tiers.map(([min, max, apr]) => ({
+      min, max, apr, ...(max === null ? { maxStatus: "unlimited" as const } : {}),
+      // Derive a synthetic quote from the scenario's APR to keep the amounts and thresholds stable.
+      ...(facts.rateUnit === "APY" ? { apy: Math.expm1(365 * Math.log1p(apr / 36500)) * 100 } : {}),
+    })),
     fetchedAt,
     sourceLabel,
     ...facts,
@@ -704,6 +708,7 @@ function previewProduct(id: string, rate?: ReturnType<typeof previewRate>, patch
       tiers: rate.tiers?.map((tier, index) => ({ ...tier, id: `${id}-tier-${index}` })),
       rateCoverage: rate.rateCoverage ?? (rate.tiers ? "complete" as const : base.rateCoverage),
       source: { kind: "live" as const, label: rate.sourceLabel, fetchedAt: rate.fetchedAt },
+      rateUnit: rate.rateUnit,
       productType: rate.productType ?? base.productType,
       termDays: rate.termDays ?? base.termDays,
     } : {}),
@@ -719,6 +724,7 @@ function previewBitgetPromoProduct(rate: ReturnType<typeof previewRate>) {
     externalProductId: "bg-usdt-promo",
     identityKey: "bg-usdt-simple:bg-usdt-promo",
     tiers: rate.tiers?.map((tier, index) => ({ ...tier, id: `bg-usdt-promo-tier-${index}` })) ?? base.tiers,
+    rateUnit: rate.rateUnit,
     source: { kind: "live" as const, label: rate.sourceLabel, fetchedAt: rate.fetchedAt },
     rateCoverage: "complete" as const,
     productDataMode: "api" as const,

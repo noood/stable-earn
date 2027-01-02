@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { LoadingIcon } from "../loading-icon";
-import { BrandLockup } from "../brand";
+import { BrandIllustration, BrandLockup } from "../brand";
 import { readMotionDuration } from "../css-time";
 import { InfoTooltip } from "../info-tooltip";
 import { assets, type Asset } from "@/lib/domain";
@@ -216,8 +216,16 @@ export function DashboardProductTableSection({
   </section>;
 }
 
-export function ProductTableEmptyState({ message = "吸引人的稳定理财尚未出现！" }: { message?: ReactNode }) {
-  return <div className="empty-product-state"><p className="text-muted type-label font-semibold">{message}</p></div>;
+/** 读取或更新失败的固定句式：红字说明原因，接可点的恢复动作。顶部提示与持仓表共用。 */
+export function FailureMessage({ label, action }: { label: string; action: ReactNode }) {
+  return <><span className="text-danger">{label}，</span>{action}。</>;
+}
+
+export function ProductTableEmptyState({ failure }: { failure?: { label: string; action: ReactNode } }) {
+  return <div className="empty-product-state">
+    <BrandIllustration tone={failure ? "failure" : "empty"} />
+    <p className="text-muted type-label font-semibold">{failure ? <FailureMessage {...failure} /> : "高息理财尚未出现"}</p>
+  </div>;
 }
 
 function scrollAssetStrip(strip: HTMLDivElement, target: number, transition: Animation | undefined) {

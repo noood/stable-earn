@@ -8,7 +8,8 @@ import { ProductRow, overflowFromFirstTier, formatSyncDateTime, type ManualProdu
 import type { ProductHistoryPage } from "@/app/components/product-history";
 import { ActionButton, Metric, MetricsPanel, ModalFrame } from "@/app/components/ui";
 import { DashboardMetricsSkeleton, ProductTableSkeletonRows, metricDescriptions, metricLabels } from "@/app/components/dashboard/dashboard-skeleton";
-import { DashboardFooter, DashboardPageFrame, DashboardProductTableSection, DashboardSyncNotice, NavigationCalculatorButton, NavigationMoreIcon, NavigationRefreshIcon, ProductTableEmptyState, remainingHighYieldLabel } from "@/app/components/dashboard/dashboard-frame";
+import { DashboardFooter, DashboardPageFrame, DashboardProductTableSection, DashboardSyncNotice, FailureMessage, NavigationCalculatorButton, NavigationMoreIcon, NavigationRefreshIcon, ProductTableEmptyState, remainingHighYieldLabel } from "@/app/components/dashboard/dashboard-frame";
+import { readSavedProductThreshold, useThresholdApply } from "@/app/components/dashboard/use-threshold-apply";
 import { ProductThresholdSettings } from "@/app/components/dashboard/product-threshold-settings";
 import { YieldCalculator } from "@/app/components/dashboard/yield-calculator";
 import { MetricMotionLab, type MetricLabRun } from "@/app/components/dashboard/metric-motion-lab";
@@ -23,7 +24,7 @@ import { applyProductOverride, manualFirstTierIsUnlimited, productOverrideForSav
 import { productInformationIssueLabel, productInformationIssues, productParticipatesInInterest } from "@/lib/product-status";
 import { displayProductKind, productKindLabel } from "@/lib/product-kind";
 import type { ApiFieldNotice } from "@/lib/live-rates";
-import { completedDataSummary, dashboardReadState, scheduledRefreshPending, serverReadFailureMessage, syncFailureSummary } from "@/lib/sync-notice";
+import { completedDataSummary, dashboardReadState, noticeFailureText, scheduledRefreshPending, serverReadFailureMessage, syncFailureSummary, wholeSyncFailureSummary } from "@/lib/sync-notice";
 import { publicDemoChangeEvents, publicDemoHoldings, publicDemoOverrides, publicDemoProducts } from "@/lib/public-demo";
 import { accounts } from "@/lib/seed-data";
 import { bestAvailableFirstTierProduct, coinbaseLendingRemainingCapacity, minimumOpportunityApr, productCanOfferYield, productHasKnownCapacity, totalHighYieldRemaining } from "@/lib/opportunity-policy";
@@ -138,9 +139,9 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   // state empty so a new account never briefly falls back to the global seed
   // directory while its catalogue is loading.
   const [products, setProducts] = useState(() => isDemo ? publicDemoProducts : []);
-  const [productThreshold, setProductThreshold] = useState(minimumOpportunityApr);
+  const [appliedProductThreshold, setAppliedProductThreshold] = useState<number>();
+  const productThreshold = appliedProductThreshold ?? minimumOpportunityApr;
   const [savedProductThreshold, setSavedProductThreshold] = useState<number>();
-  const [pendingProductThreshold, setPendingProductThreshold] = useState<number>();
   const [thresholdSettings, setThresholdSettings] = useState({ open: false, openingId: 0 });
   const [manualProducts, setManualProducts] = useState<Product[]>([]);
   const [holdings, setHoldings] = useState<HoldingMap>(isDemo ? publicDemoHoldings : emptyHoldings);
@@ -190,6 +191,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   const [clock, setClock] = useState(() => Date.now());
   const dailyRefreshPendingRef = useRef(!isDemo && !localPreview);
   const refreshInFlightRef = useRef(false);
+  const [refreshCount, setRefreshCount] = useState(0);
   const productRequestGenerationRef = useRef(0);
   const lastProductRequestAtRef = useRef<number | null>(null);
   const manualRefreshInFlightRef = useRef(false);
@@ -530,9 +532,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
         nextProducts, data.holdingUpdates ?? {},
         (product) => data.holdingSyncStates?.[product.id] === "synced" && !data.holdingFallbacks?.[product.id],
       ));
-      const appliedThreshold = data.productThreshold ?? minimumOpportunityApr;
-      setProductThreshold(appliedThreshold);
-      setPendingProductThreshold((pending) => pending === appliedThreshold ? undefined : pending);
+      setAppliedProductThreshold(data.productThreshold ?? minimumOpportunityApr);
       const positivePositionIds = new Set((data.holdingPositions ?? [])
         .filter((position) => Number(position.amount) > 0)
         .map((position) => position.productId));
@@ -590,6 +590,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     } finally {
       if (generation === productRequestGenerationRef.current) {
         refreshInFlightRef.current = false;
+        setRefreshCount((count) => count + 1);
         setRefreshingExchange(false);
         if (!options?.silent) setLoading(false);
       }
@@ -826,7 +827,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
           overrideProductIds,
           manualProductIds,
           deletedManualProductIds,
-        }, undefined, pendingProductThreshold ?? productThreshold), ...current]);
+        }, undefined, savedProductThreshold ?? productThreshold), ...current]);
       }
       setEditing(false);
     }
@@ -915,6 +916,19 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     personalReady: holdingsReady, personalError: personalDataError,
     productReady: productSnapshotReady, productReadFailed: pageReadFailed, lastUpdated,
   });
+  const thresholdApply = useThresholdApply({
+    saved: savedProductThreshold,
+    applied: appliedProductThreshold,
+    updating,
+    paused: editing || savingHoldings || personalDataLoading || manualRefreshInProgress,
+    blocked: dataBlocked,
+    refreshCount,
+    isRefreshing: () => refreshInFlightRef.current,
+    readSaved: () => readSavedProductThreshold(localPreview),
+    onSavedRead: setSavedProductThreshold,
+    refresh: () => void refreshRates(holdingsRef.current, { manual: true, settingsChanged: true }),
+  });
+  const thresholdNotApplied = thresholdApply.status === "failed";
   const metricValues: DashboardMetricTexts = {
     totalHolding: dataBlocked ? "—" : formatAmount(totalHolding),
     portfolioApr: dataBlocked ? "—" : `${portfolioApr.toFixed(2)}%`,
@@ -1011,14 +1025,21 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
   const currentDataSummary = isDemo || dataBlocked || updating
     ? ""
     : lastUpdated
-      ? completedDataSummary(formatSyncDateTime(lastUpdated), { scheduledRefreshFailed, scheduledSyncDisabled, nextRefresh: automaticRefreshSummary, hasSyncFailure: hasTopNotice })
-      : localPreview
-        ? hasSyncFailure ? "暂无成功测试数据，" : "暂无成功测试数据。"
-        : scheduledRefreshFailed ? "" : hasSyncFailure ? "暂无成功数据，" : "暂无成功数据。";
+      ? completedDataSummary(formatSyncDateTime(lastUpdated), { scheduledRefreshFailed, scheduledSyncDisabled, nextRefresh: automaticRefreshSummary, hasSyncFailure: hasTopNotice || thresholdNotApplied })
+      : hasTopNotice || thresholdNotApplied || scheduledRefreshFailed ? ""
+        : localPreview ? "暂无成功测试数据。" : "暂无成功数据。";
   const failureSummary = syncFailureSummary(syncFailures, configuredWalletChains);
+  const noticeFailure = updating ? "" : noticeFailureText({
+    scheduledFailure: scheduledRefreshFailed ? scheduledFailureLabel : "",
+    thresholdNotApplied,
+    syncFailure: !scheduledRefreshFailed && hasSyncFailure ? failureSummary : "",
+    missingFields: uniqueMissingApiFieldNotices,
+  });
+  // 整次更新失败且表格里没有缓存产品时，空表显示失败而不是“尚未出现”。
+  const updateFailed = hasSyncFailure && failureSummary === wholeSyncFailureSummary;
   const retrySavedData = dataBlocked || !holdingsReady;
   const refreshDisabled = savingHoldings || updating || personalDataLoading || manualRefreshInProgress;
-  const showSyncFailureRefresh = !updating && (hasTopNotice || scheduledRefreshFailed);
+  const showSyncFailureRefresh = !updating && (hasTopNotice || scheduledRefreshFailed || thresholdNotApplied);
   const refreshAfterSave = editConfirmation?.kind === "refresh";
   const calculatorDisabledReason = dataBlocked ? "服务器读取失败"
     : initialLoading ? "数据首次加载中" : savingHoldings ? "正在保存持仓" : undefined;
@@ -1083,22 +1104,17 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
     showThresholdSettings();
   }
 
-  const thresholdPending = pendingProductThreshold !== undefined && pendingProductThreshold !== productThreshold;
-  const refreshPrompt = thresholdPending
-    ? <>已保存 {pendingProductThreshold}% 的产品门槛，数据刷新后生效。<ActionButton variant="text-inline" disabled={refreshDisabled} onClick={handleManualRefresh}>刷新数据</ActionButton></>
-    : <>请<ActionButton variant="text-inline" disabled={refreshDisabled} onClick={handleManualRefresh}>手动刷新</ActionButton>。</>;
+  const thresholdPending = thresholdApply.status !== undefined;
+  const refreshAction = <ActionButton variant="text-inline" disabled={refreshDisabled} onClick={handleManualRefresh}>请手动刷新</ActionButton>;
 
   function applyProductThreshold(threshold: number) {
     setSavedProductThreshold(threshold);
-    setPendingProductThreshold(threshold === productThreshold ? undefined : threshold);
     closeThresholdSettings();
-    if (threshold !== productThreshold && !refreshDisabled) {
-      void refreshRates(holdingsRef.current, { manual: true, settingsChanged: true });
-    }
+    thresholdApply.onSave(threshold, threshold !== productThreshold && !refreshDisabled && !refreshInFlightRef.current);
   }
   const calculatorButton = <NavigationCalculatorButton editing={editing} disabledReason={calculatorDisabledReason} onOpen={openCalculator} />;
   const thresholdSettingsAfterSave = editConfirmation?.kind === "product-threshold";
-  const editAction = thresholdSettingsAfterSave ? "修改产品门槛" : refreshAfterSave ? "手动刷新" : "切换币种";
+  const editAction = thresholdSettingsAfterSave ? "修改利率门槛" : refreshAfterSave ? "手动刷新" : "切换币种";
   const editActionLabel = thresholdSettingsAfterSave ? "保存并继续" : refreshAfterSave ? "保存并刷新" : "保存并离开";
 
   return (
@@ -1132,14 +1148,12 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
           {isDemo
             ? <p className="sync-notice-message text-secondary">以下均为演示数据，<ActionButton variant="text-inline" onClick={openPrivateDashboard}>登录</ActionButton>可同步私人数据。</p>
             : dataBlocked
-            ? <p className="sync-notice-message"><span className="text-danger">{serverReadFailureMessage}</span>{refreshPrompt}</p>
+            ? <p className="sync-notice-message text-secondary"><FailureMessage label={serverReadFailureMessage} action={refreshAction} /></p>
             : <p className="sync-notice-message text-secondary">
               <span>{currentDataSummary}</span>
-              {updating && (thresholdPending ? "新的产品门槛正在生效，数据即将更新..." : "今日数据正在更新中...")}
-              {scheduledRefreshFailed && <span className="text-danger">{scheduledFailureLabel}</span>}
-              {!updating && !scheduledRefreshFailed && hasSyncFailure && <span className="text-danger">{failureSummary}</span>}
-              {!updating && uniqueMissingApiFieldNotices.length > 0 && <span className="text-danger">{(hasSyncFailure || scheduledRefreshFailed) && "，"}{uniqueMissingApiFieldNotices.join("，")}</span>}
-              {!updating && (showSyncFailureRefresh || thresholdPending) && <>{showSyncFailureRefresh && "。"}{refreshPrompt}</>}
+              {updating && (thresholdPending ? "新的利率门槛正在生效，数据即将更新..." : "今日数据正在更新中...")}
+              {noticeFailure && <span className="text-danger">{noticeFailure}</span>}
+              {showSyncFailureRefresh && <>。{refreshAction}。</>}
             </p>}
         </DashboardSyncNotice>}
         <MetricMotionLab scope={`${asset}:${editing}:${Object.values(metricValues).join("|")}`} total={metricValues.totalHolding} disabled={initialLoading || dataBlocked}>
@@ -1174,7 +1188,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
           }
           notice={holdingSaveError && !editConfirmation?.open && <div className="table-error-panel error-panel type-caption font-normal">{holdingSaveErrorMessage}</div>}
         >
-          {dataBlocked ? <tr><td colSpan={5}><ProductTableEmptyState message={serverReadFailureMessage} /></td></tr> : initialLoading ? <ProductTableSkeletonRows /> : assetProducts.length > 0 ? assetProducts.map((listedProduct) => {
+          {dataBlocked ? <tr><td colSpan={5}><ProductTableEmptyState failure={{ label: serverReadFailureMessage, action: refreshAction }} /></td></tr> : initialLoading ? <ProductTableSkeletonRows /> : assetProducts.length > 0 ? assetProducts.map((listedProduct) => {
             const baseProduct = activeBaseProducts.find((product) => product.id === listedProduct.id) ?? listedProduct;
             const manualSettings = activeOverrides[listedProduct.id];
             // Manual/API is a product property, not an ID naming convention.
@@ -1211,7 +1225,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
               setChangeEvents((current) => current.map((event) => event.productId === listedProduct.id
                 && event.attention && !event.readAt && readIds.has(event.id) ? { ...event, readAt } : event));
             }} onHoldingChange={(value) => setDraftHoldings((current) => ({ ...current, [listedProduct.id]: value }))} onOverrideChange={(patch) => updateDraftOverride(listedProduct.id, patch)} onManualProductChange={(patch) => updateDraftManualProduct(listedProduct.id, patch)} onDelete={() => setProductRemoval({ productId: listedProduct.id, manual: isManualProduct, open: true })} />;
-          }) : <tr><td colSpan={5}><ProductTableEmptyState /></td></tr>}
+          }) : <tr><td colSpan={5}><ProductTableEmptyState failure={updateFailed ? { label: "数据更新失败", action: refreshAction } : undefined} /></td></tr>}
         </DashboardProductTableSection>
 
         <DashboardFooter />
@@ -1255,6 +1269,7 @@ export function Dashboard({ mode, localPreview = false, initialAsset }: { mode: 
         savedThreshold={savedProductThreshold} onRead={setSavedProductThreshold} onSaved={applyProductThreshold}
         readingAccount={personalDataLoading || (!holdingsReady && !personalDataError && openingLoading)}
         activeThreshold={productThreshold} localPreview={localPreview}
+        applyStatus={thresholdApply.status} refreshAction={refreshAction}
         readOnly={isDemo} />
       <YieldCalculator productThreshold={productThreshold} open={calculator.open} openingId={calculator.openingId} initialAsset={asset} products={orderedProducts} holdings={activeHoldings} isHoldingKnown={holdingIsKnown}
         overrides={activeOverrides} holdingTimingByProduct={holdingTimingByProduct} rateFallbacks={rateFallbacks}

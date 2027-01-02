@@ -28,7 +28,7 @@ test("legacy APY quotes are converted once and do not create a rate change", () 
   assert.equal(normalizeStoredLiveRate(normalized), normalized);
   const display = rateHeadlineFor(normalizeStoredProductRate(oldProduct));
   assert.equal(display.value, "4.16%");
-  assert.equal(display.conversion, "平台返回 4.25% APY，按照日复利折算为 4.16% APR");
+  assert.equal(display.conversion, "平台返回 4.25% APY，按日复利\n折算为 4.16% APR");
   assert.equal(rateHeadlineFor({ ...oldProduct, productType: "flexible" }).conversion, undefined);
   const { buildSyncChangeEvents } = load("@/lib/product-change-events");
   assert.deepEqual(buildSyncChangeEvents({ rates: [legacy] }, { rates: [normalized] }, "定时刷新"), []);
@@ -54,7 +54,7 @@ test("overflow wording follows occupied later tiers and finite product limits", 
 
 test("an official maximum needs a usable APR, including an explicitly reported zero", () => {
   const maximum = product({ rateCoverage: "max_only", tiers: [] });
-  const missing = { label: "官网最高", value: "年化利率未获取" };
+  const missing = { label: "官网最高", value: "利率未获取" };
   assert.deepEqual(rateHeadlineFor(maximum), missing);
   for (const apr of [undefined, null, "", "8.8", NaN, Infinity]) {
     assert.deepEqual(rateHeadlineFor({ ...maximum, tiers: [{ min: 0, max: 100, apr }] }), missing);
@@ -81,7 +81,7 @@ test("missing APR does not hide a confirmed quota in either source mode", () => 
     const incomplete = product({ productDataMode, rateCoverage: "unavailable", aprStatus: "unavailable", capacityStatus: "available",
       tiers: [{ id: "tier", min: 0, max: 300, apr: 0 }] });
     assert.equal(rateHeadlineFor(incomplete).label, "额度 0–300");
-    assert.equal(rateHeadlineFor(incomplete).value, productDataMode === "api" ? "年化利率未获取" : "利率待填写");
+    assert.equal(rateHeadlineFor(incomplete).value, productDataMode === "api" ? "利率未获取" : "利率待填写");
     assert.equal(productParticipatesInInterest(incomplete, 20), false);
   }
 });
@@ -89,7 +89,7 @@ test("missing APR does not hide a confirmed quota in either source mode", () => 
 test("both missing fields are named without converting either into zero or unlimited", () => {
   const incomplete = product({ rateCoverage: "unavailable", aprStatus: "unavailable", capacityStatus: "unavailable" });
   assert.deepEqual(productInformationIssues(incomplete), ["年化利率未获取", "首档额度未获取"]);
-  assert.equal(rateHeadlineFor(incomplete).value, "年化利率未获取");
+  assert.equal(rateHeadlineFor(incomplete).value, "利率未获取");
   assert.equal(productParticipatesInInterest(incomplete, 20), false);
 });
 

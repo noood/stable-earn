@@ -83,7 +83,7 @@ test("mobile WebKit opens settings, collapses an editor and retries stopped API 
     sources: [{ id: "bitget-global", label: "Bitget", configured: false, requiresPassphrase: true, syncDescription: "只读接口" }],
     manualSources: [],
   } }));
-  await page.route("**/private/api/wallet", (route) => route.fulfill({ json: { address: null } }));
+  await page.route((url) => url.pathname === "/private/api/wallet", (route) => route.fulfill({ json: { address: null } }));
   const errors = ["Bitget 凭证无法读取，API 检测未开始。请检查 API 配置。", "Bybit Global 请求超时，本次检测已停止。请稍后重试。"];
   let attempts = 0;
   await page.route("**/private/api/diagnostics/platform-capabilities", (route) => {

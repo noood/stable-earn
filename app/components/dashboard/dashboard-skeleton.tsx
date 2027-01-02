@@ -1,7 +1,7 @@
 "use client";
 
 import { ActionButton, Metric, MetricsPanel, MetricSkeleton, TableCell } from "@/app/components/ui";
-import { DashboardFooter, DashboardPageFrame, DashboardProductTableSection, DashboardSyncNotice, NavigationMenuPlaceholder, ProductTableEmptyState, remainingHighYieldLabel } from "@/app/components/dashboard/dashboard-frame";
+import { DashboardFooter, DashboardPageFrame, DashboardProductTableSection, DashboardSyncNotice, FailureMessage, NavigationMenuPlaceholder, ProductTableEmptyState, remainingHighYieldLabel } from "@/app/components/dashboard/dashboard-frame";
 import type { Asset } from "@/lib/domain";
 import { minimumOpportunityApr } from "@/lib/opportunity-policy";
 
@@ -15,7 +15,7 @@ export const metricLabels = {
 
 export const metricDescriptions = {
   portfolioApr: "预计每日收益 × 365 ÷ 参与收益计算的本金，是已经按照持仓加权后的年化单利。",
-  dailyIncome: "每个产品持仓乘以日利率再加总，APR 日利率等于年化利率除以 365，APY 则先折算成等效日利率。",
+  dailyIncome: "各档计息金额乘以对应日利率后加总。日利率为 APR（年化利率）÷ 365，或由 APY 按日复利折算。",
   highYieldLeft: (threshold = minimumOpportunityApr) => `年化利率 ≥ ${threshold}% 的各产品剩余额度`,
 };
 
@@ -70,7 +70,7 @@ export function DashboardModuleSkeleton({ asset = null, onAssetChange }: { asset
 export function DashboardModuleFailure({ asset = null, onAssetChange }: { asset?: Asset | null; onAssetChange?: (asset: Asset) => void }) {
   const reloadAction = (
     <ActionButton type="button" variant="text-inline" onClick={() => window.location.reload()}>
-      刷新页面
+      请刷新页面
     </ActionButton>
   );
 
@@ -78,7 +78,7 @@ export function DashboardModuleFailure({ asset = null, onAssetChange }: { asset?
     <DashboardPageFrame asset={asset} onAssetChange={onAssetChange} menu={<NavigationMenuPlaceholder calculatorUnavailable="页面加载失败" />}>
       <div className="page-width dashboard-content mx-auto">
         <DashboardSyncNotice alert icon="bell">
-          <p className="text-danger">页面加载失败，数据无法显示。请{reloadAction}。</p>
+          <p className="sync-notice-message text-secondary"><FailureMessage label="页面加载失败" action={reloadAction} /></p>
         </DashboardSyncNotice>
 
         <MetricsPanel aria-label="账户指标暂不可用">
@@ -92,10 +92,9 @@ export function DashboardModuleFailure({ asset = null, onAssetChange }: { asset?
 
         <DashboardProductTableSection
           title={<h2 className="table-toolbar-title">{asset ? `${asset} 持仓` : "持仓"}</h2>}
-          subtitle={<p className="text-muted type-caption">持仓信息加载失败</p>}
           actions={<ActionButton variant="secondary" disabled>编辑持仓</ActionButton>}
         >
-          <tr><td colSpan={5}><ProductTableEmptyState message={<>页面加载失败，数据无法显示，请{reloadAction}。</>} /></td></tr>
+          <tr><td colSpan={5}><ProductTableEmptyState failure={{ label: "页面加载失败", action: reloadAction }} /></td></tr>
         </DashboardProductTableSection>
         <DashboardFooter />
       </div>

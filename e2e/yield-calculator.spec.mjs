@@ -188,7 +188,7 @@ test("public calculator allocates the demo overflow locally and recalculates bot
   await expect(amount).toHaveValue("");
   const table = results.getByRole("table", { name: "分配明细" });
   await expect(table.getByRole("columnheader")).toHaveText(["平台与产品类型", "产品信息", "分配金额"]);
-  const emptyCell = table.getByRole("cell", { name: "输入金额后，按照年化利率从高到低分配金额。" });
+  const emptyCell = table.getByRole("cell", { name: "输入金额，按利率从高到低分配给有额度的产品" });
   await expect(emptyCell).toHaveAttribute("colspan", "3");
   await expect(emptyCell).toHaveCSS("text-align", "center");
   await expect(emptyCell).toHaveCSS("font-size", "14px");
@@ -324,7 +324,7 @@ test("calculator explains initial loading and failed reads, and uses the active 
   await button.click();
   const dialog = calculator(page);
   const amount = amountInput(dialog);
-  const emptyCell = dialog.getByRole("cell", { name: "USDGO 没有符合条件的高息额度" });
+  const emptyCell = dialog.getByRole("cell", { name: "没有符合条件的 USDGO 额度" });
   await expect(dialog.getByRole("heading", { name: calculatorTitle, exact: true })).toBeVisible();
   await expect(emptyCell).toBeVisible();
   await expect(amount).toHaveAccessibleName("待投入金额（USDGO）");
@@ -342,14 +342,14 @@ test("empty allocation names the selected asset with either APR filter", async (
   const dialog = calculator(page);
   const select = dialog.getByRole("combobox", { name: "试算币种" });
   const emptyCell = dialog.locator(".yield-table-empty");
-  await expect(emptyCell).toHaveText("USDT 没有符合条件的高息额度");
+  await expect(emptyCell).toHaveText("没有符合条件的 USDT 额度");
   await dialog.getByRole("checkbox", { name: "年化利率 ≥ 6%" }).uncheck();
-  await expect(emptyCell).toHaveText("USDT 没有符合条件的可分配额度");
+  await expect(emptyCell).toHaveText("没有符合条件的 USDT 额度");
   await select.click();
   await page.getByRole("option", { name: "BTC", exact: true }).click();
-  await expect(emptyCell).toHaveText("BTC 没有符合条件的可分配额度");
+  await expect(emptyCell).toHaveText("没有符合条件的 BTC 额度");
   await dialog.getByRole("checkbox", { name: "年化利率 ≥ 6%" }).check();
-  await expect(emptyCell).toHaveText("BTC 没有符合条件的高息额度");
+  await expect(emptyCell).toHaveText("没有符合条件的 BTC 额度");
 });
 
 test("Coinbase shared quota includes a hidden zero vault and waits for both balances after a failure", async ({ page }) => {
@@ -391,7 +391,7 @@ test("Coinbase shared quota includes a hidden zero vault and waits for both bala
     );
     await amountInput(dialog).fill("5000000");
     if (useCache) {
-      await expect(dialog.getByRole("cell", { name: "USDC 没有符合条件的高息额度" })).toBeVisible();
+      await expect(dialog.getByRole("cell", { name: "没有符合条件的 USDC 额度" })).toBeVisible();
     } else {
       await expect(allocationRows(dialog).first()).toContainText("Coinbase Core");
       await expect(resultSummary(dialog)).toContainText("分配 4,000,000.00，剩余 1,000,000.00");
@@ -549,7 +549,7 @@ for (const { name, width, height } of [
     const dialog = calculator(page);
     const table = dialog.getByRole("table", { name: "分配明细" });
     await page.evaluate(() => document.fonts.ready);
-    const emptyCell = table.getByRole("cell", { name: "输入金额后，按照年化利率从高到低分配金额。" });
+    const emptyCell = table.getByRole("cell", { name: "输入金额，按利率从高到低分配给有额度的产品" });
     await expect(emptyCell).toHaveCSS("height", "160px");
     await expect(emptyCell).toHaveCSS("font-size", "14px");
     await expect(emptyCell).toHaveCSS("vertical-align", "middle");

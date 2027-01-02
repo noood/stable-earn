@@ -50,7 +50,7 @@ export function rateHeadlineFor(product: Product, apiManaged = product.productDa
   const label = maximumOnly ? "官网最高" : capacityLabel;
   const apr = product.tiers[0]?.apr;
   if (product.rateCoverage === "unavailable" || product.aprStatus === "unavailable" || !Number.isFinite(apr)) {
-    return { label, value: apiManaged ? "年化利率未获取" : "利率待填写" };
+    return { label, value: apiManaged ? "利率未获取" : "利率待填写" };
   }
   const value = `${apr.toFixed(2)}%`;
   const conversion = apyConversionDescription(product.tiers[0]);

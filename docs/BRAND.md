@@ -16,7 +16,7 @@ Stable Earn 的标志、字标和图标统一维护在这里。需要品牌图�
 
 | 文件 | 内容 | 用途 |
 | --- | --- | --- |
-| `brand/mark.svg`、`mark-on-dark.svg` | 纯图形 | 头像、空状态、小尺寸场景 |
+| `brand/mark.svg`、`mark-on-dark.svg` | 纯图形 | 头像、小尺寸场景 |
 | `brand/wordmark.svg`、`wordmark-on-dark.svg` | 纯文字 | 页脚、文档、已有图形的场景 |
 | `brand/lockup.svg`、`lockup-on-dark.svg` | 图形加文字 | 对外介绍、README、分享图 |
 | `favicon.svg` | 浏览器标签图标 | 页面 `<link rel="icon">`，随浏览器深浅色切换 |
@@ -33,8 +33,9 @@ Stable Earn 的标志、字标和图标统一维护在这里。需要品牌图�
 | `BrandLockup` | 图形加文字 | 导航使用，默认高 18px。可访问名称为 “Stable Earn”（以屏幕阅读器可见的文字提供） |
 | `BrandMark` | 纯图形 | 装饰性，默认不朗读，需要时在旁边提供文字 |
 | `BrandWordmark` | 纯文字 | 可访问名称为 “Stable Earn” |
+| `BrandIllustration` | [状态插图](#状态插图) | 装饰性，不朗读，含义由旁边的文字说明 |
 
-三个组件都接受 `height`（px，宽度按比例推算）和 `className`。大写字母高度不超过 14px（组合高度约 18px 及以下）时，E 的上扬斜线自动改用加粗版，避免小尺寸下看不清；`public/brand/` 的静态文件是标准粗细。颜色由 `globals.css` 的 `brand-*` 类引用 token，页面不要自行写色值。
+各组件都接受 `height`（px，宽度按比例推算）和 `className`。大写字母高度不超过 14px（组合高度约 18px 及以下）时，E 的上扬斜线自动改用加粗版，避免小尺寸下看不清；`public/brand/` 的静态文件是标准粗细。颜色由 `globals.css` 的 `brand-*` 类引用 token，页面不要自行写色值。
 
 ## 颜色
 
@@ -45,6 +46,16 @@ Stable Earn 的标志、字标和图标统一维护在这里。需要品牌图�
 | 字标文字 | `#173f35` | `#eef3ef` | 浅色底使用 `--brand` |
 
 六边形币和 E 的斜线共用 `--brand-line`，与控件的品牌描边复用同一颜色；该颜色也参与 APR 标签底色混合。应用内的标志和字标取 token 值，因此改品牌色时只改 `globals.css`；`public/brand/` 里的文件是导出的静态副本，改色后需重新导出，`apple-touch-icon.png` 从对应 SVG 同步生成。
+
+## 状态插图
+
+空态和失败态使用标志的变体，只改线条形式，不改轮廓：
+
+- 实心币换成同心点阵，最外圈落在原圆周上，点径 2（标志坐标），被缺口切掉一半以上的点不画。
+- 六边形仍是原尺寸和线宽，每条边只在中点留一段缺口。
+- 实心币上的缺口沿用标志的蒙版。
+
+组件为 `BrandIllustration`，默认高 52px，几何数据是 `brand-geometry.ts` 的 `BRAND_ILLUSTRATION`。颜色只有两种：`tone="empty"` 用 `--border-strong`；`tone="failure"` 用 45% `--danger-text` 与 55% `--surface` 混合。插图只用于持仓表的空态、失败态和试算的“没有符合条件的额度”，不作为品牌标识使用。
 
 ## 尺寸与留白
 

@@ -42,7 +42,7 @@ for (const engine of ["chromium", "webkit"]) {
 
       test("all three dialogs share entry, exit, interruption and reduced-motion behavior", async ({ page }, testInfo) => {
         await page.setViewportSize(viewport);
-        await page.route("**/private/api/wallet", (route) => route.fulfill({ json: { address: null } }));
+        await page.route((url) => url.pathname === "/private/api/wallet", (route) => route.fulfill({ json: { address: null } }));
         await page.route("**/private/api/credentials", (route) => route.fulfill({ json: {
           sources: [{ id: "binance-global", label: "Binance Global", configured: false,
             requiresPassphrase: false, syncDescription: "测试配置" }], manualSources: [],

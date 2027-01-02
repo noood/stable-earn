@@ -999,6 +999,7 @@ test("Coinbase Lending wallet is configured independently of Bitget Wallet", asy
   await expect(confirmation).toContainText("Coinbase Lending");
   await confirmation.getByRole("button", { name: "确认移除钱包" }).click();
   await expect(base).toContainText("未配置");
+  await expect(base.getByRole("button", { name: "添加", exact: true })).toBeEnabled();
   await expect(morph).toContainText("已配置");
   expect(writes).toEqual([["PUT", nextAddress], ["DELETE", null]]);
 });

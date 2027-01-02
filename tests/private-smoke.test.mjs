@@ -86,6 +86,24 @@ test("ordinary private previews include Coinbase balances and Kraken APY quotes"
   assert.equal(sharedLimitPreview.holdingUpdates[vaults[0].id], 300_000_000_000);
 });
 
+test("the default Bybit fixed and Bitget previews retain APY alongside the displayed APR", () => {
+  const { rateFromApy } = load("@/lib/rate-quote");
+  const { products } = localPrivateProductsPreview(new Date("2026-10-06T10:00:00.000Z"));
+  for (const id of ["by-g-usdt-short-fixed", "by-g-btc-3d", "bg-usdt-simple", "bg-usdt-promo", "bg-usdc"]) {
+    const product = products.find((item) => item.id === id);
+    assert.equal(product.rateUnit, "APY");
+    for (const { apr, apy } of product.tiers) {
+      assert.ok(Number.isFinite(apy));
+      assert.ok(Math.abs(rateFromApy(apy).apr - apr) < 1e-9);
+    }
+  }
+  for (const id of ["by-g-usdc", "by-eu-usdt", "bn-g-usdt", "preview-apr-six"]) {
+    const product = products.find((item) => item.id === id);
+    assert.equal(product.rateUnit, undefined);
+    assert.ok(product.tiers.every(({ apy }) => apy === undefined));
+  }
+});
+
 test("cache-pair preview marks APR and quota cached in the same displayed minute without changing defaults", () => {
   const now = new Date("2026-10-06T10:00:00.000Z");
   const preview = localPrivateProductsPreview(now, false, true);
@@ -145,7 +163,7 @@ test("private route serves a static shell and keeps account data client-loaded",
   assert.doesNotMatch(privateClient, /正在加载个人数据/);
   assert.match(privateClient, /DashboardModuleFailure/);
   assert.doesNotMatch(dashboardSkeleton, /note="加载失败"/);
-  assert.match(dashboardSkeleton, /持仓信息加载失败/);
+  assert.doesNotMatch(dashboardSkeleton, /持仓信息加载失败/);
   assert.doesNotMatch(dashboardSkeleton, /onRetry|>重试</);
   assert.match(privateClient, /moduleScenario.*error/);
   assert.match(privateClient, /process\.env\.NODE_ENV === "development"/);
@@ -192,7 +210,8 @@ test("first-stage loading and failure retain the selected asset in metric labels
   assert.ok(generic.includes(">总持仓<"));
   assert.ok(generic.includes(">预计每日收益<"));
   assert.ok(generic.includes(">持仓<"));
-  assert.match(generic, /class="empty-product-state"[^>]*><p[^>]*>页面加载失败，数据无法显示，请<button[^>]*class="[^"]*button-text[^"]*"[^>]*>刷新页面<\/button>。<\/p>/);
+  assert.match(generic, /class="empty-product-state"[^>]*><svg class="brand-illustration brand-illustration-failure"/);
+  assert.match(generic, /<\/svg><p[^>]*><span class="text-danger">页面加载失败，<\/span><button[^>]*class="[^"]*button-text[^"]*"[^>]*>请刷新页面<\/button>。<\/p>/);
 });
 
 test("remote product history does not show an empty result before its first page resolves", () => {

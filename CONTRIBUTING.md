@@ -17,10 +17,12 @@
 | 首屏指标滚动，点击「重播」再次查看 | <http://localhost:3000/private?syncScenario=metric-roll> |
 | 页面内数字动效模拟器，可调整效果、时长、缓动、换字频率与金额 | <http://localhost:3000/?motionLab=1> |
 | USDC 持仓（含 Bitget Wallet、Coinbase Core 与 High Yield、Kraken 定期） | <http://localhost:3000/private?asset=USDC> |
+| 持仓表空态与试算无额度插图 | <http://localhost:3000/private?syncScenario=empty> |
+| 整次更新失败且没有产品行 | <http://localhost:3000/private?syncScenario=initial-error> |
 | 页面模块加载失败 | <http://localhost:3000/private?moduleScenario=error> |
 | 产品与持仓读取失败 | <http://localhost:3000/private?syncScenario=both-read-error> |
 
-普通 USDC 预览包含 Bitget Wallet、两个 Coinbase 金库及 Kraken 定期。USDT 预览有 Kraken 活期，可检查 4.25% APY 折算为 4.16% APR 的气泡。样例使用合成持仓，可直接测试。默认私人页里的“API 暂不可用”、缓存、资料缺失和部分历史读取失败也是演示用的模拟状态，不能据此判断真实交易所发生故障。
+普通 USDC 预览包含 Bitget Wallet、两个 Coinbase 金库及 Kraken 定期。USDT 预览可查看 Kraken 活期、Bybit 定期和 Bitget Savings 的模拟 APY 折算气泡。样例使用合成持仓，可直接测试。默认私人页里的“API 暂不可用”、缓存、资料缺失和部分历史读取失败也是演示用的模拟状态，不能据此判断真实交易所发生故障。
 
 数字动效模拟器也可在本地私人页使用 `motionLab=1` 打开。参数只用于当前页面，点击「播放」作用于顶部指标；「还原页面」恢复实际展示值，切换币种或实际数据更新也会退出模拟金额。模拟器不发起同步、不保存持仓，生产环境不显示。数字滚轮默认 400 ms、`cubic-bezier(.1,.6,.4,1)`；连续计数默认 480 ms、约 30 次／秒、起步略缓。
 

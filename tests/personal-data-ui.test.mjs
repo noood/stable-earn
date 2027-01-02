@@ -8,13 +8,13 @@ import { moduleLoader } from "./helpers/load-ts.mjs";
 
 const source = ts.createSourceFile("dashboard.tsx", readFileSync(new URL("../app/components/dashboard/dashboard.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const parts = {};
-let refreshPromptSource;
+const declarations = {};
 let metricValuesSource;
 let renderMetricsSource;
 function visit(node) {
   if (ts.isFunctionDeclaration(node) && node.name?.text === "renderMetrics") renderMetricsSource = node.getText(source);
-  if (ts.isVariableDeclaration(node) && node.name.getText(source) === "refreshPrompt") {
-    refreshPromptSource = node.initializer.getText(source);
+  if (ts.isVariableDeclaration(node) && ["refreshAction", "noticeFailure", "updateFailed"].includes(node.name.getText(source))) {
+    declarations[node.name.getText(source)] = node.initializer.getText(source);
   }
   if (ts.isVariableDeclaration(node) && node.name.getText(source) === "metricValues") {
     metricValuesSource = node.initializer.getText(source);
@@ -35,9 +35,9 @@ visit(dashboard);
 assert.deepEqual(Object.keys(parts).sort(), ["body", "metrics", "notice"]);
 const load = moduleLoader();
 const ui = load("@/app/components/ui");
-const { DashboardSyncNotice, ProductTableEmptyState, remainingHighYieldLabel } = load("@/app/components/dashboard/dashboard-frame");
+const { DashboardSyncNotice, FailureMessage, ProductTableEmptyState, remainingHighYieldLabel } = load("@/app/components/dashboard/dashboard-frame");
 const { DashboardMetricsSkeleton, metricDescriptions, metricLabels } = load("@/app/components/dashboard/dashboard-skeleton");
-const { dashboardReadState, serverReadFailureMessage } = load("@/lib/sync-notice");
+const { dashboardReadState, noticeFailureText, serverReadFailureMessage, wholeSyncFailureSummary } = load("@/lib/sync-notice");
 const { apyConversionDescription } = load("@/lib/rate-quote");
 function render(part, overrides = {}) {
   const props = {
@@ -46,21 +46,23 @@ function render(part, overrides = {}) {
     bestProduct: { accountId: "test", rateCoverage: "complete", tiers: [{ min: 0, max: 100, apr: 10 }] }, highYieldLeft: 50, tierOneOverflow: 20,
     formatAmount: (value) => value.toFixed(2), highestProductApr: () => 10, accountName: () => "Test Exchange",
     assetProducts: [], productThreshold: 6,
-    DashboardMetricsSkeleton, metricDescriptions, metricLabels, DashboardSyncNotice, ProductTableEmptyState, remainingHighYieldLabel,
+    DashboardMetricsSkeleton, metricDescriptions, metricLabels, DashboardSyncNotice, FailureMessage, ProductTableEmptyState, remainingHighYieldLabel,
+    noticeFailureText, wholeSyncFailureSummary, failureSummary: "", scheduledFailureLabel: "",
     ProductTableSkeletonRows: () => null,
     metricMotion: () => undefined, apyConversionDescription,
     refreshDisabled: false, handleManualRefresh() {},
-    thresholdPending: false, pendingProductThreshold: undefined,
+    thresholdPending: false, thresholdNotApplied: false,
     ...overrides,
   };
   props.scheduledRefreshFailed ??= false;
   props.hasSyncFailure ??= false;
   props.uniqueMissingApiFieldNotices ??= [];
   props.hasTopNotice ??= props.hasSyncFailure || props.uniqueMissingApiFieldNotices.length > 0;
-  props.showSyncFailureRefresh ??= !props.updating && (props.hasTopNotice || props.scheduledRefreshFailed);
+  props.showSyncFailureRefresh ??= !props.updating && (props.hasTopNotice || props.scheduledRefreshFailed || props.thresholdNotApplied);
   const metrics = part === "metrics" ? `const metricValues = ${metricValuesSource}; ${renderMetricsSource}` : "";
   const body = part === "metrics" ? "renderMetrics()" : parts[part];
-  const code = ts.transpileModule(`const refreshPrompt = ${refreshPromptSource}; ${metrics} return (${body});`, {
+  const setup = Object.entries(declarations).map(([name, initializer]) => `const ${name} = ${initializer};`).join(" ");
+  const code = ts.transpileModule(`${setup} ${metrics} return (${body});`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React },
   }).outputText;
   return renderToStaticMarkup(new Function("React", ...Object.keys(props), code)(React, ...Object.values(props)));
@@ -90,20 +92,25 @@ test("a complete API response can still name a product with missing APR in the t
 
 test("personal read error notice provides an inline data retry", () => {
   const html = render("notice");
-  assert.match(html, /服务器读取失败，数据无法显示。/);
   assert.match(html, /data-icon="bell"/);
-  assert.match(html, /button-text-inline-action[^>]*>手动刷新<\/button>/);
-  assert.match(html, /text-danger/);
+  assert.match(html, /<span class="text-danger">服务器读取失败，<\/span><button\b[^>]*button-text-inline-action[^>]*>请手动刷新<\/button>。/);
 });
 
-test("personal read failure reuses the table empty state while ordinary empty portfolios retain their copy", () => {
+test("the table shows read and whole-update failures, and otherwise the ordinary empty state", () => {
   const failed = render("body");
   assert.match(failed, /colSpan="5"|colspan="5"/);
   assert.match(failed, /class="empty-product-state"/);
-  assert.match(failed, /服务器读取失败，数据无法显示。/);
-  const empty = render("body", { dataBlocked: false });
-  assert.match(empty, /吸引人的稳定理财尚未出现！/);
-  assert.doesNotMatch(empty, /服务器读取失败/);
+  assert.match(failed, /brand-illustration-failure/);
+  assert.match(failed, /服务器读取失败，<\/span><button\b[^>]*>请手动刷新<\/button>。/);
+  const updateFailed = render("body", { dataBlocked: false, hasSyncFailure: true, failureSummary: wholeSyncFailureSummary });
+  assert.match(updateFailed, /brand-illustration-failure/);
+  assert.match(updateFailed, /数据更新失败，<\/span><button\b[^>]*>请手动刷新<\/button>。/);
+  for (const overrides of [{}, { hasSyncFailure: true, failureSummary: "Bitget API 暂不可用" }]) {
+    const empty = render("body", { dataBlocked: false, ...overrides });
+    assert.match(empty, /class="brand-illustration"/);
+    assert.match(empty, /高息理财尚未出现<\/p>/);
+    assert.doesNotMatch(empty, /失败|<button/);
+  }
 });
 
 test("loading retains skeletons and loaded metrics retain actual values", () => {
@@ -145,15 +152,22 @@ test("the public demo notice shows a bell and only the login word is actionable"
   assert.doesNotMatch(html, /text-danger|role="alert"/);
 });
 
-test("a saved threshold awaiting application shares the existing notice and retry", () => {
-  const html = render("notice", {
-    dataBlocked: false, currentDataSummary: "当前数据截至 10/06 13:02，", hasSyncFailure: true,
-    failureSummary: "本次产品和持仓数据更新失败", thresholdPending: true, pendingProductThreshold: 5,
+test("a threshold that could not be applied replaces only the whole-failure copy", () => {
+  const notice = { dataBlocked: false, currentDataSummary: "当前数据截至 10/06 13:02，", thresholdPending: true, thresholdNotApplied: true };
+  const whole = render("notice", { ...notice, hasSyncFailure: true, failureSummary: wholeSyncFailureSummary });
+  assert.match(whole, /<span class="text-danger">新的利率门槛未生效<\/span>。<button\b[^>]*>请手动刷新<\/button>。/);
+  assert.match(whole, /data-icon="bell"/);
+  assert.doesNotMatch(whole, /本次产品和持仓数据更新失败/);
+  assert.equal((whole.match(/<button\b/g) ?? []).length, 1);
+  const platform = render("notice", {
+    ...notice, hasSyncFailure: true, failureSummary: "Bitget API 暂不可用",
+    uniqueMissingApiFieldNotices: ["OKX USDT 活期理财 额度未获取"],
   });
-  assert.match(html, /本次产品和持仓数据更新失败/);
-  assert.match(html, /已保存 5% 的产品门槛，数据刷新后生效。/);
-  assert.match(html, />刷新数据<\/button>/);
-  assert.equal((html.match(/<button\b/g) ?? []).length, 1);
+  assert.match(platform, />新的利率门槛未生效，Bitget API 暂不可用，OKX USDT 活期理财 额度未获取<\/span>/);
+  assert.match(render("notice", notice), />新的利率门槛未生效<\/span>。<button/);
+  const applying = render("notice", { ...notice, updating: true, thresholdNotApplied: false, currentDataSummary: "" });
+  assert.match(applying, /新的利率门槛正在生效，数据即将更新\.\.\./);
+  assert.doesNotMatch(applying, /<button|text-danger/);
 });
 
 test("an overdue scheduled refresh shows the bell and offers an inline retry", () => {
@@ -165,7 +179,7 @@ test("an overdue scheduled refresh shows the bell and offers an inline retry", (
   assert.match(html, /data-icon="bell"/);
   assert.match(html, /aria-live="polite"/);
   assert.doesNotMatch(html, /role="alert"/);
-  assert.match(html, /button-text-inline-action[^>]*>手动刷新<\/button>/);
+  assert.match(html, /button-text-inline-action[^>]*>请手动刷新<\/button>/);
 });
 
 test("page read errors override exchange warnings and dates", () => {
@@ -182,7 +196,7 @@ test("page read errors override exchange warnings and dates", () => {
       assert.match(html, /Bitget API 暂不可用/);
       assert.match(html, /当前数据截至 09\/08 11:09，/);
       assert.match(html, /<span class="[^"]*text-danger[^"]*">Bitget API 暂不可用<\/span>/);
-      assert.match(html, /。请<button[^>]*button-text-inline-action[^>]*>手动刷新<\/button>/);
+      assert.match(html, /。<button[^>]*button-text-inline-action[^>]*>请手动刷新<\/button>。/);
       assert.doesNotMatch(html, /下次更新将重试/);
     }
   }
@@ -199,7 +213,7 @@ test("an active refresh shows the loading icon and hides the inline retry", () =
   assert.match(succeeded, /data-icon="clock"/);
 
   const failed = render("notice", { dataBlocked: false, updating: false, hasSyncFailure: true, currentDataSummary: "", failureSummary: "同步失败" });
-  assert.match(failed, /button-text-inline-action[^>]*>手动刷新<\/button>/);
+  assert.match(failed, /button-text-inline-action[^>]*>请手动刷新<\/button>/);
 });
 
 const complete = { isDemo: false, opening: false, requesting: false, backgroundUpdating: false,

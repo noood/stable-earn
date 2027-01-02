@@ -133,7 +133,7 @@ test("extracted product row preserves cache timestamps and known capacity when A
   assert.ok(cached.includes(`年化利率沿用 ${formatSyncDateTime("2026-10-05T02:03:00.000Z")} 的缓存数据`));
   assert.ok(cached.includes(`持仓沿用 ${formatSyncDateTime("2026-10-04T01:02:00.000Z")} 的缓存数据`));
   const missingApr = renderRow({ rateCoverage: "unavailable", aprStatus: "unavailable" });
-  assert.match(missingApr, /年化利率未获取/);
+  assert.match(missingApr, /class="status-chip status-chip-muted">利率未获取<\/span>/);
   assert.match(missingApr, /额度 0–100/);
   assert.match(missingApr, /额度 100/);
   assert.doesNotMatch(missingApr, /8\.00%|0\.00%/);

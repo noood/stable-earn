@@ -157,7 +157,7 @@ test("a production modulepreload/import failure retains the shell and never star
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const f = await fixture(page, { failModule: true });
-  await expect(page.getByRole("main").getByRole("alert")).toHaveText("页面加载失败，数据无法显示。请刷新页面。");
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText("页面加载失败，请刷新页面。");
   await expect(page.getByRole("navigation", { name: "主导航" })).toBeVisible();
   expect(f.reads()).toBe(0);
   expect(f.pages()).toBe(0);

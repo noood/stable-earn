@@ -631,7 +631,7 @@ details[open] > .popover-motion { opacity: 1; pointer-events: auto; }
 .info-tooltip-trigger svg { width: var(--space-4); height: var(--space-4); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
 .anchored-popover { --popover-available-width: calc(100vw - var(--space-6)); position: fixed; z-index: 50; max-width: var(--popover-available-width); max-height: calc(100vh - var(--space-6)); overflow: auto; overscroll-behavior: contain; }
 .info-tooltip { width: 19rem; max-width: min(19rem, var(--popover-available-width)); padding: var(--space-3); color: var(--text-secondary); font-size: var(--type-caption); font-weight: 400; line-height: var(--leading-body); }
-.info-tooltip-compact { width: max-content; }
+.info-tooltip-compact { width: max-content; white-space: pre-line; }
 .info-tooltip p + p { margin-top: var(--space-2); }
 .product-meta {
   font-size: var(--type-micro);
@@ -854,6 +854,7 @@ details[open] > .popover-motion { opacity: 1; pointer-events: auto; }
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: var(--space-4);
   padding: 2.5rem 2rem;
   background: var(--surface);
   text-align: center;
@@ -1128,6 +1129,7 @@ html:has(.modal-backdrop) { overflow: hidden; scrollbar-gutter: stable; }
   text-align: center;
   vertical-align: middle;
 }
+.yield-table-empty .brand-illustration { margin: 0 auto var(--space-4); }
 .yield-allocation-table .product-rate-headline .status-chip { flex-shrink: 0; white-space: nowrap; }
 .yield-product { display: flex; align-items: center; gap: var(--space-3); }
 .yield-product .account-badge {
@@ -1223,6 +1225,7 @@ html:has(.modal-backdrop) { overflow: hidden; scrollbar-gutter: stable; }
   padding: var(--space-control) var(--space-3);
   color: var(--text-primary);
 }
+.settings-input[data-locked] { background: var(--surface-muted); color: var(--text-subtle); }
 .settings-input > input[type="number"] { appearance: textfield; }
 .settings-input > input[type="number"]::-webkit-inner-spin-button { appearance: none; }
 :where(.holding-editor-editable, .manual-field-control, .manual-date-trigger, .inline-select-trigger:not(.inline-select-trigger-icon), .settings-input) {
@@ -1307,3 +1310,6 @@ html:has(.modal-backdrop) { overflow: hidden; scrollbar-gutter: stable; }
 .brand-mark-ring { stroke: var(--brand-line); }
 .brand-wordmark-ink { fill: currentColor; }
 .brand-wordmark-accent { fill: var(--brand-line); }
+.brand-illustration { display: block; flex: none; color: var(--border-strong); fill: currentColor; }
+.brand-illustration-failure { color: color-mix(in srgb, var(--danger-text) 45%, var(--surface)); }
+.brand-illustration-ring { stroke: currentColor; }

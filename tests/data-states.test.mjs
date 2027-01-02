@@ -7,7 +7,7 @@ const { productCapacityIsIncomplete, productInformationIssues, productParticipat
 const { bestAvailableFirstTierProduct, productHasComparableApr, productHasKnownCapacity, productHoldingQualifiesForCatalog, productKnownNotSubscribable, productShouldBeActive, totalHighYieldRemaining } = load("@/lib/opportunity-policy");
 const { remainingHighYield } = load("@/lib/domain");
 const { applyProductOverride, formatShortDate, productTermStatus } = load("@/lib/product-overrides");
-const { completedDataSummary, syncFailureSummary, sanitizeSyncFailure, scheduledRefreshPending } = load("@/lib/sync-notice");
+const { completedDataSummary, noticeFailureText, syncFailureSummary, sanitizeSyncFailure, scheduledRefreshPending, wholeSyncFailureSummary } = load("@/lib/sync-notice");
 const { nextScheduledRefreshAt, scheduledRefreshMetadata } = load("@/lib/sync-cache");
 const { localPrivateProductsPreview, localSyncScenarioPreview } = load("@/lib/local-preview");
 const { hasCompletePurchaseTiming, summarizeHoldingTiming } = load("@/lib/holding-timing");
@@ -286,7 +286,7 @@ test("banner distinguishes whole failure, interface scope and page network failu
   assert.equal(syncFailureSummary(["Coinbase Lending · Core 持仓", "Coinbase Lending · High Yield 持仓"]),
     "Coinbase Core 和 High Yield 金库的 USDC 持仓暂无法更新");
   assert.match(syncFailureSummary(["产品和持仓数据更新失败"]), /^本次产品和持仓数据更新失败/);
-  assert.equal(syncFailureSummary(["页面数据读取失败"]), "服务器读取失败，数据无法显示。");
+  assert.equal(syncFailureSummary(["页面数据读取失败"]), "服务器读取失败");
 });
 
 test("wallet failure names affected chains and only says all chains failed with known coverage", () => {
@@ -423,4 +423,13 @@ test("observed attempts stay updating through retries but cannot remain updating
   assert.equal(scheduledRefreshPending(at("07:00:00"), {
     ...running, lastAttemptAt: "2026-09-05T22:00:00Z",
   }), true);
+});
+
+test("the notice names an unapplied threshold instead of a whole failure, and keeps specific problems", () => {
+  const base = { scheduledFailure: "", thresholdNotApplied: false, syncFailure: "", missingFields: [] };
+  assert.equal(noticeFailureText(base), "");
+  assert.equal(noticeFailureText({ ...base, syncFailure: wholeSyncFailureSummary }), wholeSyncFailureSummary);
+  assert.equal(noticeFailureText({ ...base, thresholdNotApplied: true, syncFailure: wholeSyncFailureSummary }), "新的利率门槛未生效");
+  assert.equal(noticeFailureText({ scheduledFailure: "定时更新失败", thresholdNotApplied: true, syncFailure: "OKX API 暂不可用", missingFields: ["OKX USDT 活期理财 额度未获取"] }),
+    "定时更新失败，新的利率门槛未生效，OKX API 暂不可用，OKX USDT 活期理财 额度未获取");
 });

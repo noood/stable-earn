@@ -24,7 +24,7 @@ async function withProductFields(page, patch) {
   });
   await page.goto("/private?previewAt=2026-10-06T10%3A00%3A00.000Z");
   await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");
-  const headline = patch.rateCoverage === "unavailable" ? "年化利率未获取" : "6.00%";
+  const headline = patch.rateCoverage === "unavailable" ? "利率未获取" : "6.00%";
   return page.locator("tr.product-row").filter({ hasText: "Bybit Global" })
     .filter({ has: page.locator(".product-rate-headline").filter({ hasText: headline }) });
 }
@@ -38,13 +38,15 @@ for (const width of [1280, 375]) {
       tiers: [{ id: "preview-apr-six-tier-0", min: 0, max: 200, apr: 0 }],
     });
     await expect(row.locator(".product-rate-headline")).toContainText("额度 0.00–200.00");
-    await expect(row.locator(".product-rate-headline")).toContainText("年化利率未获取");
-    await expect(row.locator(".product-rate-headline .status-chip")).toHaveClass(/status-chip-muted/);
+    const rateBadge = row.locator(".product-rate-headline .status-chip");
+    await expect(rateBadge).toHaveText("利率未获取");
+    await expect(rateBadge).toHaveClass(/status-chip-muted/);
     await expect(row).not.toContainText("额度未获取");
     await expect(row.locator(".holding-summary-note")).toHaveText("还可申购 200.00");
     await expect(row.locator("td").nth(3)).toHaveText("—");
     await page.getByRole("button", { name: "编辑持仓" }).click();
     await expect(row.locator(".product-rate-headline")).toContainText("额度 0.00–200.00");
+    await expect(rateBadge).toHaveText("利率未获取");
     await expect(row).not.toContainText("0.00%");
     await expect(row.locator(".manual-fields:empty")).toHaveCount(0);
   });

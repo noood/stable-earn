@@ -7,7 +7,7 @@ export function rateFromApy(apy: number) {
 
 export function apyConversionDescription(tier: Pick<Product["tiers"][number], "apr" | "apy"> | undefined) {
   if (tier?.apy === undefined || !Number.isFinite(tier.apy) || !Number.isFinite(tier.apr)) return;
-  return `平台返回 ${tier.apy.toFixed(2)}% APY，按照日复利折算为 ${tier.apr.toFixed(2)}% APR`;
+  return `平台返回 ${tier.apy.toFixed(2)}% APY，按日复利\n折算为 ${tier.apr.toFixed(2)}% APR`;
 }
 
 // These adapters previously stored the upstream APY verbatim in apr.
