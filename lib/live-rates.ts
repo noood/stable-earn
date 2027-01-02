@@ -3,6 +3,7 @@ import { buildPlatformProductIdentity } from "@/lib/product-identity";
 import { parseExchangeNumber } from "@/lib/exchange-number";
 import { syncDiagnostic } from "@/lib/sync-diagnostics";
 import { publicProductAssetsFor } from "@/lib/platform-capabilities";
+import { rateFromApy } from "@/lib/rate-quote";
 import { fetchBybitFlexibleProductRows, parseBybitFlexibleTiers, scanBybitFixedProducts } from "@/lib/integrations/bybit";
 
 export type LiveRate = {
@@ -128,7 +129,7 @@ const bybitEndpoints = bybitEndpointDefinitions.filter((endpoint) => {
 
 export async function fetchPublicRateSnapshot() {
   const jobs = [
-    ...bybitEndpoints.map((endpoint) => ({ label: `${endpoint.platform} ${endpoint.coin} 公共 APR`, task: fetchBybitRate(endpoint) })),
+    ...bybitEndpoints.map((endpoint) => ({ label: `${endpoint.platform} ${endpoint.coin} 公开利率`, task: fetchBybitRate(endpoint) })),
     ...(publicProductAssetsFor("bybit-eu", "fixed").length
       ? [{ label: "Bybit EU 定期产品/API", task: fetchBybitEuFixedRates() }]
       : []),
@@ -153,7 +154,9 @@ async function fetchBybitEuFixedRates(): Promise<{ rates: LiveRate[]; partial: b
       productType: "fixed",
       externalProductId: row.externalProductId,
     });
-    const tiers = (row.tiers ?? []).map((tier) => ({ min: tier.min, max: tier.max, apr: tier.apy, ...(tier.maxStatus ? { maxStatus: tier.maxStatus } : {}) }));
+    const tiers = (row.tiers ?? []).map(({ apy, ...tier }) => ({
+      ...tier, ...(row.aprStatus === "unavailable" ? { apr: apy } : rateFromApy(apy)),
+    }));
     const termDays = bybitDurationDays(row.duration);
     const eligibilityRequired = Boolean(row.isVip || row.specialUserGroupRequired);
     return {
@@ -161,6 +164,7 @@ async function fetchBybitEuFixedRates(): Promise<{ rates: LiveRate[]; partial: b
       ...identity,
       name: `Fixed Saving · ${row.duration}`,
       apr: tiers[0]?.apr ?? 0,
+      rateUnit: "APY",
       rateShape: row.rateShape,
       aprStatus: row.aprStatus,
       capacityStatus: row.capacityStatus,
@@ -193,7 +197,7 @@ async function fetchBybitEuFixedRates(): Promise<{ rates: LiveRate[]; partial: b
     rates,
     fieldNotices: products.flatMap((row) => {
       const fields = [
-        ...(row.rateShape === "no_rate" ? ["APR 未获取"] : []),
+        ...(row.rateShape === "no_rate" ? ["年化利率未获取"] : []),
         ...(row.rateCoverage === "partial" ? ["阶梯结构未获取"] : []),
       ];
       return fields.length ? [{ accountId: "bybit-eu", asset: row.coin, productName: `定期 ${row.duration} · ${row.externalProductId}`, productKind: "fixed" as const, externalProductId: row.externalProductId, fields }] : [];
@@ -258,17 +262,23 @@ async function fetchBybitRate(endpoint: BybitEndpoint): Promise<{ rates: LiveRat
         const rawMaximum = parseFiniteAmount(item.maxStakeAmount);
         const productMaximumUnreadable = item.maxStakeAmount !== undefined
           && (rawMaximum === undefined || (rawMaximum !== -1 && rawMaximum <= 0));
-        const baseApr = parsePercent(item.estimateApr ?? item.apr ?? item.estimateApy ?? item.apy);
+        const rawApr = item.estimateApr ?? item.apr;
+        const baseValue = parsePercent(rawApr ?? item.estimateApy ?? item.apy);
+        const baseQuote = rawApr == null && Number.isFinite(baseValue) && baseValue >= 0
+          ? rateFromApy(baseValue) : { apr: baseValue };
         const tierSchedule = parseBybitFlexibleTiers(item.tierAprDetails, rawMaximum, productMaximumUnreadable);
         const aprAvailable = tierSchedule.hasTiers
           ? tierSchedule.aprStatus === "available"
-          : Number.isFinite(baseApr) && baseApr >= 0;
+          : Number.isFinite(baseQuote.apr) && baseQuote.apr >= 0;
         const capacityAvailable = tierSchedule.hasTiers
           ? tierSchedule.capacityStatus === "available"
           : !productMaximumUnreadable;
         const rateScheduleComplete = aprAvailable && capacityAvailable;
         const productMaximum = rawMaximum !== undefined && rawMaximum > 0 ? rawMaximum : undefined;
-        const parsedTiers = tierSchedule.tiers.map((tier) => ({ min: tier.min, max: tier.max, apr: tier.apr ?? tier.apy ?? 0, ...(tier.maxStatus ? { maxStatus: tier.maxStatus } : {}) }));
+        const parsedTiers = tierSchedule.tiers.map(({ apr, apy, min, max, maxStatus }) => ({
+          min, max, ...(maxStatus ? { maxStatus } : {}),
+          ...(apr === undefined && apy !== undefined ? rateFromApy(apy) : { apr: apr ?? 0 }),
+        }));
         const tiers = tierSchedule.hasTiers
           ? productMaximum === undefined
             ? parsedTiers
@@ -283,11 +293,11 @@ async function fetchBybitRate(endpoint: BybitEndpoint): Promise<{ rates: LiveRat
               delete cappedTier.maxStatus;
               return [cappedTier];
             })
-          : [{ min: 0, max: productMaximum ?? null, apr: aprAvailable ? baseApr : 0,
+          : [{ min: 0, max: productMaximum ?? null, ...(aprAvailable ? baseQuote : { apr: 0 }),
             ...(productMaximum === undefined && (item.maxStakeAmount === undefined || rawMaximum === -1) ? { maxStatus: "unlimited" as const } : {}) }];
         const apr = tiers[0]?.apr ?? 0;
         const fields = [
-          ...(!aprAvailable ? ["APR 未获取"] : []),
+          ...(!aprAvailable ? ["年化利率未获取"] : []),
           ...(!rateScheduleComplete ? ["阶梯结构未获取"] : []),
           ...(productMaximumUnreadable ? ["额度未获取"] : []),
         ];

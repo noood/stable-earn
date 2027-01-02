@@ -13,7 +13,8 @@ async function openSettings(page, savedProductThreshold, replyWithThreshold) {
         return route.fulfill({ json: { ...localPrivateHoldingsPreview(at), savedProductThreshold } });
       case "/private/api/products":
         return route.fulfill({ json: {
-          ...localPrivateProductsPreview(at), productThreshold: 6,
+          // 数据门槛与账户里保存的一致；不一致时页面会自动刷新应用。
+          ...localPrivateProductsPreview(at), productThreshold: savedProductThreshold ?? 6,
           dailyRefresh: { day: "2026-10-20", completed: true },
         } });
       case "/private/api/product-threshold":
@@ -25,8 +26,8 @@ async function openSettings(page, savedProductThreshold, replyWithThreshold) {
   await page.goto("/private");
   await expect(page.getByRole("table")).toHaveAttribute("aria-busy", "false");
   await page.getByLabel("更多操作").click();
-  await page.getByRole("button", { name: "产品门槛设置", exact: true }).click();
-  return page.getByRole("dialog", { name: "产品门槛设置" });
+  await page.getByRole("button", { name: "利率门槛设置", exact: true }).click();
+  return page.getByRole("dialog", { name: "利率门槛设置" });
 }
 
 test("threshold settings open with the saved value and background reads leave a draft intact", async ({ page }) => {
@@ -37,14 +38,16 @@ test("threshold settings open with the saved value and background reads leave a 
       await wait;
       return route.fulfill({ json: { productThreshold: 4.5 } });
     });
-    const field = settings.getByRole("spinbutton", { name: "最低 APR", exact: true });
+    const field = settings.getByRole("spinbutton", { name: "最低年化利率（APR）", exact: true });
     await expect(field).toHaveValue("5");
     await expect(field).toBeEnabled();
     await expect(settings.locator(".skeleton-block")).toHaveCount(0);
 
     await field.fill("5.25");
     release();
-    await expect(settings.getByRole("status")).toContainText("已保存 4.5%");
+    // 弹窗读到的新值与当前数据不一致：自动应用一次，模拟接口仍返回 5% 时报未生效，草稿保留。
+    await expect(settings.getByRole("status")).toContainText("新的利率门槛未生效，目前仍使用 5%。");
+    await expect(field).toBeEnabled();
     await expect(field).toHaveValue("5.25");
   } finally {
     release();
@@ -64,12 +67,12 @@ test("only the threshold field shows a skeleton while its value is unknown", asy
       }
       return route.fulfill({ json: { productThreshold: 5 } });
     });
-    const field = settings.getByRole("spinbutton", { name: "最低 APR", exact: true });
+    const field = settings.getByRole("spinbutton", { name: "最低年化利率（APR）", exact: true });
     await expect(field).toBeDisabled();
     await expect(settings.locator(".settings-input .skeleton-block")).toBeVisible();
     await expect(settings.getByText(/此门槛用于持仓表格/)).toBeVisible();
     release();
-    await expect(settings.getByRole("alert")).toHaveText("暂时无法读取产品门槛。");
+    await expect(settings.getByRole("alert")).toHaveText("暂时无法读取利率门槛。");
     await settings.getByRole("button", { name: "重试", exact: true }).click();
     await expect(field).toHaveValue("5");
     await expect(field).toBeEnabled();

@@ -188,7 +188,7 @@ test("APR history records only first-tier changes and ignores later-tier-only ch
     observedAt,
   );
   assert.deepEqual(firstTierChange.map(({ title, before, after }) => ({ title, before, after })), [{
-    title: "首档 APR 下调",
+    title: "首档年化利率下调",
     before: "6.66%",
     after: "6.50%",
   }]);

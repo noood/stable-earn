@@ -3,6 +3,7 @@ import { loadCredentials, loadCredentialsSettled } from "@/lib/credentials";
 import type { ApiFieldNotice, LiveRate } from "@/lib/live-rates";
 import type { BitgetSavingsSnapshot } from "@/lib/integrations/bitget";
 import { mergeRateFields, mergeRates } from "@/lib/rate-cache";
+import { normalizeStoredLiveRate } from "@/lib/rate-quote";
 import { cachedHoldingTimes, mergeHoldingPositions } from "@/lib/holding-cache";
 import { compareProductIdentity } from "@/lib/product-identity";
 import { displayProductKind } from "@/lib/product-kind";
@@ -116,7 +117,7 @@ export async function buildPrivatePayload(
   const fallbackRates = (cached?.payload?.rates ?? []).filter((rate) => (
     rate.catalog?.accountId !== BGW_ACCOUNT_ID && rate.identityKey !== BGW_IDENTITY_KEY
     && rate.productId !== BGW_IDENTITY_KEY && !cachedWalletProductIds.has(rate.productId)
-  ));
+  )).map(normalizeStoredLiveRate);
   const freshRates = mergeRateFields(adapterRates, fallbackRates);
   const apiFieldNotices: ApiFieldNotice[] = [
     ...(publicSnapshot.fieldNotices ?? []).flatMap((notice) => {
@@ -127,7 +128,7 @@ export async function buildPrivatePayload(
           : candidate.name === notice.productName));
       if (!rate) return [notice];
       const fields = notice.fields.filter((field) => {
-        if ((field.includes("APR") || field.includes("阶梯结构")) && rate.aprSource === "cache") return false;
+        if ((field.includes("年化利率") || field.includes("阶梯结构")) && rate.aprSource === "cache") return false;
         if (field.includes("额度") && rate.capacitySource === "cache") return false;
         return true;
       });
@@ -136,7 +137,7 @@ export async function buildPrivatePayload(
     ...freshRates.flatMap((rate) => {
       if (rate.productDataMode === "manual" || !rate.catalog) return [];
       const fields = rate.rateCoverage === "unavailable"
-        ? [`${rate.rateUnit ?? "APR"} 未获取`]
+        ? ["年化利率未获取"]
         : rate.rateCoverage === "partial" ? ["阶梯结构未获取"]
           : rate.rateCoverage === "base_only" ? ["首档额度未获取"]
             : rate.tiers?.some((tier) => tier.max === null && tier.maxStatus !== "unlimited")

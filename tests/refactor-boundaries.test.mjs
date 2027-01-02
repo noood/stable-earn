@@ -28,6 +28,11 @@ function runtimeImports(file) {
 
 function localImport(file, id) {
   if (!id.startsWith("@/") && !id.startsWith(".")) return null;
+  if (id.endsWith(".png?inline")) {
+    const image = resolve(root, dirname(file), id.slice(0, -"?inline".length));
+    assert.ok(existsSync(image), `unresolved inline image ${id} from ${file}`);
+    return null;
+  }
   const base = id.startsWith("@/") ? resolve(root, id.slice(2)) : resolve(root, dirname(file), id);
   const found = [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`, `${base}/index.tsx`]
     .find((candidate) => /\.(ts|tsx)$/.test(candidate) && existsSync(candidate));

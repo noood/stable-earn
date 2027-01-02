@@ -93,8 +93,8 @@ export function ProductTierSummary({ product, productThreshold, baseProduct = pr
   const productInfoIssues = productInformationIssues(product, manualSettings, hasApiTiming, holding > 0);
   const rateHeadline = rateHeadlineFor(product, apiManaged);
   const quotaLabel = product.accountId === COINBASE_LENDING_ACCOUNT_ID
-    ? <InfoTooltip trigger="text" label={`首档 0–${formatFirstTierAmount(COINBASE_LENDING_SHARED_LIMIT)}`}>
-        {`Coinbase Lending 的所有金库共享 ${formatFirstTierAmount(COINBASE_LENDING_SHARED_LIMIT / 10_000)} 万 USDC 出借额度。`}
+    ? <InfoTooltip trigger="text" label={`额度 0–${formatFirstTierAmount(COINBASE_LENDING_SHARED_LIMIT)}`}>
+        {`Coinbase Lending 共享 ${formatFirstTierAmount(COINBASE_LENDING_SHARED_LIMIT / 10_000)} 万 USDC 额度。`}
       </InfoTooltip>
     : rateHeadline.label;
   const aprCacheAt = product.aprSource === "cache" ? product.aprFetchedAt ?? rateFallbackAt : rateFallbackAt;
@@ -106,14 +106,12 @@ export function ProductTierSummary({ product, productThreshold, baseProduct = pr
     cacheFieldsByTime.set(displayedTime, [...(cacheFieldsByTime.get(displayedTime) ?? []), field]);
   };
   if (rateHeadline.apr !== undefined) {
-    addCacheField(product.rateUnit ?? "APR", aprCacheAt);
+    addCacheField("年化利率", aprCacheAt);
   }
   if (product.capacityStatus !== "unavailable" && !productCapacityIsIncomplete(product, productInfoIssues)) {
     addCacheField("额度", capacityCacheAt);
   }
-  const cacheNotes = [...cacheFieldsByTime].map(([displayedTime, fields]) => fields.length === 1
-    ? `${fields[0]} 沿用 ${displayedTime} 的缓存数据`
-    : `${fields.join("、")}沿用 ${displayedTime} 的缓存数据`);
+  const cacheNotes = [...cacheFieldsByTime].map(([displayedTime, fields]) => `${fields.join("、")}沿用 ${displayedTime} 的缓存数据`);
   const sourceText = cacheNotes.length > 0
     ? cacheNotes.join("；")
     : productInfoIssues.length === 0 && apiManaged && editor ? "API 同步" : "";
@@ -145,7 +143,7 @@ export function ProductTierSummary({ product, productThreshold, baseProduct = pr
     <span className="relative whitespace-nowrap">{lifecycleDateLabel}{termStatusText && <span className="absolute start-full" aria-hidden="true">｜</span>}</span>
     {termStatusText && <span className={`product-fact-note${lifecycleStatusWarning ? " product-fact-danger" : ""}`}>{termStatusText}</span>}
   </span>;
-  const rateExplanation = product.exchange === "bitget-wallet" ? <p>整体 APR 包含基础收益和奖励利率。奖励每 8 小时结算一次，赎回时空投到钱包余额。</p> : undefined;
+  const rateExplanation = product.exchange === "bitget-wallet" ? <p>整体年化利率 包含基础收益和奖励利率。奖励每 8 小时结算一次，赎回时空投到钱包余额。</p> : undefined;
 
   return <div className="space-y-1.5">
     <ProductRateHeadline {...rateHeadline} label={quotaLabel} productThreshold={productThreshold} />
@@ -185,8 +183,8 @@ function apiMaturityIsPast(value: string) {
   return Date.parse(value) <= Date.now();
 }
 
-function ProductRateHeadline({ label, value, valuePrefix, apr, productThreshold }: { label: ReactNode; value: string; valuePrefix?: string; apr?: number; productThreshold: number }) {
-  return <div className="product-rate-headline"><span>{label}</span><ProductAprChip value={value} valuePrefix={valuePrefix} apr={apr} productThreshold={productThreshold} /></div>;
+function ProductRateHeadline({ label, ...rate }: React.ComponentProps<typeof ProductAprChip> & { label: ReactNode }) {
+  return <div className="product-rate-headline"><span>{label}</span><ProductAprChip {...rate} /></div>;
 }
 
 function ProductFact({ label, value }: { label: string; value: ReactNode }) {
@@ -204,12 +202,11 @@ function ProductHolding({ product, account, holding, holdingAvailable, holdingSy
   const usedInFirstTier = firstTierCapacity === null ? holding : Math.max(0, Math.min(firstTierCapacity, holding - firstTier.min));
   const firstTierProgress = firstTierCapacity ? Math.min(100, usedInFirstTier / firstTierCapacity * 100) : 100;
   const overflow = overflowFromFirstTier(product, holding);
-  const typeResolved = productTypeIsResolved(product);
-  const isFixed = typeResolved && product.productType === "fixed";
-  const capacityLabel = isFixed ? "申购额度" : "首档";
+  const kind = displayProductKind(product);
+  const isFixed = kind === "fixed";
   const showIndividualCapacity = product.accountId !== COINBASE_LENDING_ACCOUNT_ID
     && !productCapacityIsIncomplete(product, productInfoIssues);
-  const laterTierIncomplete = productInfoIssues.some((issue) => issue === "阶梯 APR 未获取" || issue === "阶梯结构未获取" || issue === "阶梯额度未获取");
+  const laterTierIncomplete = productInfoIssues.some((issue) => issue === "阶梯年化利率未获取" || issue === "阶梯结构未获取" || issue === "阶梯额度未获取");
   const amountText = holdingAvailable ? formatAmount(holding) : "未获取";
   const compactAmount = amountText.length >= 13;
   const holdingLabel = (detail?: string) => <><span className={editing ? "font-semibold" : "holding-summary-amount"}>持仓 {amountText}</span>{detail && <span className="holding-summary-detail"> / {detail}</span>}</>;
@@ -223,14 +220,14 @@ function ProductHolding({ product, account, holding, holdingAvailable, holdingSy
       ? (holdingCacheNote ? <HoldingSummary muted compact cacheNote={holdingCacheNote} /> : null)
       : <HoldingSummary compact label={holdingLabel()} cacheNote={holdingCacheNote} />;
   } else if (firstTierCapacity === null) {
-    summary = <HoldingSummary compact label={holdingLabel(`${capacityLabel} 不限额`)} cacheNote={holdingCacheNote} />;
+    summary = <HoldingSummary compact label={holdingLabel("额度 不限额")} cacheNote={holdingCacheNote} />;
   } else {
-    const remainingLabel = !typeResolved ? "首档剩余" : isFixed ? "还可申购" : "还可放";
+    const remainingLabel = !kind ? "剩余额度" : isFixed ? "还可申购" : "还可放";
     const quotaAmount = isFixed ? formatAmount(firstTierCapacity) : formatFirstTierAmount(firstTierCapacity);
     const note = overflow > 0
-      ? `超出${capacityLabel}${laterTierIncomplete ? "，后续档位待确认" : overflowRateText(product, holding)}`
+      ? `超出额度${laterTierIncomplete ? "，后续档位待确认" : overflowRateText(product, holding)}`
       : `${remainingLabel} ${formatAmount(Math.max(0, firstTierCapacity - usedInFirstTier))}`;
-    summary = <HoldingSummary label={holdingLabel(`${capacityLabel} ${quotaAmount}`)} cacheNote={holdingCacheNote} note={note} progress={firstTierProgress} progressLabel={`${account.name} ${capacityLabel}使用进度`} noteTone={overflow > 0 ? "danger" : "default"} compact={editing} />;
+    summary = <HoldingSummary label={holdingLabel(`额度 ${quotaAmount}`)} cacheNote={holdingCacheNote} note={note} progress={firstTierProgress} progressLabel={`${account.name} 额度使用进度`} noteTone={overflow > 0 ? "danger" : "default"} compact={editing} />;
   }
 
   return <div className="holding-column">{editing && (editable

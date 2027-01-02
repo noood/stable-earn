@@ -6,7 +6,7 @@ import { moduleLoader } from "./helpers/load-ts.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const read = (file) => readFileSync(resolve(root, file), "utf8");
-const { BRAND_LOCKUP, BRAND_MARK, BRAND_WORDMARK } = moduleLoader()("@/app/components/brand-geometry.ts");
+const { BRAND_ILLUSTRATION, BRAND_LOCKUP, BRAND_MARK, BRAND_WORDMARK } = moduleLoader()("@/app/components/brand-geometry.ts");
 
 const assets = [
   "public/brand/mark.svg",
@@ -40,6 +40,23 @@ test("component geometry matches the SVG sources in public/brand", () => {
   assert.ok(lockup.includes(`transform="${BRAND_LOCKUP.wordmarkTransform}"`), "lockup.svg wordmark transform differs from brand-geometry.ts");
   assert.ok(mark.includes(`viewBox="${BRAND_MARK.viewBox}"`), "mark.svg viewBox differs from brand-geometry.ts");
   assert.ok(read("public/brand/wordmark.svg").includes(`viewBox="${BRAND_WORDMARK.viewBox}"`), "wordmark.svg viewBox differs from brand-geometry.ts");
+});
+
+test("the state illustration stays derived from the mark", () => {
+  const { coin } = BRAND_MARK;
+  const points = (path) => [...path.matchAll(/[ML]([\d.]+) ([\d.]+)/g)].map((match) => [Number(match[1]), Number(match[2])]);
+  for (const [x, y] of BRAND_ILLUSTRATION.dots) {
+    assert.ok(Math.hypot(x - coin.cx, y - coin.cy) + BRAND_ILLUSTRATION.dotRadius <= coin.r, `dot ${x} ${y} leaves the coin`);
+  }
+  // 每段虚线是一个完整的角：中间点是标志六边形的顶点。
+  const corners = BRAND_ILLUSTRATION.hexagon.split(/(?=M)/).map(points);
+  assert.deepEqual(corners.map((corner) => corner[1]).sort(), points(BRAND_MARK.hexagon).sort());
+  // 每条边只在中点留一段缺口。
+  corners.forEach((corner, index) => {
+    const end = corner[2];
+    const start = corners[(index + 1) % corners.length][0];
+    assert.ok(Math.abs(Math.hypot(start[0] - end[0], start[1] - end[1]) - 2.4) < 0.05);
+  });
 });
 
 test("the small-size wordmark has a heavier rise than the standard one", () => {

@@ -36,11 +36,11 @@ test("history records confirmed changes and explicit cancellation instead of tre
 test("a fresh explicit APR zero is recorded independently of an unreadable capacity", () => {
   const current = { ...rate, apr: 0, tiers: [{ min: 0, max: null, apr: 0 }], aprStatus: "available", capacityStatus: "unavailable", rateCoverage: "partial" };
   const changed = buildSyncChangeEvents({ rates: [rate] }, { rates: [current] }, "手动刷新", newTime);
-  assert.deepEqual(changed.map(({ title, after }) => ({ title, after })), [{ title: "首档 APR 下调", after: "0.00%" }]);
+  assert.deepEqual(changed.map(({ title, after }) => ({ title, after })), [{ title: "首档年化利率下调", after: "0.00%" }]);
 });
 
 const event = (id, observedAt = oldTime, extra = {}) => ({
-  id, productId: "product-a", observedAt, source: "手动刷新", type: "rate", title: "首档 APR 下调", attention: true, ...extra,
+  id, productId: "product-a", observedAt, source: "手动刷新", type: "rate", title: "首档年化利率下调", attention: true, ...extra,
 });
 
 test("refreshed history merges new events with loaded older pages and never revokes confirmed read state", () => {

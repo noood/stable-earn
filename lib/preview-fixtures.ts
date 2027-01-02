@@ -23,7 +23,7 @@ export const previewProducts: Product[] = [
   createProductTemplate("bg-usdt-simple", "bitget-global", "bitget", "global", "USDT", "Simple Earn", [[0, 300, 6.66], [300, null, 1.3]], { kind: "manual", label: "等待 Bitget 账户 API" }, accountProductApiHolding),
   createProductTemplate("bg-usdc", "bitget-global", "bitget", "global", "USDC", "Simple Earn", [[0, 300, 6.66], [300, 1000000, 1.75]], { kind: "manual", label: "等待 Bitget 账户 API" }, accountProductApiHolding),
   { ...createProductTemplate("bg-usdgo", "bitget-global", "bitget", "global", "USDGO", "Simple Earn Flexible", [[0, null, 6.13]], { kind: "manual", label: "手动维护" }, manualProductManualHolding), rateCoverage: "unavailable" },
-  { ...createProductTemplate("mexc-ph-usdt", "mexc-ph", "mexc", "philippines", "USDT", "活期理财", [[0, null, 0]], { kind: "manual", label: "尚未接入可验证的实时 APR" }), rateCoverage: "unavailable" },
-  { ...createProductTemplate("mexc-ph-usdc", "mexc-ph", "mexc", "philippines", "USDC", "活期理财", [[0, null, 0]], { kind: "manual", label: "尚未接入可验证的实时 APR" }), rateCoverage: "unavailable" },
+  { ...createProductTemplate("mexc-ph-usdt", "mexc-ph", "mexc", "philippines", "USDT", "活期理财", [[0, null, 0]], { kind: "manual", label: "尚未接入可验证的实时年化利率" }), rateCoverage: "unavailable" },
+  { ...createProductTemplate("mexc-ph-usdc", "mexc-ph", "mexc", "philippines", "USDC", "活期理财", [[0, null, 0]], { kind: "manual", label: "尚未接入可验证的实时年化利率" }), rateCoverage: "unavailable" },
   ...catalogProductTemplates,
 ];

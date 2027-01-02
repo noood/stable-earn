@@ -423,7 +423,7 @@ export function ProductHistory({ productId, events, summary, loadPage, onEventsR
             <span className={`product-history-node ${index === 0 ? "product-history-node-latest" : ""}`} aria-hidden="true" />
             <div className="product-history-event-copy">
               <div className="product-history-event-meta"><time dateTime={event.observedAt}>{formatSyncDateTime(event.observedAt)}</time><span>{event.source}</span></div>
-              <p className="product-history-event-title"><span>{event.title}</span>{event.before !== undefined && event.after !== undefined && <span className="product-history-event-change"><span>{event.before}</span><span className="product-history-arrow" aria-hidden="true">→</span><strong>{event.after}</strong></span>}</p>
+              <p className="product-history-event-title"><span>{event.title.replace(/ *\bAPR\b */g, "年化利率").replace("首档额度", "额度")}</span>{event.before !== undefined && event.after !== undefined && <span className="product-history-event-change"><span>{event.before}</span><span className="product-history-arrow" aria-hidden="true">→</span><strong>{event.after}</strong></span>}</p>
             </div>
           </li>)}</ol>}
         {historyError && sortedEvents.length > 0 && <ActionButton type="button" variant="text-inline" className={`product-history-more${historyLoading ? " product-history-loading-state" : " product-history-error"}`} aria-busy={historyLoading} disabled={historyLoading} onClick={() => void requestHistoryPage(failedCursorRef.current)}>{historyLoading ? "加载中…" : "加载失败，点击重试"}</ActionButton>}

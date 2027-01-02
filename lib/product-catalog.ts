@@ -1,6 +1,7 @@
 import type { D1Database, D1PreparedStatement } from "@cloudflare/workers-types";
 import type { Product } from "./domain";
 import type { LiveRate } from "./live-rates";
+import { normalizeStoredProductRate } from "./rate-quote";
 import { minimumOpportunityApr, productHasComparableApr, productHoldingQualifiesForCatalog, productShouldBeActive } from "./opportunity-policy";
 import { resolveProductWithoutApiData } from "./product-status";
 import { catalogProductTemplates } from "./catalog-templates";
@@ -710,7 +711,7 @@ function parseProduct(payload: string) {
     const normalized = value.productTypeStatus || !compatibilityTemplate?.productTypeStatus
       ? value
       : { ...value, productTypeStatus: compatibilityTemplate.productTypeStatus };
-    if (raw.productDataMode === "api" || raw.productDataMode === "manual") return [normalizeManualTermField(normalized)];
+    if (raw.productDataMode === "api" || raw.productDataMode === "manual") return [normalizeManualTermField(normalizeStoredProductRate(normalized))];
     // Rows created before productDataMode was introduced were system catalog
     // entries. Preserve their intended behavior without requiring a second
     // destructive migration: live/private sources are API-managed; the rest
@@ -721,7 +722,7 @@ function parseProduct(payload: string) {
     const apiManaged = sourceKind === "live" || sourceKind === "private";
     if (apiManaged) {
       const apiAccess = raw.apiAccess === "public" ? "public" : "authenticated";
-      return [normalizeManualTermField({ ...normalized, productDataMode: "api", apiAccess } as Product)];
+      return [normalizeManualTermField(normalizeStoredProductRate({ ...normalized, productDataMode: "api", apiAccess } as Product))];
     }
     return [normalizeManualTermField({ ...normalized, productDataMode: "manual" } as Product)];
   } catch {

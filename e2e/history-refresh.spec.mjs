@@ -85,10 +85,10 @@ test("same-page refresh shows new history without losing loaded older pages or c
   await page.getByRole("heading", { name: "USDT 持仓" }).click();
   await expect(dialog).toHaveCount(0);
 
-  await fixture.refresh([event(productId, "new-after-refresh", "刷新后的首档 APR 下调")]);
+  await fixture.refresh([event(productId, "new-after-refresh", "刷新后的首档年化利率下调")]);
   await expect(trigger).toHaveAccessibleName("查看变更记录，有需要关注的变化");
   await trigger.click();
-  await expect(dialog.getByText("刷新后的首档 APR 下调")).toBeVisible();
+  await expect(dialog.getByText("刷新后的首档年化利率下调")).toBeVisible();
   await expect(dialog.locator(".product-history-event")).toHaveCount(7);
   // Latest first-page confirmation is still pending at this point.
   await expect(trigger).toHaveAccessibleName("查看变更记录，有需要关注的变化");

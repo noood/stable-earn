@@ -28,7 +28,7 @@ export const publicDemoChangeEvents: ProductChangeEvent[] = [
     id: "demo-change-bn-usdt-rate",
     productId: "bn-g-usdt",
     type: "rate",
-    title: "首档 APR 下调",
+    title: "首档年化利率下调",
     before: "6.80%",
     after: "6.20%",
     observedAt: "2026-10-05T10:30:00.000Z",

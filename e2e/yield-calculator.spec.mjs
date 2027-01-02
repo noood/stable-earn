@@ -184,11 +184,11 @@ test("public calculator allocates the demo overflow locally and recalculates bot
   const results = dialog.getByRole("region", { name: "试算结果", exact: true });
   const filters = results.getByRole("group", { name: "筛选条件" });
   const fixed = filters.getByRole("checkbox", { name: "包含定期" });
-  const highYield = filters.getByRole("checkbox", { name: "APR ≥ 6%" });
+  const highYield = filters.getByRole("checkbox", { name: "年化利率 ≥ 6%" });
   await expect(amount).toHaveValue("");
   const table = results.getByRole("table", { name: "分配明细" });
   await expect(table.getByRole("columnheader")).toHaveText(["平台与产品类型", "产品信息", "分配金额"]);
-  const emptyCell = table.getByRole("cell", { name: "输入金额后，按照 APR 从高到低分配金额。" });
+  const emptyCell = table.getByRole("cell", { name: "输入金额，按利率从高到低分配给有额度的产品" });
   await expect(emptyCell).toHaveAttribute("colspan", "3");
   await expect(emptyCell).toHaveCSS("text-align", "center");
   await expect(emptyCell).toHaveCSS("font-size", "14px");
@@ -213,7 +213,7 @@ test("public calculator allocates the demo overflow locally and recalculates bot
   await amount.fill("100");
   await expect(allocationRows(dialog).first().getByRole("cell").nth(2).getByText("100.00", { exact: true })).toBeVisible();
   await expect(resultSummary(results)).toHaveCount(0);
-  await expect(dialog.getByText("目前超出首档 150.00，")).toHaveCSS("color", "rgb(101, 112, 106)");
+  await expect(dialog.getByText("目前超出额度 150.00，")).toHaveCSS("color", "rgb(101, 112, 106)");
   await dialog.getByRole("button", { name: "填入", exact: true }).click();
   await expect(amount).toHaveValue("150");
   await expect(allocationRows(dialog)).toHaveCount(1);
@@ -268,7 +268,7 @@ test("private calculator uses unsaved edits and restores keyboard focus on close
   await page.getByRole("button", { name: "编辑持仓", exact: true }).click();
   const platformRows = page.locator("tr.product-row").filter({ hasText: "Binance Global" });
   const manualRow = platformRows.filter({ hasText: "持仓 40.00" });
-  await manualRow.getByRole("textbox", { name: "APR", exact: true }).fill("600");
+  await manualRow.getByRole("textbox", { name: "年化利率", exact: true }).fill("600");
   await manualRow.getByRole("textbox", { name: "USDT 产品持仓" }).fill("41.25");
   const button = calculatorButton(page);
   await expect(button).toBeEnabled();
@@ -279,7 +279,7 @@ test("private calculator uses unsaved edits and restores keyboard focus on close
   const dialog = calculator(page);
   await expect(page.getByRole("dialog", { name: "请先完成编辑" })).toHaveCount(0);
   const close = dialog.getByRole("button", { name: "关闭" });
-  const highYield = dialog.getByRole("checkbox", { name: "APR ≥ 6%" });
+  const highYield = dialog.getByRole("checkbox", { name: "年化利率 ≥ 6%" });
   await expect(close).toBeFocused();
   await page.keyboard.press("Shift+Tab");
   await expect(highYield).toBeFocused();
@@ -300,7 +300,7 @@ test("private calculator uses unsaved edits and restores keyboard focus on close
   await expect(page.getByRole("button", { name: "保存持仓" })).toBeVisible();
   const draftRow = platformRows.filter({ hasText: "持仓 41.25" });
   await expect(draftRow.getByRole("textbox", { name: "USDT 产品持仓" })).toHaveValue("41.25");
-  await expect(draftRow.getByRole("textbox", { name: "APR", exact: true })).toHaveValue("600");
+  await expect(draftRow.getByRole("textbox", { name: "年化利率", exact: true })).toHaveValue("600");
   expect(saves).toHaveLength(0);
 });
 
@@ -324,7 +324,7 @@ test("calculator explains initial loading and failed reads, and uses the active 
   await button.click();
   const dialog = calculator(page);
   const amount = amountInput(dialog);
-  const emptyCell = dialog.getByRole("cell", { name: "USDGO 没有符合条件的高息额度" });
+  const emptyCell = dialog.getByRole("cell", { name: "没有符合条件的 USDGO 额度" });
   await expect(dialog.getByRole("heading", { name: calculatorTitle, exact: true })).toBeVisible();
   await expect(emptyCell).toBeVisible();
   await expect(amount).toHaveAccessibleName("待投入金额（USDGO）");
@@ -332,7 +332,7 @@ test("calculator explains initial loading and failed reads, and uses the active 
   await amount.fill("12222");
   await expect(resultSummary(dialog)).toHaveCount(0);
   await expect(emptyCell).toBeVisible();
-  await dialog.getByRole("checkbox", { name: "APR ≥ 6%" }).uncheck();
+  await dialog.getByRole("checkbox", { name: "年化利率 ≥ 6%" }).uncheck();
   await expect(resultSummary(dialog)).toHaveText("分配 800.00，剩余 11,422.00 暂无符合条件的额度");
 });
 
@@ -342,14 +342,14 @@ test("empty allocation names the selected asset with either APR filter", async (
   const dialog = calculator(page);
   const select = dialog.getByRole("combobox", { name: "试算币种" });
   const emptyCell = dialog.locator(".yield-table-empty");
-  await expect(emptyCell).toHaveText("USDT 没有符合条件的高息额度");
-  await dialog.getByRole("checkbox", { name: "APR ≥ 6%" }).uncheck();
-  await expect(emptyCell).toHaveText("USDT 没有符合条件的可分配额度");
+  await expect(emptyCell).toHaveText("没有符合条件的 USDT 额度");
+  await dialog.getByRole("checkbox", { name: "年化利率 ≥ 6%" }).uncheck();
+  await expect(emptyCell).toHaveText("没有符合条件的 USDT 额度");
   await select.click();
   await page.getByRole("option", { name: "BTC", exact: true }).click();
-  await expect(emptyCell).toHaveText("BTC 没有符合条件的可分配额度");
-  await dialog.getByRole("checkbox", { name: "APR ≥ 6%" }).check();
-  await expect(emptyCell).toHaveText("BTC 没有符合条件的高息额度");
+  await expect(emptyCell).toHaveText("没有符合条件的 BTC 额度");
+  await dialog.getByRole("checkbox", { name: "年化利率 ≥ 6%" }).check();
+  await expect(emptyCell).toHaveText("没有符合条件的 BTC 额度");
 });
 
 test("Coinbase shared quota includes a hidden zero vault and waits for both balances after a failure", async ({ page }) => {
@@ -391,7 +391,7 @@ test("Coinbase shared quota includes a hidden zero vault and waits for both bala
     );
     await amountInput(dialog).fill("5000000");
     if (useCache) {
-      await expect(dialog.getByRole("cell", { name: "USDC 没有符合条件的高息额度" })).toBeVisible();
+      await expect(dialog.getByRole("cell", { name: "没有符合条件的 USDC 额度" })).toBeVisible();
     } else {
       await expect(allocationRows(dialog).first()).toContainText("Coinbase Core");
       await expect(resultSummary(dialog)).toContainText("分配 4,000,000.00，剩余 1,000,000.00");
@@ -479,24 +479,25 @@ test("USD calculator explains the stablecoin scope and separates USD totals from
   const select = dialog.getByRole("combobox", { name: "试算币种" });
   await select.click();
   const usd = page.getByRole("option", { name: "USD", exact: true });
-  await expect(usd.locator("img.asset-icon")).toHaveAttribute("src", "/usd-flag.png");
-  await expect(usd).toHaveAccessibleDescription("包含 USDT、USDC 和 USDGO，按每单位约等于 1 USD 估算。");
+  await expect(usd.locator("img.asset-icon")).toHaveAttribute("src", /^data:image\/png;base64,/);
+  await expect.poll(() => usd.locator("img.asset-icon").evaluate((image) => image.naturalWidth)).toBeGreaterThan(0);
+  await expect(usd).toHaveAccessibleDescription("包含 USDT、USDC 和 USDGO，按每单位等于 1 USD 计算。");
   const scope = usd.getByText("USD", { exact: true });
   await scope.hover();
   const tooltip = page.getByRole("tooltip");
-  await expect(tooltip).toContainText("包含 USDT、USDC 和 USDGO，按每单位约等于 1 USD 估算");
+  await expect(tooltip).toHaveText("包含 USDT、USDC 和 USDGO，按每单位等于 1 USD 计算。");
   await expect.poll(() => tooltip.evaluate((element) => {
     const { x, y, width, height } = element.getBoundingClientRect();
     return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
   })).toBe(true);
   await scope.click();
   await expect(tooltip).toBeHidden();
-  await expect(select.locator("img.asset-icon")).toHaveAttribute("src", "/usd-flag.png");
+  await expect(select.locator("img.asset-icon")).toHaveAttribute("src", /^data:image\/png;base64,/);
   const amount = amountInput(dialog);
   await expect(amount).toHaveAccessibleName("待投入金额（USD）");
   await expect(amount).toHaveAccessibleDescription("剩余高息额度 USD 120.00");
   const overflow = dialog.locator(".yield-overflow");
-  await expect(overflow).toHaveText("目前合计超出首档 150.00，填入");
+  await expect(overflow).toHaveText("目前合计超出额度 150.00，填入");
   const total = overflow.getByText("150.00", { exact: true });
   await expect(total).toHaveCSS("text-decoration-style", "dashed");
   await total.hover();
@@ -548,7 +549,7 @@ for (const { name, width, height } of [
     const dialog = calculator(page);
     const table = dialog.getByRole("table", { name: "分配明细" });
     await page.evaluate(() => document.fonts.ready);
-    const emptyCell = table.getByRole("cell", { name: "输入金额后，按照 APR 从高到低分配金额。" });
+    const emptyCell = table.getByRole("cell", { name: "输入金额，按利率从高到低分配给有额度的产品" });
     await expect(emptyCell).toHaveCSS("height", "160px");
     await expect(emptyCell).toHaveCSS("font-size", "14px");
     await expect(emptyCell).toHaveCSS("vertical-align", "middle");
@@ -561,7 +562,7 @@ for (const { name, width, height } of [
     } else {
       await expect(page).toHaveScreenshot("yield-calculator-empty-desktop.png", { animations: "disabled", caret: "hide" });
       await amountInput(dialog).fill("1500");
-      await dialog.getByRole("checkbox", { name: "APR ≥ 6%" }).uncheck();
+      await dialog.getByRole("checkbox", { name: "年化利率 ≥ 6%" }).uncheck();
       await expect(allocationRows(dialog)).toHaveCount(3);
       await expect(dialog).toHaveCSS("width", "672px");
       await expect(dialog).toHaveCSS("border-bottom-left-radius", "16px");

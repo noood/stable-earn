@@ -4,6 +4,7 @@ import { buildPlatformProductIdentity } from "@/lib/product-identity";
 import { syncDiagnostic } from "@/lib/sync-diagnostics";
 import { apiAssetsFor, bitgetCashPlusApi } from "@/lib/platform-capabilities";
 import { parseExchangeNumber } from "@/lib/exchange-number";
+import { rateFromApy } from "@/lib/rate-quote";
 import type { Asset as SupportedAsset } from "@/lib/domain";
 import type { LiveRate } from "@/lib/live-rates";
 import { hmacBase64 } from "@/lib/hmac-sha256";
@@ -509,6 +510,9 @@ export async function fetchBitgetSavingsSnapshot(
         productType: "flexible",
         externalProductId,
       });
+      const tiers = item.hasProductRow
+        ? item.tiers.map((tier) => item.aprStatus === "available" ? { ...tier, ...rateFromApy(tier.apr) } : tier)
+        : [];
       rates.push({
         productId: identity.identityKey,
         ...identity,
@@ -516,15 +520,16 @@ export async function fetchBitgetSavingsSnapshot(
         // savings (including its matching flexible-position rows).
         productType: "flexible",
         name: bitgetProductName(item.row, index),
-        apr: item.hasProductRow ? item.tiers[0]?.apr ?? 0 : 0,
-        tiers: item.hasProductRow ? item.tiers : [],
+        apr: tiers[0]?.apr ?? 0,
+        rateUnit: "APY",
+        tiers,
         rateShape: item.hasProductRow ? item.rateShape : "no_rate",
         aprStatus: item.hasProductRow ? item.aprStatus : "unavailable",
         capacityStatus: item.hasProductRow ? item.capacityStatus : "unavailable",
         tierStructureStatus: item.hasProductRow ? item.tierStructureStatus : "incomplete",
         fetchedAt,
         sourceLabel: item.hasProductRow
-          ? item.tiers.length ? "Bitget 官方账户产品 API" : "Bitget 产品 APR 未获取"
+          ? item.tiers.length ? "Bitget 官方账户产品 API" : "Bitget 产品 年化利率未获取"
           : "Bitget 官方账户持仓 API；产品资料待填写",
         ...(!item.hasProductRow ? { productDataMode: "manual" as const } : {}),
         catalog: {
@@ -703,19 +708,23 @@ export async function fetchBitgetFixedSnapshot(
     for (const [externalProductId, item] of byId) {
       const identity = buildPlatformProductIdentity({ accountId: "bitget-global", asset, productType: "fixed", externalProductId });
       const termDays = parseBitgetTermDays(item.row.period);
+      const tiers = item.hasProduct
+        ? item.tiers.map((tier) => item.aprStatus === "available" ? { ...tier, ...rateFromApy(tier.apr) } : tier)
+        : [];
       const rowRate = {
         productId: identity.identityKey,
         ...identity,
         name: bitgetProductName(item.row, 0, "fixed"),
-        apr: item.hasProduct ? item.tiers[0]?.apr ?? 0 : 0,
-        tiers: item.hasProduct ? item.tiers : [],
+        apr: tiers[0]?.apr ?? 0,
+        rateUnit: "APY" as const,
+        tiers,
         rateShape: item.hasProduct ? item.rateShape : "no_rate",
         aprStatus: item.hasProduct ? item.aprStatus : "unavailable",
         capacityStatus: item.hasProduct ? item.capacityStatus : "unavailable",
         tierStructureStatus: item.hasProduct ? item.tierStructureStatus : "incomplete",
         fetchedAt,
         sourceLabel: item.hasProduct
-          ? item.tiers.length ? "Bitget 官方 Savings 定期产品 API" : "Bitget 定期产品 APR 未获取"
+          ? item.tiers.length ? "Bitget 官方 Savings 定期产品 API" : "Bitget 定期产品 年化利率未获取"
           : "Bitget 官方 Savings 定期持仓 API；产品资料待填写",
         ...(!item.hasProduct ? { productDataMode: "manual" as const } : {}),
         productType: "fixed" as const,

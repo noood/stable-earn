@@ -13,10 +13,9 @@ import {
 } from "./product-overrides";
 
 export type ProductInformationIssue =
-  | "APR 未获取"
-  | "APY 未获取"
-  | "APR 待填写"
-  | "阶梯 APR 未获取"
+  | "年化利率未获取"
+  | "年化利率待填写"
+  | "阶梯年化利率未获取"
   | "阶梯结构未获取"
   | "首档额度待填写"
   | "首档额度未获取"
@@ -25,17 +24,22 @@ export type ProductInformationIssue =
   | "活动期限未获取"
   | "锁定期限待填写"
   | "锁定期限未获取"
-  | "锁定 APY 未核实"
+  | "锁定利率未核实"
   | "到期日未核实"
   | "买入日未获取"
   | "买入日待填写";
 
 export function productInformationNote(issues: ProductInformationIssue[]) {
-  return `${issues.join("、")}，不参与收益计算`;
+  return `${[...new Set(issues.map(productInformationIssueLabel))].join("、")}，不参与收益计算`;
+}
+
+export function productInformationIssueLabel(issue: string) {
+  return issue.replace(/^首档(?=额度)/, "").replace(/^阶梯额度未获取$/, "额度未获取")
+    .replace(/ ?(?:APR|APY) ?(?=未获取)/g, "年化利率");
 }
 
 const firstTierCapacityIssues = new Set<ProductInformationIssue>([
-  "阶梯 APR 未获取",
+  "阶梯年化利率未获取",
   "首档额度待填写",
   "首档额度未获取",
 ]);
@@ -58,8 +62,8 @@ export function productInformationIssues(
   const issues: ProductInformationIssue[] = [];
   const apiManaged = product.productDataMode === "api";
 
-  if (product.rateCoverage === "unavailable") issues.push(apiManaged ? product.rateUnit === "APY" ? "APY 未获取" : "APR 未获取" : "APR 待填写");
-  if (product.rateCoverage === "max_only") issues.push("阶梯 APR 未获取");
+  if (product.rateCoverage === "unavailable") issues.push(apiManaged ? "年化利率未获取" : "年化利率待填写");
+  if (product.rateCoverage === "max_only") issues.push("阶梯年化利率未获取");
   if (product.rateCoverage === "partial") issues.push("阶梯结构未获取");
   if (apiManaged && (product.rateCoverage === "base_only" || product.capacityStatus === "unavailable") && !productHasUnknownTierCapacity(product)) {
     issues.push("阶梯额度未获取");
@@ -83,7 +87,7 @@ export function productInformationIssues(
   }
 
   if (hasHolding && product.holdingRateStatus === "unverified") {
-    issues.push("锁定 APY 未核实", "到期日未核实");
+    issues.push("锁定利率未核实", "到期日未核实");
   }
   return issues;
 }

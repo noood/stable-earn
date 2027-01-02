@@ -12,11 +12,11 @@ test("APR and capacity policy tables retain every separately agreed scenario", (
   assert.equal([...capacity.matchAll(/^\|.*\|$/gm)].length - 2, 10);
   assert.match(apr, /包括明确的 0/);
   assert.match(capacity, /已确认的末档 `null` 例外/);
-  for (const section of [apr, capacity]) {
-    assert.match(section, /未返回，但持仓显示仍持有/);
-    assert.match(section, /API 管理显示/);
-    assert.match(section, /手动维护显示/);
-  }
+  for (const section of [apr, capacity]) assert.match(section, /未返回，但持仓显示仍持有/);
+  // APR 缺失按来源显示两种标签；额度表仍按资料模式描述。
+  assert.match(apr, /利率未获取\*\*（API）或 \*\*利率待填写\*\*（手动）/);
+  assert.match(capacity, /API 管理显示/);
+  assert.match(capacity, /手动维护显示/);
 });
 
 test("capability and directory rules distinguish incomplete requests, small holdings and zero holdings", () => {
@@ -41,7 +41,7 @@ test("parsing rules distinguish last-tier null from independent subscription-lim
 test("incomplete schedules remain excluded as whole products and empty editing regions are forbidden", () => {
   const document = readDoc("DATA-STATES");
   const metrics = document.split("| 顶部指标 | 计算范围 |")[1]?.split("### 产品移除与 API 断开")[0] ?? "";
-  assert.match(metrics, /最佳 APR.*方案不完整时整款排除.*只比较首档 APR/);
+  assert.match(metrics, /最佳年化利率.*方案不完整时整款排除.*只比较首档 APR/);
   assert.match(metrics, /剩余高息额度.*方案不完整时整款排除，不只排除未知档/);
   assert.match(document, /展示已知字段不等于参与计算/);
   assert.match(readDoc("DESIGN-SYSTEM"), /没有任何输入项时，不生成外层分隔线、内边距或空白容器/);

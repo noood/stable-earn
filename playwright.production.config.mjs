@@ -16,7 +16,7 @@ export default defineConfig({
     timezoneId: "Asia/Shanghai",
   },
   webServer: {
-    command: "npx wrangler dev --config dist/server/wrangler.json --local --ip 127.0.0.1 --port 3001 --inspector-port 0 --persist-to .wrangler/production-e2e",
+    command: "npx vite preview --host 127.0.0.1 --port 3001 --strictPort",
     url: "http://127.0.0.1:3001/private", reuseExistingServer: false, timeout: 120_000,
   },
 });

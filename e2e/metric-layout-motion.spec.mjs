@@ -2,7 +2,7 @@ import { expect, test as base, webkit } from "@playwright/test";
 
 const preview = "/private?syncScenario=value-refresh&previewAt=2026-10-06T10%3A00%3A00.000Z";
 const bestTitle = ".metrics-panel .metric-item:nth-child(4) > :first-child";
-const wrappedTitle = "最佳 APR · Binance Bahrain";
+const wrappedTitle = "最佳年化利率 · Binance Bahrain";
 const test = base.extend({
   layoutEngine: ["chromium", { option: true }],
   page: async ({ browser, baseURL, layoutEngine }, runFixture) => {
@@ -59,7 +59,7 @@ async function refresh(page, target) {
   await page.getByRole("button", { name: "模拟刷新", exact: true }).evaluate((button, { selector, title }) => {
     document.querySelector(selector).textContent = title;
     button.click();
-  }, { selector: bestTitle, title: target === "770.00" ? "最佳 APR" : wrappedTitle });
+  }, { selector: bestTitle, title: target === "770.00" ? "最佳年化利率" : wrappedTitle });
   await expect(page.locator(".metric-item-highlight .metric-value")).toHaveText(target);
 }
 

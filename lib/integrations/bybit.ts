@@ -6,6 +6,7 @@ import type { LiveRate } from "@/lib/live-rates";
 import { apiAssetsFor } from "@/lib/platform-capabilities";
 import { syncDiagnostic } from "@/lib/sync-diagnostics";
 import { parseExchangeNumber } from "@/lib/exchange-number";
+import { rateFromApy } from "@/lib/rate-quote";
 import { hmacHex } from "@/lib/hmac-sha256";
 
 type BybitCredentials = {
@@ -511,7 +512,9 @@ function fixedProductRate(row: BybitFixedProductRow) {
   const duration = normalizeBybitDuration(row.duration);
   if (!sourceProductId || !duration || !supportedFixedAssets.has(asset)) return null;
   const tierSchedule = fixedProductTierSchedule(row);
-  const tiers = tierSchedule.tiers;
+  const tiers = tierSchedule.aprStatus === "available"
+    ? tierSchedule.tiers.map((tier) => ({ ...tier, ...rateFromApy(tier.apr) }))
+    : tierSchedule.tiers;
   const subscriptionStart = timestampIso(row.subscribeStartAt);
   const subscriptionEnd = timestampIso(row.subscribeEndAt);
   const termDays = parseDurationDays(row.duration);
@@ -532,6 +535,7 @@ function fixedProductRate(row: BybitFixedProductRow) {
     legacyIdentityKey: `bybit-global:${asset}:fixed:${sourceProductId}`,
     name: `Fixed Saving · ${formatDuration(row.duration)}`,
     apr: tiers[0]?.apr ?? 0,
+    rateUnit: "APY" as const,
     aprStatus: tierSchedule.aprStatus,
     capacityStatus: tierSchedule.capacityStatus,
     tierStructureStatus: tierSchedule.tierStructureStatus,
@@ -542,7 +546,7 @@ function fixedProductRate(row: BybitFixedProductRow) {
     fetchedAt: new Date().toISOString(),
     sourceLabel: tierSchedule.aprStatus === "available"
       ? tierSchedule.complete ? "Bybit 官方固定期限产品与账户持仓 API" : "Bybit 定期档位未覆盖产品总额度；不参与收益计算"
-      : "Bybit 定期产品 APR 未获取；不参与收益计算",
+      : "Bybit 定期产品 年化利率未获取；不参与收益计算",
     productType: "fixed" as const,
     termDays: termDays > 0 ? termDays : undefined,
     minimumAmount: finiteNumber(row.minStakeAmount),

@@ -9,8 +9,11 @@ import { bitgetWalletRate } from "./bitget-wallet-product";
 import { COINBASE_LENDING_ACCOUNT_ID } from "./coinbase-lending-config";
 import { coinbaseVaultProducts } from "./wallet-products";
 import { buildSyncChangeEvents } from "./product-change-events";
+import { rateFromApy } from "./rate-quote";
 
 const bgwPreviewId = "preview-bgw-morph-usdc";
+const krakenFlexiblePreviewId = "preview-kraken-usdt-flexible";
+const krakenFixedPreviewId = "preview-kraken-usdc-fixed";
 const localSyncStateScenarios = new Set(["empty", "partial", "error", "success", "syncing", "initial-syncing", "initial-error"]);
 
 /** Pin local-only preview fixtures for repeatable browser screenshots. */
@@ -34,14 +37,14 @@ export function localPrivateProductsPreview(now = new Date(), apiDatesPreview = 
     previewRate("bn-g-usdc", [[0, 200, 5.8], [200, null, 2.2]], freshAt, "Binance Global 官方账户 API"),
     previewRate("by-g-usdc", [[0, 300, 4.2]], freshAt, "Bybit Global 官方公开 API", { rateCoverage: "base_only" }),
     previewRate("by-eu-usdt", [[0, null, 5.2]], freshAt, "Bybit EU 官方公开 API"),
-    previewRate("by-g-usdt-short-fixed", [[0, null, 8.8]], freshAt, "Bybit Global 官方固定期限 API", { productType: "fixed", termDays: 7, rateCoverage: "max_only" }),
-    previewRate("by-g-btc-3d", [[0, 1, 6.4]], freshAt, "Bybit Global 官方固定期限 API", { productType: "fixed", termDays: 3 }),
+    previewRate("by-g-usdt-short-fixed", [[0, null, 8.8]], freshAt, "Bybit Global 官方固定期限 API", { productType: "fixed", termDays: 7, rateCoverage: "max_only", rateUnit: "APY" }),
+    previewRate("by-g-btc-3d", [[0, 1, 6.4]], freshAt, "Bybit Global 官方固定期限 API", { productType: "fixed", termDays: 3, rateUnit: "APY" }),
     // Bitget returns two distinct flexible offers for the same coin. This
     // preview keeps the 300 USDT position on the 0–300 offer and leaves the
     // 0–100000 promotion empty, matching the production regression case.
-    previewRate("bg-usdt-simple", [[0, 300, 8.06], [300, null, 1.3]], freshAt, "Bitget 官方账户产品 API"),
-    previewRate("bg-usdt-promo", [[0, 100000, 10]], freshAt, "Bitget 官方账户产品 API"),
-    previewRate("bg-usdc", [[0, 300, 5.8], [300, null, 1.75]], cachedAt, "Bitget 官方账户 API"),
+    previewRate("bg-usdt-simple", [[0, 300, 8.06], [300, null, 1.3]], freshAt, "Bitget 官方账户产品 API", { rateUnit: "APY" }),
+    previewRate("bg-usdt-promo", [[0, 100000, 10]], freshAt, "Bitget 官方账户产品 API", { rateUnit: "APY" }),
+    previewRate("bg-usdc", [[0, 300, 5.8], [300, null, 1.75]], cachedAt, "Bitget 官方账户 API", { rateUnit: "APY" }),
   ];
   // Two identical Bybit products exercise the same missing purchase-date rule
   // with different holding sources: one is read-only from API and one is
@@ -49,7 +52,7 @@ export function localPrivateProductsPreview(now = new Date(), apiDatesPreview = 
   const bybitEligibilityApi = previewBybitEligibilityProduct("preview-bybit-fixed-api", "api", freshAt, now);
   const bybitEligibilityManual = previewBybitEligibilityProduct("preview-bybit-fixed-manual", "manual", freshAt, now);
   const boundaryOpportunity = previewBybitFixedProduct("preview-apr-six", "api", freshAt, {
-    name: "Fixed Saving · 7 天 · APR 边界",
+    name: "Fixed Saving · 7 天 · 利率边界",
     termDays: 7,
     tiers: [{ id: "preview-apr-six-tier-0", min: 0, max: 200, apr: 6 }],
   });
@@ -128,6 +131,9 @@ export function localPrivateProductsPreview(now = new Date(), apiDatesPreview = 
     previewProduct("bn-bh-usdc", undefined, { rateCoverage: "unavailable" }),
     previewProduct("bg-usdgo"),
     previewBitgetWalletProduct(),
+    ...previewCoinbaseLendingProducts(),
+    previewKrakenProduct(krakenFlexiblePreviewId, "USDT", freshAt, 4.25, "flexible"),
+    previewKrakenProduct(krakenFixedPreviewId, "USDC", freshAt, 6.2, "fixed"),
     previewProduct("mexc-ph-usdt"),
     previewProduct("mexc-ph-usdc"),
     previewProduct("okx-usdt"),
@@ -159,6 +165,9 @@ export function localPrivateProductsPreview(now = new Date(), apiDatesPreview = 
     "by-g-btc-3d": 0.2,
     "bg-usdc": 200,
     [bgwPreviewId]: 123.45,
+    ...previewCoinbaseHoldings({ core: 100, "high-yield": 200 }),
+    [krakenFlexiblePreviewId]: 100,
+    [krakenFixedPreviewId]: 100,
     "bg-usdt-simple": 300,
     "bg-usdt-promo": 0,
     "preview-bybit-fixed-api": 0,
@@ -186,7 +195,7 @@ export function localPrivateProductsPreview(now = new Date(), apiDatesPreview = 
       id: "preview-change-bn-g-usdt-rate",
       productId: "bn-g-usdt",
       type: "rate",
-      title: "首档 APR 下调",
+      title: "首档年化利率下调",
       before: "6.80%",
       after: "5.80%",
       observedAt: new Date(now.getTime() - 45 * 60 * 1000).toISOString(),
@@ -237,7 +246,7 @@ export function localPrivateProductsPreview(now = new Date(), apiDatesPreview = 
       id: "preview-change-bybit-usdc-rate",
       productId: "by-g-usdc",
       type: "rate",
-      title: "基础 APR 变化",
+      title: "基础年化利率变化",
       before: "4.80%",
       after: "4.20%",
       observedAt: new Date(now.getTime() - 3 * 60 * 60 * 1000).toISOString(),
@@ -247,7 +256,7 @@ export function localPrivateProductsPreview(now = new Date(), apiDatesPreview = 
       id: "preview-change-manual-fixed-apr",
       productId: "manual-preview-fixed",
       type: "rate",
-      title: "APR 修改",
+      title: "年化利率修改",
       before: "6.20%",
       after: "6.50%",
       observedAt: new Date(now.getTime() - 90 * 60 * 1000).toISOString(),
@@ -257,7 +266,7 @@ export function localPrivateProductsPreview(now = new Date(), apiDatesPreview = 
       const daysAgo = index + 1;
       const observedAt = new Date(now.getTime() - daysAgo * 24 * 60 * 60 * 1000 - (index % 6) * 60 * 60 * 1000).toISOString();
       const examples: Array<Pick<ProductChangeEvent, "type" | "title" | "before" | "after">> = [
-        { type: "rate", title: "首档 APR 调整", before: index % 2 ? "6.20%" : "6.80%", after: index % 2 ? "6.80%" : "6.20%" },
+        { type: "rate", title: "首档年化利率调整", before: index % 2 ? "6.20%" : "6.80%", after: index % 2 ? "6.80%" : "6.20%" },
         { type: "capacity", title: "首档额度调整", before: index % 2 ? "300 USDT" : "500 USDT", after: index % 2 ? "500 USDT" : "300 USDT" },
         { type: "holding", title: "持仓变化", before: `${250 + index * 10} USDT`, after: `${260 + index * 10} USDT` },
         { type: "availability", title: "申购状态变化", before: index % 2 ? "暂停" : "可申购", after: index % 2 ? "可申购" : "暂停" },
@@ -298,6 +307,9 @@ export function localPrivateProductsPreview(now = new Date(), apiDatesPreview = 
       "bg-usdt-simple": "synced",
       "bg-usdt-promo": "synced",
       [bgwPreviewId]: "synced",
+      ...Object.fromEntries(coinbaseVaultProducts.map(({ identityKey }) => [identityKey, "synced" as const])),
+      [krakenFlexiblePreviewId]: "synced",
+      [krakenFixedPreviewId]: "synced",
       "okx-usdt": "synced",
       "okx-usdc": "synced",
       "okx-btc": "synced",
@@ -363,6 +375,9 @@ export function localPrivateHoldingsPreview(now = new Date(), apiDatesPreview = 
     "okx-usdc": { apr: 10, firstTierLimit: 500, termDays: null, purchaseDate: null, updatedAt },
     "okx-btc": { apr: 5, firstTierLimit: 0.01, termDays: null, purchaseDate: null, updatedAt },
     [bgwPreviewId]: { apr: 6.72, firstTierLimit: null, firstTierUnlimited: true, termDays: null, purchaseDate: null, updatedAt },
+    ...Object.fromEntries(coinbaseVaultProducts.map(({ id, identityKey }) => [
+      identityKey, { apr: id === "core" ? 3.8 : 5.6, firstTierLimit: null, termDays: null, purchaseDate: null, updatedAt },
+    ])),
     "preview-apr-six": { apr: null, firstTierLimit: null, termDays: null, purchaseDate: dateOnlyOffset(now, -1), updatedAt },
     "preview-below-threshold-held": { apr: null, firstTierLimit: null, termDays: null, purchaseDate: dateOnlyOffset(now, -2), updatedAt },
     "preview-long-term-held": { apr: null, firstTierLimit: null, termDays: null, purchaseDate: dateOnlyOffset(now, -4), updatedAt },
@@ -407,7 +422,7 @@ export function isLocalSyncStateScenario(scenario: string | null): scenario is s
 export function localProductThresholdPreview(now: Date, threshold: number) {
   const preview = localPrivateProductsPreview(now);
   const boundary = previewBybitFixedProduct("preview-apr-five", "api", preview.fetchedAt, {
-    name: "Fixed Saving · 7 天 · APR 5%",
+    name: "Fixed Saving · 7 天 · 年化利率 5%",
     termDays: 7,
     tiers: [{ id: "preview-apr-five-tier-0", min: 0, max: 200, apr: 5 }],
   });
@@ -416,10 +431,8 @@ export function localProductThresholdPreview(now: Date, threshold: number) {
   return { ...preview, products, productThreshold: threshold };
 }
 
-function localCoinbaseLendingPreview(now: Date) {
-  const preview = localPrivateProductsPreview(now);
-  const demoAmounts = { core: 300_000_000_000, "high-yield": 200_000_000_000 };
-  const products = coinbaseVaultProducts.map(({ identityKey, externalProductId, label }): Product => ({
+function previewCoinbaseLendingProducts() {
+  return coinbaseVaultProducts.map(({ identityKey, externalProductId, label }): Product => ({
     id: identityKey,
     identityKey,
     externalProductId,
@@ -438,15 +451,19 @@ function localCoinbaseLendingPreview(now: Date) {
     capacityStatus: "unavailable",
     tierStructureStatus: "complete",
     tiers: [{ id: `${identityKey}-tier-0`, min: 0, max: null, apr: 0 }],
-    source: { kind: "manual", label: "整体 APR 由用户填写" },
+    source: { kind: "manual", label: "整体年化利率由用户填写" },
   }));
-  const holdings = Object.fromEntries(coinbaseVaultProducts.map(({ id, identityKey }) => [identityKey, demoAmounts[id]]));
+}
+
+function previewCoinbaseHoldings(amounts: Record<(typeof coinbaseVaultProducts)[number]["id"], number>): HoldingMap {
+  return Object.fromEntries(coinbaseVaultProducts.map(({ id, identityKey }) => [identityKey, amounts[id]]));
+}
+
+function localCoinbaseLendingPreview(now: Date) {
+  const preview = localPrivateProductsPreview(now);
   return {
     ...preview,
-    products: [...preview.products, ...products],
-    holdingUpdates: { ...preview.holdingUpdates, ...holdings },
-    holdingSourceIds: [...preview.holdingSourceIds, ...Object.keys(holdings)],
-    holdingSyncStates: { ...preview.holdingSyncStates, ...Object.fromEntries(products.map(({ id }) => [id, "synced" as const])) },
+    holdingUpdates: { ...preview.holdingUpdates, ...previewCoinbaseHoldings({ core: 300_000_000_000, "high-yield": 200_000_000_000 }) },
   };
 }
 
@@ -525,7 +542,7 @@ function localValueRefreshPreview(now: Date, motionStep: number) {
   // Stable IDs let each response include recent history without replaying old alerts.
   const changeEvents: ProductChangeEvent[] = [{
     id: "preview-motion-old-bitget-rate", productId: "bg-usdt-simple", type: "rate",
-    title: "首档 APR 上调", before: "5.90%", after: "7.10%",
+    title: "首档年化利率上调", before: "5.90%", after: "7.10%",
     observedAt: cachedAt, source: "定时刷新", attention: true,
   }];
   for (let offset = 0; offset < Math.min(step, 6); offset += 1) {
@@ -570,6 +587,19 @@ function previewBitgetWalletProduct(): Product {
     rateCoverage: "unavailable", capacityStatus: "available", tierStructureStatus: "complete",
     tiers: [{ id: `${bgwPreviewId}-tier-0`, min: 0, max: null, maxStatus: "unlimited", apr: 0 }],
     source: { kind: "manual", label: rate.sourceLabel },
+  };
+}
+
+function previewKrakenProduct(id: string, asset: "USDT" | "USDC", fetchedAt: string, apy: number, productType: "flexible" | "fixed"): Product {
+  return {
+    id, identityKey: id, accountId: "kraken", exchange: "kraken", region: "global", asset,
+    name: productType === "fixed" ? "Kraken Earn · Timed" : "Kraken Earn · Instant",
+    productDataMode: "api", holdingDataMode: "api", apiAccess: "authenticated", productType, productTypeStatus: "known",
+    rateCoverage: "complete", aprStatus: "available", capacityStatus: "available", tierStructureStatus: "complete",
+    rateUnit: "APY",
+    ...(productType === "fixed" ? { termMonths: 36, holdingRateStatus: "unverified" } : {}),
+    tiers: [{ id: `${id}-tier-0`, min: 0, max: null, maxStatus: "unlimited", ...rateFromApy(apy) }],
+    source: { kind: "live", label: "Kraken Earn 本地预览", fetchedAt },
   };
 }
 
@@ -652,12 +682,16 @@ function previewRate(
   tiers: Array<[number, number | null, number]>,
   fetchedAt: string,
   sourceLabel: string,
-  facts: { productType?: "flexible" | "fixed"; termDays?: number; rateCoverage?: Product["rateCoverage"] } = {},
+  facts: Partial<Pick<Product, "productType" | "termDays" | "rateCoverage" | "rateUnit">> = {},
 ) {
   return {
     productId,
     apr: tiers[0]?.[2] ?? 0,
-    tiers: tiers.map(([min, max, apr]) => ({ min, max, apr, ...(max === null ? { maxStatus: "unlimited" as const } : {}) })),
+    tiers: tiers.map(([min, max, apr]) => ({
+      min, max, apr, ...(max === null ? { maxStatus: "unlimited" as const } : {}),
+      // Derive a synthetic quote from the scenario's APR to keep the amounts and thresholds stable.
+      ...(facts.rateUnit === "APY" ? { apy: Math.expm1(365 * Math.log1p(apr / 36500)) * 100 } : {}),
+    })),
     fetchedAt,
     sourceLabel,
     ...facts,
@@ -674,6 +708,7 @@ function previewProduct(id: string, rate?: ReturnType<typeof previewRate>, patch
       tiers: rate.tiers?.map((tier, index) => ({ ...tier, id: `${id}-tier-${index}` })),
       rateCoverage: rate.rateCoverage ?? (rate.tiers ? "complete" as const : base.rateCoverage),
       source: { kind: "live" as const, label: rate.sourceLabel, fetchedAt: rate.fetchedAt },
+      rateUnit: rate.rateUnit,
       productType: rate.productType ?? base.productType,
       termDays: rate.termDays ?? base.termDays,
     } : {}),
@@ -689,6 +724,7 @@ function previewBitgetPromoProduct(rate: ReturnType<typeof previewRate>) {
     externalProductId: "bg-usdt-promo",
     identityKey: "bg-usdt-simple:bg-usdt-promo",
     tiers: rate.tiers?.map((tier, index) => ({ ...tier, id: `bg-usdt-promo-tier-${index}` })) ?? base.tiers,
+    rateUnit: rate.rateUnit,
     source: { kind: "live" as const, label: rate.sourceLabel, fetchedAt: rate.fetchedAt },
     rateCoverage: "complete" as const,
     productDataMode: "api" as const,

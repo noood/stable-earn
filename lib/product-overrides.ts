@@ -61,6 +61,7 @@ export function applyProductOverride(product: Product, override?: ProductOverrid
     tiers: (useUnlimitedLimit ? product.tiers.slice(0, 1) : product.tiers).map((tier, index) => index === 0 ? {
       ...tier,
       apr: useManualApr ? override!.apr! : tier.apr,
+      ...(needsManualApr ? { apy: undefined } : {}),
       max: needsManualLimit ? useManualLimit ? tier.min + override!.firstTierLimit! : null : tier.max,
       ...(needsManualLimit ? { maxStatus: useUnlimitedLimit ? "unlimited" as const : undefined } : {}),
       // Existing shares earn at the vault's rate. New deposits use the account-wide cap.

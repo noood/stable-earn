@@ -116,8 +116,8 @@ test("zero BGW APR is a valid known value and clearing returns to APR pending", 
       assert.equal(f.savedApr(), null);
       assert.equal(resolved.rateCoverage, "unavailable");
       assert.equal(resolved.aprStatus, "unavailable");
-      assert.deepEqual(f.load("@/lib/product-status").productInformationIssues(resolved, read.overrides[f.product.id]), ["APR 待填写"]);
-      assert.equal(f.load("@/lib/product-rate-presentation").rateHeadlineFor(resolved).value, "APR 待填写");
+      assert.deepEqual(f.load("@/lib/product-status").productInformationIssues(resolved, read.overrides[f.product.id]), ["年化利率待填写"]);
+      assert.equal(f.load("@/lib/product-rate-presentation").rateHeadlineFor(resolved).value, "利率待填写");
       assert.equal(f.savedHolding().amount, 123.456789);
     }
   } finally { f.close(); }
@@ -174,14 +174,14 @@ test("manual BGW APR history names APR and distinguishes pending from a known ze
     assert.equal(initial.status, 200);
     let changes = (await initial.json()).changeEvents.filter((event) => event.type === "rate");
     assert.equal(changes.length, 1);
-    assert.equal(changes[0].title, "APR 修改");
+    assert.equal(changes[0].title, "年化利率修改");
     assert.equal(changes[0].before, "待填写");
     assert.equal(changes[0].after, "6.72%");
     await f.save(0);
     const cleared = await f.save(null);
     assert.equal(cleared.status, 200);
     changes = (await cleared.json()).changeEvents.filter((event) => event.type === "rate");
-    assert.ok(changes.every((event) => event.title === "APR 修改"));
+    assert.ok(changes.every((event) => event.title === "年化利率修改"));
     assert.ok(changes.some((event) => event.before === "6.72%" && event.after === "0.00%"));
     assert.ok(changes.some((event) => event.before === "0.00%" && event.after === "待填写"));
     assert.equal(f.db.sqlite.prepare("SELECT COUNT(*) AS n FROM product_change_events WHERE change_type='holding'").get().n, 0);

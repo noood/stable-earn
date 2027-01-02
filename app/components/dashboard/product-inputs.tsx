@@ -157,14 +157,14 @@ export function InlineSelect({ ariaLabel, value, options, disabled, className = 
 const limitModeOptions = [{ value: "limited", label: "限额" }, { value: "unlimited", label: "不限额" }];
 
 export function ManualLimitInput({ value, unlimited, placeholder, disabled, onChange }: { value: number | null; unlimited: boolean; placeholder?: number; disabled: boolean; onChange: (value: number | null, unlimited: boolean) => void }) {
-  const modeControl = <InlineSelect ariaLabel="首档额度类型" value={unlimited ? "unlimited" : "limited"} options={limitModeOptions} iconOnly disabled={disabled} onChange={(mode) => {
+  const modeControl = <InlineSelect ariaLabel="额度类型" value={unlimited ? "unlimited" : "limited"} options={limitModeOptions} iconOnly disabled={disabled} onChange={(mode) => {
     if ((mode === "unlimited") !== unlimited) onChange(null, mode === "unlimited");
   }} />;
-  return <ManualNumberInput label="首档额度" value={value} readOnlyValue={unlimited ? "不限额" : undefined} placeholder={placeholder} trailingControl={modeControl} disabled={disabled} maxDecimals={8} onChange={(nextValue) => onChange(nextValue !== null && nextValue > 0 ? nextValue : null, false)} />;
+  return <ManualNumberInput label="额度" value={value} readOnlyValue={unlimited ? "不限额" : undefined} placeholder={placeholder} trailingControl={modeControl} disabled={disabled} maxDecimals={8} onChange={(nextValue) => onChange(nextValue !== null && nextValue > 0 ? nextValue : null, false)} />;
 }
 
 export function ManualAprInput({ value, placeholder, note, explanation, disabled, onChange }: { value: number | null; placeholder?: number; note?: string; explanation?: ReactNode; disabled: boolean; onChange: (value: number | null) => void }) {
-  return <ManualNumberInput label="APR" value={value} placeholder={placeholder} suffix="%" note={note} explanation={explanation} disabled={disabled} maxDecimals={4} onChange={onChange} />;
+  return <ManualNumberInput label="年化利率" value={value} placeholder={placeholder} suffix="%" note={note} explanation={explanation} disabled={disabled} maxDecimals={4} onChange={onChange} />;
 }
 
 export function ManualTermInput({ label = "期限", value, disabled, onChange }: { label?: string; value: number | null; disabled: boolean; onChange: (value: number | null) => void }) {

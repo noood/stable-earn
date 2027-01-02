@@ -130,10 +130,10 @@ test("Bybit public flexible APR keeps all product IDs and each complete tier lad
   const malformedApr = result.rates.find((item) => item.externalProductId === "malformed-product-apr");
   assert.equal(malformedApr.rateCoverage, "unavailable");
   assert.equal(malformedApr.catalog.asset, "USDC");
-  assert.equal(result.partials.includes("Bybit Global USDC 公共 APR"), false);
+  assert.equal(result.partials.includes("Bybit Global USDC 公开利率"), false);
   const malformedAprNotice = result.fieldNotices.find((notice) => notice.externalProductId === "malformed-product-apr");
   assert.equal(malformedAprNotice.productKind, "flexible");
-  assert.ok(malformedAprNotice.fields.includes("APR 未获取"));
+  assert.ok(malformedAprNotice.fields.includes("年化利率未获取"));
   assert.equal(rate.capacitySource, "live");
   assert.ok(rate.capacityFetchedAt);
   for (const productId of ["partial-finite-limit", "partial-unlimited-limit", "partial-unreadable-limit"]) {
@@ -398,7 +398,7 @@ test("Bybit repeated cursor marks product result partial instead of accepting a 
   const { fetchPublicRateSnapshot } = load("@/lib/live-rates");
   const result = await fetchPublicRateSnapshot();
 
-  assert.equal(result.partials.includes("Bybit Global USDT 公共 APR"), true);
+  assert.equal(result.partials.includes("Bybit Global USDT 公开利率"), true);
 });
 
 test("Bybit fixed product scan preserves first-page rows but marks a failed next page incomplete", async () => {

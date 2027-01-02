@@ -46,7 +46,7 @@ test("polling and manual refresh highlight all USDT rows with an unread red dot"
   await page.clock.runFor(60_010);
   await expect(total).toHaveText("770.00");
   expect(requests).toEqual([["GET", null], ["GET", "1"]]);
-  await expect(changedRow.locator("td").nth(1)).toContainText("首档 0–400");
+  await expect(changedRow.locator("td").nth(1)).toContainText("额度 0–400");
   await expect(changedRow.locator("td").nth(1)).toContainText("9.40%");
   await expect(changedRow.locator("td").nth(2)).toContainText("持仓 620.00");
   await expect(changedRow.locator("td").nth(3)).toHaveText("6.95%");
@@ -211,7 +211,7 @@ for (const preview of [
   {
     pageName: "private",
     path: openingPreview,
-    finalTotal: "2,660.00",
+    finalTotal: "2,760.00",
   },
   {
     pageName: "signed-out",
@@ -341,7 +341,7 @@ test("changing the motion preference stops the active wheel and restores readabl
   await expect(metric).toHaveAttribute("data-value-rolling", "0");
   await expect(metric.locator(".metric-digit")).not.toHaveCount(0);
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await expect(metric.locator(".metric-value")).toHaveText("2,660.00");
+  await expect(metric.locator(".metric-value")).toHaveText("2,760.00");
   await expect(page.locator("[data-value-rolling], .metric-digit")).toHaveCount(0);
 });
 

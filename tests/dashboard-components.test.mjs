@@ -39,11 +39,11 @@ test("extracted holding controls preserve empty zero, decimal amounts and disabl
 
 test("extracted manual controls retain field labels, APR and term units, and valid zero APR", () => {
   const apr = render(ManualAprInput, { value: 0, disabled: false, onChange: noop });
-  assert.match(apr, /aria-label="APR"/);
+  assert.match(apr, /aria-label="年化利率"/);
   assert.match(apr, /value="0"/);
   assert.match(apr, /<span>%<\/span>/);
   const limit = render(ManualLimitInput, { value: null, unlimited: false, disabled: true, onChange: noop });
-  assert.match(limit, /aria-label="首档额度"/);
+  assert.match(limit, /aria-label="额度"/);
   assert.match(limit, /manual-field-control-disabled/);
   assert.match(limit, /value=""/);
   const term = render(ManualTermInput, { label: "活动期限", value: null, disabled: false, onChange: noop });
@@ -108,7 +108,7 @@ test("extracted product row retains known, zero and unknown holding presentation
   const known = renderRow();
   assert.equal((known.match(/<td/g) ?? []).length, 5);
   assert.match(known, /持仓 20\.00/);
-  assert.match(known, /首档 100<\/span>/);
+  assert.match(known, /额度 100<\/span>/);
   assert.match(known, /还可放 80\.00<\/p>/);
   const zero = renderRow({}, { holding: 0 });
   assert.match(zero, /product-row-empty/);
@@ -130,12 +130,12 @@ test("extracted product row preserves cache timestamps and known capacity when A
   const cached = renderRow({ aprSource: "cache", aprFetchedAt: "2026-10-05T02:03:00.000Z" }, {
     holdingFallbackAt: "2026-10-04T01:02:00.000Z",
   });
-  assert.ok(cached.includes(`APR 沿用 ${formatSyncDateTime("2026-10-05T02:03:00.000Z")} 的缓存数据`));
+  assert.ok(cached.includes(`年化利率沿用 ${formatSyncDateTime("2026-10-05T02:03:00.000Z")} 的缓存数据`));
   assert.ok(cached.includes(`持仓沿用 ${formatSyncDateTime("2026-10-04T01:02:00.000Z")} 的缓存数据`));
   const missingApr = renderRow({ rateCoverage: "unavailable", aprStatus: "unavailable" });
-  assert.match(missingApr, /APR 未获取/);
-  assert.match(missingApr, /首档 0–100/);
-  assert.match(missingApr, /首档 100/);
+  assert.match(missingApr, /class="status-chip status-chip-muted">利率未获取<\/span>/);
+  assert.match(missingApr, /额度 0–100/);
+  assert.match(missingApr, /额度 100/);
   assert.doesNotMatch(missingApr, /8\.00%|0\.00%/);
 });
 
@@ -152,8 +152,8 @@ test("extracted product row keeps API edits read-only and omits an empty manual-
   assert.match(manualEdit, /aria-label="平台"/);
   assert.match(manualEdit, /aria-label="产品类型"/);
   assert.match(manualEdit, /class="manual-fields"/);
-  assert.match(manualEdit, /aria-label="APR"/);
-  assert.match(manualEdit, /aria-label="首档额度"/);
+  assert.match(manualEdit, /aria-label="年化利率"/);
+  assert.match(manualEdit, /aria-label="额度"/);
   assert.match(manualEdit, /holding-editor-editable/);
   assert.doesNotMatch(manualEdit, /aria-label="锁定期限"|aria-label="活动期限"/);
 });
@@ -166,24 +166,24 @@ test("product cache notes name fields and prefer their original times over the r
       aprSource: "cache", aprFetchedAt: fieldTime,
       capacitySource: "cache", capacityFetchedAt: fieldTime,
     }, { rateFallbackAt: recordTime, editing });
-    assert.ok(html.includes(`>APR、额度沿用 ${formatSyncDateTime(fieldTime)} 的缓存数据</p>`));
+    assert.ok(html.includes(`>年化利率、额度沿用 ${formatSyncDateTime(fieldTime)} 的缓存数据</p>`));
     assert.doesNotMatch(html, /产品信息沿用/);
     assert.ok(!html.includes(formatSyncDateTime(recordTime)));
   }
   const legacy = renderRow({}, { rateFallbackAt: recordTime });
-  assert.ok(legacy.includes(`APR、额度沿用 ${formatSyncDateTime(recordTime)} 的缓存数据`));
+  assert.ok(legacy.includes(`年化利率、额度沿用 ${formatSyncDateTime(recordTime)} 的缓存数据`));
   assert.doesNotMatch(legacy, /产品信息沿用/);
   const differentTimes = renderRow({
     aprSource: "cache", aprFetchedAt: fieldTime,
     capacitySource: "cache", capacityFetchedAt: "2026-10-12T02:04:00.000Z",
   }, { rateFallbackAt: recordTime });
-  assert.ok(differentTimes.includes(`>APR 沿用 ${formatSyncDateTime(fieldTime)} 的缓存数据；额度 沿用 ${formatSyncDateTime("2026-10-12T02:04:00.000Z")} 的缓存数据</p>`));
+  assert.ok(differentTimes.includes(`>年化利率沿用 ${formatSyncDateTime(fieldTime)} 的缓存数据；额度沿用 ${formatSyncDateTime("2026-10-12T02:04:00.000Z")} 的缓存数据</p>`));
   const missingApr = renderRow({ rateCoverage: "unavailable" }, { rateFallbackAt: recordTime });
-  assert.doesNotMatch(missingApr, /APR 沿用/);
-  assert.match(missingApr, /额度 沿用/);
+  assert.doesNotMatch(missingApr, /年化利率沿用/);
+  assert.match(missingApr, /额度沿用/);
   const missingCapacity = renderRow({ capacityStatus: "unavailable" }, { rateFallbackAt: recordTime });
-  assert.match(missingCapacity, /APR 沿用/);
-  assert.doesNotMatch(missingCapacity, /额度 沿用/);
+  assert.match(missingCapacity, /年化利率沿用/);
+  assert.doesNotMatch(missingCapacity, /额度沿用/);
 });
 
 test("a manually selected limited-flex term appears once and remains editable", () => {

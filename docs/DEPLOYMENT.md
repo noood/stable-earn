@@ -14,7 +14,7 @@
 
 ## 第一次部署
 
-先在仓库根目录执行 `npm ci`，安装锁文件中的 Wrangler 与构建工具。如果 Wrangler 尚未登录，执行 `npx wrangler login`。
+使用 Node.js 22.19.0 或更高版本，在仓库根目录执行 `npm ci`。Wrangler 管理 D1 和 Queue，Cloudflare CLI（`cf`）发布构建产物。交互登录时分别执行 `npx wrangler login` 和 `npx cf auth login`，已登录的工具可跳过。核对两者使用同一个目标账号。自动部署使用运行环境提供的 `CLOUDFLARE_API_TOKEN`，部署前核对该变量已配置。
 
 1. 在 Cloudflare 创建 D1 数据库和 Queue：
 
@@ -32,7 +32,9 @@ TEAM_DOMAIN
 POLICY_AUD
 ```
 
-这些值由 `npm run deploy` 生成部署配置时读取；生成的配置文件不会提交到 Git。
+`npm run deploy` 从 `wrangler.jsonc` 和上述变量生成 `.wrangler-deploy.jsonc`，经 `cloudflare.config.ts` 转换配置、Vinext 构建后，由 `cf deploy --prebuilt` 发布。如指定 `--config`，构建使用该文件代替生成的配置。部署命令不会默认读取本机覆盖文件。
+
+本地开发和单独构建依次查找 `CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH` 指定的文件、`wrangler.local.jsonc`、`wrangler.jsonc`，只使用首个匹配文件。新增 Wrangler 配置项时同步检查 `cloudflare.config.ts` 的映射。生成的配置和 `.cloudflare/` 构建产物可能包含私密配置，均已被 Git 忽略。
 
 首次安装须先按[新数据库初始化](#新数据库初始化)准备目标数据库，再继续部署。
 
@@ -102,7 +104,7 @@ BGW 接入增加 `wallet_configs` 表。新版本的同步流程会读取该表�
 
 0023 包含一次性 `ALTER TABLE`，**不可整份重复执行**；已通过最新版完整建表的新数据库也不应再跑该迁移。若新列已存在但不确定是否完成回填，应先核对状态，不能直接重跑。回退时保留新增列和配置；旧界面无法完整表达新模式，恢复旧代码前应另行评估额度编辑的兼容性。
 
-### 产品门槛设置迁移（0024）
+### 利率门槛设置迁移（0024）
 
 从已有版本升级时，在合并触发自动部署之前备份目标 D1，并执行 [0024 迁移](../drizzle/0024_product_threshold_settings.sql)。核对 `product_threshold_settings` 包含 `user_id` 主键和 `minimum_apr`。迁移只新增账号设置表，已有账户和旧产品快照默认使用 6%。
 

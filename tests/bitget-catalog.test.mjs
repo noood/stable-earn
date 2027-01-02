@@ -192,6 +192,6 @@ test("a positive Bitget holding creates a visible product row when APR is unavai
   assert.equal(result.products[0].productDataMode, "manual");
   assert.equal(result.products[0].eligibilityRequired, true);
   assert.equal(result.products[0].eligibilityStatus, "unknown");
-  assert.deepEqual(productInformationIssues(result.products[0]), ["APR 待填写", "首档额度待填写"]);
+  assert.deepEqual(productInformationIssues(result.products[0]), ["年化利率待填写", "首档额度待填写"]);
   assert.equal(productParticipatesInInterest(result.products[0], 7), false);
 });

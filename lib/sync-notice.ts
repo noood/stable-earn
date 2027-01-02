@@ -2,7 +2,8 @@ import { assets } from "./domain";
 import { accountDisplayNames } from "./platform-display";
 import { nextScheduledRefreshAt, SYNC_ATTEMPT_WINDOW_MS, type ScheduledRefreshState } from "./sync-cache";
 
-export const serverReadFailureMessage = "服务器读取失败，数据无法显示。";
+export const serverReadFailureMessage = "服务器读取失败";
+export const wholeSyncFailureSummary = "本次产品和持仓数据更新失败";
 const walletDisplayName = accountDisplayNames["bitget-wallet-morph"];
 const productSyncScopes = ["活期产品", "活期持仓", "定期产品", "定期持仓"];
 
@@ -15,6 +16,18 @@ export function completedDataSummary(
   return `当前数据截至 ${timestamp}${options.nextRefresh ? `，预计 ${options.nextRefresh} 自动更新` : ""}。`;
 }
 
+/** 顶部提示里的红色内容。利率门槛未生效时代替整次失败文案，平台和字段提示照常保留。 */
+export function noticeFailureText({ scheduledFailure, thresholdNotApplied, syncFailure, missingFields }: {
+  scheduledFailure: string; thresholdNotApplied: boolean; syncFailure: string; missingFields: readonly string[];
+}) {
+  return [
+    scheduledFailure,
+    thresholdNotApplied ? "新的利率门槛未生效" : "",
+    thresholdNotApplied && syncFailure === wholeSyncFailureSummary ? "" : syncFailure,
+    ...missingFields,
+  ].filter(Boolean).join("，");
+}
+
 /**
  * Product IDs are useful in Events while investigating an upstream mismatch,
  * but they are not actionable dashboard copy. Older cached snapshots may still
@@ -24,7 +37,8 @@ export function completedDataSummary(
 export function sanitizeSyncFailure(value: string) {
   if (/^Bitget.*(?:USDT|USDC|USDGO):\d{6,}/.test(value)) return "Bitget（部分数据未返回）";
   if (value === "Kraken（部分数据未完整返回）") return "Kraken 产品信息或持仓暂无法核对";
-  return value;
+  return value.replace(/ ?(?:APR|APY) ?(?=未获取|未返回|获取失败)/g, "年化利率")
+    .replace(/(?:首档|阶梯)额度未获取/g, "额度未获取");
 }
 
 /** Read failures and exchange failures have different display priorities. */
@@ -48,7 +62,7 @@ export function syncFailureSummary(failures: string[], configuredWalletChains: r
     .map((failure) => sanitizeSyncFailure(normalizePlatformLabels(failure)));
   if (failures.includes("页面数据读取失败")) return serverReadFailureMessage;
   if (failures.some((value) => value === "公开交易所" || value.includes("数据更新失败"))) {
-    return "本次产品和持仓数据更新失败";
+    return wholeSyncFailureSummary;
   }
   const detailedFailures: string[] = [];
   const actualFailures: string[] = [];

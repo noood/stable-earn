@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import { BrandIllustration } from "@/app/components/brand";
 import { AssetIcon, remainingHighYieldLabel } from "@/app/components/dashboard/dashboard-frame";
 import { HoldingInput, InlineSelect } from "@/app/components/dashboard/product-inputs";
 import { ProductTierSummary } from "@/app/components/dashboard/product-row";
@@ -13,10 +14,11 @@ import type { ProductOverrideMap } from "@/lib/product-overrides";
 import { accounts } from "@/lib/seed-data";
 import { platformProductName } from "@/lib/platform-display";
 import { calculateFirstTierYield, yieldAssetIncludes, type YieldAsset } from "@/lib/yield-calculator";
+import usdFlagUrl from "./usd-flag.png?inline";
 
-const usdScope = "包含 USDT、USDC 和 USDGO，按每单位约等于 1 USD 估算。";
+const usdScope = "包含 USDT、USDC 和 USDGO，按每单位等于 1 USD 计算。";
 // eslint-disable-next-line @next/next/no-img-element
-const usdFlag = <img className="asset-icon asset-icon-image yield-usd-flag" src="/usd-flag.png" alt="" />;
+const usdFlag = <img className="asset-icon asset-icon-image yield-usd-flag" src={usdFlagUrl} width={32} height={20} alt="" />;
 const assetOptions = [
   { value: "USD" as const, label: "USD", icon: usdFlag, description: usdScope },
   ...assets.map((asset) => ({ value: asset, label: asset, icon: <AssetIcon asset={asset} /> })),
@@ -66,8 +68,8 @@ function YieldCalculatorContents({ initialAsset, productThreshold, products, hol
   const formatBudget = (value: number) => `${asset === "USD" ? "USD " : ""}${formatAmount(value)}`;
   const hasAvailableCapacity = result.available > 0;
   const totalAvailable = result.available === Infinity ? "不限额" : formatBudget(result.available);
-  const emptyMessage = !hasAvailableCapacity ? `${asset} 没有符合条件的${highYieldOnly ? "高息额度" : "可分配额度"}`
-    : amount <= 0 ? "输入金额后，按照 APR 从高到低分配金额。"
+  const emptyMessage = !hasAvailableCapacity ? `没有符合条件的 ${asset} 额度`
+    : amount <= 0 ? "输入金额，按利率从高到低分配给有额度的产品"
     : "待投入金额低于最低申购额";
   const prefilledAmount = filledFromOverflow ? formatAmount(amount).replaceAll(",", "") : undefined;
 
@@ -96,10 +98,10 @@ function YieldCalculatorContents({ initialAsset, productThreshold, products, hol
         <p className="yield-overflow type-caption text-muted">
           {overflow > 0 && <>
             {asset === "USD" ? <>
-              目前合计超出首档 <InfoTooltip trigger="text" label={formatAmount(overflow)}>
+              目前合计超出额度 <InfoTooltip trigger="text" label={formatAmount(overflow)}>
                 {`包括 ${overflowByAsset.map(({ coin, amount }) => `${coin} ${formatAmount(amount)}`).join("，")}`}
               </InfoTooltip>
-            </> : `目前超出首档 ${formatAmount(overflow)}`}
+            </> : `目前超出额度 ${formatAmount(overflow)}`}
             ，<ActionButton variant="text-inline" onClick={() => { setAmount(overflow); setFilledFromOverflow(true); }}>填入</ActionButton>
           </>}
         </p>
@@ -109,7 +111,7 @@ function YieldCalculatorContents({ initialAsset, productThreshold, products, hol
         <SectionIntro title="试算结果" titleId={resultsTitleId} actions={
           <div className="yield-options type-caption text-muted" role="group" aria-label="筛选条件">
             <Checkbox checked={includeFixed} onChange={(event) => setIncludeFixed(event.target.checked)}>包含定期</Checkbox>
-            <Checkbox checked={highYieldOnly} onChange={(event) => setHighYieldOnly(event.target.checked)}>APR ≥ {productThreshold}%</Checkbox>
+            <Checkbox checked={highYieldOnly} onChange={(event) => setHighYieldOnly(event.target.checked)}>年化利率 ≥ {productThreshold}%</Checkbox>
           </div>
         } />
         {hasAvailableCapacity && result.remaining > 0 && <p className="yield-result-summary feedback-panel mb-2 type-caption">
@@ -120,7 +122,7 @@ function YieldCalculatorContents({ initialAsset, productThreshold, products, hol
           <table className="yield-allocation-table" aria-label="分配明细">
             <thead><tr><th scope="col">平台与产品类型</th><th scope="col">产品信息</th><th scope="col">分配金额</th></tr></thead>
             <tbody>
-              {result.allocations.length === 0 && <tr><td colSpan={3} className="yield-table-empty type-body font-semibold text-muted">{emptyMessage}</td></tr>}
+              {result.allocations.length === 0 && <tr><td colSpan={3} className="yield-table-empty type-body font-semibold text-muted">{!hasAvailableCapacity && <BrandIllustration />}{emptyMessage}</td></tr>}
               {result.allocations.map(({ product, amount: placed, dailyIncome }) => {
                 const account = accounts.find((account) => account.id === product.accountId);
                 return <tr key={product.id}>

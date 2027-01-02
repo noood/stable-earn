@@ -7,6 +7,7 @@ import { getDatabase, getSyncQueue, getUserIdentity, isScheduledSyncEnabled } fr
 import { isSameOriginMutation, privateResponseHeaders } from "@/lib/request-security";
 import { delayLocalPreviewScenario, isLocalPreviewRequest, localPreviewTime, localPrivateProductsPreview, localProductThresholdPreview, localSyncScenarioPreview } from "@/lib/local-preview";
 import { cachedHoldingTimes } from "@/lib/holding-cache";
+import { normalizeStoredLiveRate, normalizeStoredProductRate } from "@/lib/rate-quote";
 import { loadProductChangeEvents, loadProductHistorySummaries } from "@/lib/product-change-events";
 import { acquireBrowserRefresh, acquireRefresh, dailyRefreshCompleted, refreshDay, releaseRefresh } from "@/lib/refresh-control";
 import { loadPrivateProductsSnapshot } from "@/lib/private-products-snapshot";
@@ -294,6 +295,8 @@ function cachedResponse(
   const responseFailures = state === "syncing" ? [] : failed ? ["产品和持仓数据更新失败"] : failures.map(sanitizeSyncFailure);
   return NextResponse.json({
     ...payload,
+    products: payload.products?.map(normalizeStoredProductRate),
+    rates: payload.rates.map(normalizeStoredLiveRate),
     partial: state === "syncing" ? false : payload.partial,
     rateFallbacks: failed
       ? Object.fromEntries(payload.rates.map((rate) => [rate.productId, rate.fetchedAt || record.updatedAt]))

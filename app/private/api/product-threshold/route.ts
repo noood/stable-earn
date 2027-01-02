@@ -19,7 +19,7 @@ export async function PUT(request: Request) {
   const body = await request.json().catch(() => null) as { productThreshold?: unknown } | null;
   const productThreshold = body?.productThreshold;
   if (!isProductThreshold(productThreshold)) {
-    return NextResponse.json({ error: "请输入大于或等于 0 的 APR 门槛。" }, { status: 400, headers: privateResponseHeaders });
+    return NextResponse.json({ error: "请输入大于或等于 0 的 年化利率门槛。" }, { status: 400, headers: privateResponseHeaders });
   }
   await saveProductThreshold(await getDatabase(), userId, productThreshold);
   return NextResponse.json({ productThreshold }, { headers: privateResponseHeaders });

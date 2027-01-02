@@ -20,7 +20,7 @@ export function bitgetWalletRate(): LiveRate {
     tierStructureStatus: "complete",
     availability: "unknown",
     fetchedAt: new Date().toISOString(),
-    sourceLabel: "整体 APR 由用户填写",
+    sourceLabel: "整体年化利率 由用户填写",
     catalog: { accountId: BGW_ACCOUNT_ID, exchange: "bitget-wallet", region: "morph", asset: "USDC", holdingDataMode: "api", apiAccess: "public" },
   };
 }
